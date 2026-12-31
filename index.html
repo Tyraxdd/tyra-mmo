@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tyra MMO</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"></div>
+<div id="labels"></div>
+<div id="hud" hidden>
+  <div id="me" class="frame">
+    <div class="badge" id="level">1</div>
+    <div class="bars">
+      <div class="name"><b id="who"></b><span id="role"></span></div>
+      <div class="bar hp"><i id="hp"></i><i id="shield"></i><span id="hpText"></span></div>
+      <div class="bar mana"><i id="mana"></i><span id="manaText"></span></div>
+    </div>
+  </div>
+  <div id="target" class="frame" hidden>
+    <div class="badge enemy" id="tLevel"></div>
+    <div class="bars">
+      <div class="name"><b id="tName"></b></div>
+      <div class="bar enemyhp"><i id="tHp"></i><span id="tHpText"></span></div>
+    </div>
+  </div>
+
+  <div id="topright">
+    <canvas id="minimap" width="180" height="180"></canvas>
+    <div id="zone"></div>
+    <div id="zoneSub"></div>
+    <div id="chasing" hidden></div>
+  </div>
+
+  <div id="banner" hidden></div>
+  <div id="prompt" hidden></div>
+  <div id="log"></div>
+
+  <div id="bottom">
+    <div id="tooltip" class="frame" hidden></div>
+    <div id="castbar" class="bar" hidden><i id="castfill"></i><span id="castname"></span></div>
+    <div class="barrow"><div id="potions"></div><div id="hotbar"></div></div>
+    <div class="bar xp"><i id="xp"></i><span id="xpText"></span></div>
+  </div>
+
+  <div id="menu">
+    <button id="btn-talents" title="Talents"><span>🌟</span><small>T</small><em id="points" hidden></em></button>
+    <button id="btn-bag" title="Bag and gear"><span>🎒</span><small>I</small></button>
+    <button id="btn-map" title="World map"><span>🗺️</span><small>M</small></button>
+    <button id="btn-settings" title="Settings"><span>⚙️</span><small>Esc</small></button>
+  </div>
+
+  <div id="talents" class="frame panel" hidden></div>
+  <div id="bag" class="frame panel" hidden></div>
+  <div id="settings" class="frame panel center" hidden></div>
+  <div id="trainer" class="frame panel" hidden></div>
+  <div id="stash" class="frame panel" hidden></div>
+  <div id="talk" class="frame panel center" hidden></div>
+  <div id="map" class="frame" hidden>
+    <header><h2>World Map</h2><span class="dim">Press M to close</span></header>
+    <canvas id="mapCanvas" width="640" height="520"></canvas>
+  </div>
+</div>
+<div id="loading" hidden>
+  <canvas id="loadingArt"></canvas>
+  <div class="loadinginfo"><b id="loadingName"></b><span id="loadingSub"></span>
+    <div class="bar"><i id="loadingFill"></i></div><em id="loadingTip"></em></div>
+</div>
+<div id="picker">Loading...</div>
+<script src="data.js"></script>
+<script src="trees.js"></script>
+<script src="town.js"></script>
+<script src="world.js"></script>
+<script src="sim.js"></script>
+<script src="loading.js"></script>
+<script src="account.js"></script>
+<script src="creator.js"></script>
+<script src="hud.js"></script>
+<script src="townart.js"></script>
+<script src="looks.js"></script>
+<script src="art.js"></script>
+<script src="view.js"></script>
+</body>
+</html>
