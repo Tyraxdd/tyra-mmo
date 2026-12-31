@@ -2,7 +2,8 @@
 'use strict';
 
 function buildTown(kit) {
-  const { THREE, scene, add, ball, cyl, cone, box, flat, house, stall, makeHero } = kit;
+  const { THREE, scene, add, ball, cyl, cone, box, flat, house, stall, makeHero, animateHero, trees } = kit;
+  const moving = [];             // things that animate: each is a function of time
   const group = (x, z, facing = 0) => {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
@@ -38,7 +39,7 @@ function buildTown(kit) {
 
   // ---- roads and the fountain square ----
   patch(0, 0, 11, 0xd9d0bd, 0.03);
-  road(0, 0, 0, -47, 5);
+  road(0, 0, 0, -70, 5);
   for (const [x, z] of [[24, 1], [-22, -15], [21, -16], [-28, 6], [-20, 26], [20, 26], [0, 30]]) road(0, 0, x, z);
 
   add(scene, cyl(5.2, 5.6, 0.9, 32), 0xd9d0bd, 0, 0.45, 0, 0.015);
@@ -126,6 +127,43 @@ function buildTown(kit) {
       for (const x of [-2, 2]) add(g, ball(0.28), flat(0x8dff6a), x, 2.4, 2.4, 0.15);
     },
   };
+  builders.windmill = b => {
+    const g = group(b.x, b.z, faceCentre(b.x, b.z));
+    add(g, cyl(2.4, 3.6, 9, 12), 0xefe6d2, 0, 4.5, 0, 0.02);
+    add(g, cone(3.2, 3, 12), 0xc0503c, 0, 10.5, 0, 0.03);
+    add(g, box(1.4, 2.2, 0.2), 0x8a5a3c, 0, 1.1, 3.4, 0.06);
+    const sails = new THREE.Group();
+    sails.position.set(0, 8.3, 3.2);
+    g.add(sails);
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = i * Math.PI / 2;
+      sails.add(arm);
+      add(arm, box(0.18, 5.4, 0.12), 0x7a5238, 0, 2.7, 0, 0.15);
+      add(arm, box(1.1, 3.8, 0.06), 0xfaf4e4, 0.65, 3.3, 0, 0.05);
+    }
+    moving.push(time => { sails.rotation.z = time * 0.6; });
+  };
+  builders.pond = b => {
+    patch(b.x, b.z, b.r + 0.9, 0xd9d0bd, 0.04);
+    patch(b.x, b.z, b.r, 0x5fc8e0, 0.06);
+    for (const [dx, dz] of [[-3, -2], [2.5, 1], [-1, 4], [4, -3]]) {
+      patch(b.x + dx, b.z + dz, 0.8, 0x4f9443, 0.08);
+      add(scene, ball(0.22), 0xf590b8, b.x + dx, 0.25, b.z + dz, 0.15);
+    }
+    for (let i = 0; i < 2; i++) {      // ducks
+      const duck = new THREE.Group();
+      scene.add(duck);
+      add(duck, ball(0.55), 0xfaf6ea, 0, 0.45, 0, 0.06).scale.set(0.8, 0.7, 1.15);
+      add(duck, ball(0.3), 0xfaf6ea, 0, 0.95, 0.45, 0.1);
+      add(duck, cone(0.13, 0.35, 8), 0xf0a040, 0, 0.92, 0.82, 0.1).rotation.x = Math.PI / 2;
+      moving.push(time => {
+        const a = time * 0.25 + i * 2.6, r = 4 - i;
+        duck.position.set(b.x + Math.cos(a) * r, Math.sin(time * 3 + i) * 0.05, b.z + Math.sin(a) * r);
+        duck.rotation.y = -a;
+      });
+    }
+  };
   for (const b of BUILDINGS) builders[b.type](b);
 
   // ---- corner props ----
@@ -175,5 +213,160 @@ function buildTown(kit) {
     return g;
   });
 
-  return { crystal, npcs };
+  // ---- the outer district ----
+  // a ring road round the town, with spurs to its edges
+  for (let i = 0; i < 36; i++) {
+    const a = i / 36 * Math.PI * 2, b = (i + 1) / 36 * Math.PI * 2;
+    road(Math.cos(a) * 49, Math.sin(a) * 49, Math.cos(b) * 49, Math.sin(b) * 49, 3.4);
+  }
+  road(0, 30, 0, 68);
+  road(48, 10, 70, 17, 3);
+  road(-48, 10, -70, 17, 3);
+  road(36, -33, 50, -47, 3);
+  road(-36, -33, -50, -47, 3);
+
+  // grass lawns and gardens
+  for (const [x, z, r] of [[-42, -46, 9], [42, -46, 10], [-30, 52, 8], [30, 52, 8], [62, 2, 5], [-33, -52, 5], [13, -46, 6], [-14, -46, 6]]) {
+    patch(x, z, r, 0x86b552, 0.035);
+    for (let i = 0; i < r * 3; i++) {
+      const a = i * 2.4, d = (i * 37 % 100) / 100 * (r - 0.8);
+      add(scene, ball(0.16, 8, 6), [0xffe066, 0xff8fb8, 0xffffff, 0xc59aff][i % 4], x + Math.cos(a) * d, 0.18, z + Math.sin(a) * d);
+    }
+  }
+  trees([[-46, -50], [-38, -52], [-49, -42], [-31, -55], [-35, 55], [-25, 55], [35, 55], [25, 55], [-12, -48], [14, -48], [63, 7], [-33, -46]]
+    .map(([x, z], i) => ({ x, z, blossom: i % 2 === 0 })));
+
+  // the farm
+  const fence = (x1, z1, x2, z2) => {
+    const len = Math.hypot(x2 - x1, z2 - z1), n = Math.round(len / 1.6);
+    for (let i = 0; i <= n; i++) add(scene, box(0.22, 0.9, 0.22), 0x9a6a40, x1 + (x2 - x1) * i / n, 0.45, z1 + (z2 - z1) * i / n, 0.1);
+    add(scene, box(0.1, 0.12, len), 0xb4824f, (x1 + x2) / 2, 0.65, (z1 + z2) / 2).rotation.y = Math.atan2(x2 - x1, z2 - z1);
+  };
+  fence(36, -52, 48, -52); fence(36, -40, 48, -40); fence(36, -52, 36, -40); fence(48, -52, 48, -40);
+  for (let x = 38; x <= 46; x += 2) for (let z = -50; z <= -46; z += 2) add(scene, cone(0.3, 0.8, 7), 0x6fae46, x, 0.4, z, 0.1);
+  for (let i = 0; i < 4; i++) {       // chickens
+    const hen = new THREE.Group();
+    scene.add(hen);
+    add(hen, ball(0.34), 0xfaf6ea, 0, 0.4, 0, 0.1).scale.set(0.9, 0.9, 1.1);
+    add(hen, ball(0.2), 0xfaf6ea, 0, 0.75, 0.25, 0.15);
+    add(hen, ball(0.09), 0xe0483c, 0, 0.96, 0.25, 0.2);
+    add(hen, cone(0.07, 0.2, 6), 0xf0a040, 0, 0.73, 0.48, 0.2).rotation.x = Math.PI / 2;
+    moving.push(time => {
+      const t = time * 0.5 + i * 1.7;
+      hen.position.set(39 + i * 2 + Math.sin(t) * 1.4, Math.max(0, Math.sin(time * 9 + i)) * 0.07, -43 + Math.cos(t * 0.7 + i) * 1.6);
+      hen.rotation.y = Math.atan2(Math.cos(t) * 1.4, -Math.sin(t * 0.7 + i) * 1.1);
+    });
+  }
+
+  // a market by the south gate, a well and benches
+  stall(-8, 52, 0x6ab04c); stall(8, 52, 0xf0a040); stall(-8, 60, 0x9a6fc4); stall(8, 60, 0xe05a6a); stall(-14, 46, 0x4a9ad8);
+  add(scene, cyl(1.4, 1.5, 1.1, 14), 0xb9b2a8, 16, 0.55, 45, 0.05);
+  add(scene, cyl(1.15, 1.15, 0.1, 14), flat(0x3a8ac0), 16, 1.12, 45);
+  for (const dx of [-1.2, 1.2]) add(scene, box(0.18, 2.4, 0.18), 0x7a5238, 16 + dx, 1.9, 45, 0.1);
+  add(scene, cone(1.9, 1, 4), 0xc0503c, 16, 3.5, 45, 0.08).rotation.y = Math.PI / 4;
+  for (const [x, z, turn] of [[-6, 14, 0.4], [14, -7, -0.9], [-40, -41, 0.7], [32, 47, -0.5], [-48, -14, 1.4]]) {
+    const bench = group(x, z, turn);
+    add(bench, box(2.2, 0.18, 0.7), 0xb4824f, 0, 0.55, 0, 0.07);
+    add(bench, box(2.2, 0.6, 0.14), 0xb4824f, 0, 1.05, -0.32, 0.07);
+    for (const dx of [-0.9, 0.9]) add(bench, box(0.16, 0.55, 0.6), 0x4a3b58, dx, 0.27, 0);
+  }
+
+  // bunting over the main road, waving banners, chimney smoke
+  for (const z of [-14, -28, -42, 36]) {
+    for (const x of [-4, 4]) add(scene, cyl(0.1, 0.12, 4.4, 8), 0x7a5238, x, 2.2, z, 0.15);
+    for (let i = 0; i < 9; i++) {
+      const flag = add(scene, cone(0.3, 0.6, 3), [0xe05a6a, 0xffd35a, 0x4a9ad8, 0x6ab04c][i % 4], -3.6 + i * 0.9, 3.9, z, 0.08);
+      flag.rotation.x = Math.PI;
+      moving.push(time => { flag.rotation.z = Math.sin(time * 3 + i + z) * 0.25; });
+    }
+  }
+  const puffMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false });
+  for (const b of BUILDINGS.filter((b, i) => b.type === 'house' && i % 2 === 0).concat(BUILDINGS.filter(b => b.type === 'forge'))) {
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(ball(0.5, 8, 6), puffMaterial);
+      scene.add(puff);
+      moving.push(time => {
+        const k = (time * 0.25 + i / 3) % 1;
+        puff.position.set(b.x + 1.2 + k * 1.4, 5.5 + k * 3.5, b.z - 1);
+        puff.scale.setScalar(0.5 + k);
+      });
+    }
+  }
+
+  // fountain spray, birds overhead and butterflies over the lawns
+  for (let i = 0; i < 18; i++) {
+    const drop = add(scene, ball(0.12, 6, 5), flat(0xbff6ff), 0, 3, 0);
+    moving.push(time => {
+      const k = (time * 0.7 + i / 18) % 1, a = i * 2.4;
+      drop.position.set(Math.cos(a) * (1.8 + k * 2), 3.1 + Math.sin(k * Math.PI) * 1.2 - k * 2, Math.sin(a) * (1.8 + k * 2));
+    });
+  }
+  for (let i = 0; i < 5; i++) {
+    const bird = new THREE.Group();
+    scene.add(bird);
+    add(bird, ball(0.22, 8, 6), 0x4a3b58, 0, 0, 0).scale.z = 1.8;
+    const wings = [-1, 1].map(s => add(bird, box(0.8, 0.05, 0.3), 0x4a3b58, s * 0.45, 0, 0));
+    moving.push(time => {
+      const a = time * 0.18 + i * 1.3, r = 22 + i * 7;
+      bird.position.set(Math.cos(a) * r, 11 + Math.sin(time + i) * 1.5, Math.sin(a) * r);
+      bird.rotation.y = -a;
+      wings.forEach((w, n) => { w.rotation.z = (n ? -1 : 1) * Math.sin(time * 8 + i) * 0.5; });
+    });
+  }
+  for (const [i, [x, z]] of [[-42, -46], [42, -46], [-30, 52], [30, 52], [13, -46], [-14, -46], [62, 2]].entries()) {
+    const fly = add(scene, box(0.4, 0.04, 0.24), flat([0xffe066, 0xff8fb8, 0x9fd4ff][i % 3]), x, 1, z);
+    moving.push(time => {
+      fly.position.set(x + Math.sin(time * 0.8 + i) * 4, 1.2 + Math.sin(time * 3 + i) * 0.4, z + Math.cos(time * 1.1 + i) * 3);
+      fly.scale.x = 0.3 + Math.abs(Math.sin(time * 14 + i));
+    });
+  }
+
+  // ---- townsfolk out and about ----
+  const ringPath = (radius, points = 16) => Array.from({ length: points }, (_, i) =>
+    [Math.cos(i / points * Math.PI * 2) * radius, Math.sin(i / points * Math.PI * 2) * radius]);
+  const walk = (path, speed, offset, classId, worn) => {
+    const person = makeHero(classId, worn, randomLook());
+    const legs = path.map((from, i) => {
+      const to = path[(i + 1) % path.length];
+      return { from, to, length: Math.hypot(to[0] - from[0], to[1] - from[1]) };
+    });
+    const total = legs.reduce((sum, l) => sum + l.length, 0);
+    moving.push(time => {
+      let d = (time * speed + offset * total) % total;
+      const leg = legs.find(l => (d -= l.length) < 0) || legs[0];
+      const k = 1 + d / leg.length;
+      person.position.set(leg.from[0] + (leg.to[0] - leg.from[0]) * k, 0, leg.from[1] + (leg.to[1] - leg.from[1]) * k);
+      person.rotation.y = Math.atan2(leg.to[0] - leg.from[0], leg.to[1] - leg.from[1]);
+      animateHero(person, time * 0.55 + offset * 7, true, false);
+    });
+  };
+  const clothes = body => ({ chest: body, pants: body, boots: 'leather' });
+  const northRoad = [[-1.6, -13], [-1.6, -62], [1.6, -62], [1.6, -13]];
+  const southRoad = [[-1.6, 31], [-1.6, 66], [1.6, 66], [1.6, 31]];
+  walk(ringPath(8.5), 1.8, 0.1, 'wizard', clothes('cloth'));
+  walk(ringPath(8.5).reverse(), 1.5, 0.6, 'priest', clothes('cloth'));
+  walk(ringPath(49, 36), 2.2, 0, 'paladin', clothes('cloth'));
+  walk(ringPath(49, 36), 2, 0.3, 'enchanter', clothes('cloth'));
+  walk(ringPath(49, 36).reverse(), 2.1, 0.55, 'warrior', clothes('cloth'));
+  walk(ringPath(49, 36).reverse(), 1.7, 0.8, 'rogue', clothes('leather'));
+  walk(northRoad, 2, 0, 'warlock', clothes('cloth'));
+  walk(northRoad, 1.6, 0.5, 'rogue', clothes('leather'));
+  walk(southRoad, 1.5, 0.2, 'priest', clothes('cloth'));
+  walk(southRoad, 1.9, 0.7, 'paladin', { ...clothes('plate'), helmet: 'plate', shoulders: 'plate' });
+
+  // ---- teleport crystals (every area) ----
+  for (const k of CRYSTALS) {
+    add(scene, cyl(1.3, 1.6, 0.5, 8), 0xd9d0bd, k.x, 0.25, k.z, 0.05);
+    const gem = add(scene, new THREE.OctahedronGeometry(0.75), flat(0xd58cff), k.x, 2.2, k.z, 0.1);
+    gem.scale.y = 1.7;
+    const halo = add(scene, new THREE.TorusGeometry(1.15, 0.08, 6, 32), flat(0xf0c8ff), k.x, 0.6, k.z);
+    halo.rotation.x = Math.PI / 2;
+    moving.push(time => {
+      gem.rotation.y = time * 1.2;
+      gem.position.y = 2.2 + Math.sin(time * 2) * 0.2;
+      halo.position.y = 0.6 + (Math.sin(time * 1.5) + 1) * 0.5;
+    });
+  }
+
+  return { crystal, npcs, update: time => moving.forEach(move => move(time)) };
 }

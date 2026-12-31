@@ -5,11 +5,14 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
+// Everything a class knows the moment it is made.
+const startingSkills = cls => cls.skills.filter(sk => sk.level === 1);
+
 function newCharacter(classId) {
   const cls = CLASSES[classId];
   return {
     classId, level: 1, xp: 0, points: 0,
-    ranks: { [cls.skills[0].id]: 1 }, subs: {},
+    ranks: Object.fromEntries(startingSkills(cls).map(sk => [sk.id, 1])), subs: {},
     bag: [], equip: {}, nextItemId: 1,
   };
 }
@@ -25,14 +28,18 @@ function createSim(character) {
   const cls = CLASSES[c.classId];
   const drops = [];
   c.stash = c.stash || [];
+  c.crystals = c.crystals || ['town'];
   c.potions = c.potions || { health: 1, mana: 1 };
   const potionCds = { health: 0, mana: 0 };
   let partySize = 1;   // set by the server once players can group up
   let nextDropId = 1;
-
+  c.coins = c.coins || 0;
+  c.scrap = c.scrap || 0;
+  const zones = [];   // ground effects and traps
+  Object.assign(p, { stealth: 0, buffs: {}, pet: null, hot: null, petType: 'imp', petDown: 0 });
   // The hotbar holds skill ids (or null). Older saves get one here.
   if (!Array.isArray(c.bar) || c.bar.length !== BAR_SLOTS) {
-    c.bar = Array.from({ length: BAR_SLOTS }, (_, i) => (i ? null : cls.skills[0].id));
+    c.bar = Array.from({ length: BAR_SLOTS }, (_, i) => startingSkills(cls)[i]?.id || null);
   }
 
   // Saves made before the 16 gear places used "head" and a single "ring".
@@ -53,19 +60,35 @@ function createSim(character) {
   const bonus = (effect, only) => (only ? [only] : trees).flatMap(t => t.nodes)
     .filter(n => n.effect === effect).reduce((sum, n) => sum + n.value * (c.ranks[n.id] || 0), 0);
 
+  // Total of one talent effect. With a spell id, only talents that apply to that spell.
+  const talentSum = (key, id) => trees.reduce((total, tree) => total + tree.nodes.reduce((sum, n) =>
+    n.fx?.[key] && (!id || (n.spells || tree.spells).includes(id)) ? sum + n.fx[key] * (c.ranks[n.id] || 0) : sum, 0), 0);
+
   function stats() {
     const s = {
       maxHp: cls.hp + cls.hpPerLevel * (c.level - 1),
       power: cls.power + 2 * (c.level - 1),
       armor: cls.armor + (c.level - 1),
       haste: 0, speed: 0, castSpeed: 0,
+      damage: 0, strength: 0, agility: 0, intellect: 0, stamina: 0, luck: 0,
     };
+    const innate = s.power;
     for (const item of Object.values(c.equip)) {
-      for (const [k, v] of Object.entries(item.stats)) s[k === 'hp' ? 'maxHp' : k] += v;
+      for (const [k, v] of Object.entries(item.stats)) s[k] += v;
     }
-    s.maxHp = Math.round(s.maxHp * (1 + bonus('hp') / 100));
-    s.power = Math.round(s.power * (1 + bonus('power') / 100));
-    s.armor = Math.round(s.armor * (1 + bonus('armor') / 100));
+    // Gear adds to what your level already gives, so you never depend on drops.
+    s.power += s.damage + s[cls.main];
+    s.healing = innate + s.intellect;
+    s.maxHp += s.stamina * 6;
+    s.crit = 5 + s.luck * 0.3;
+    s.critdmg = s.luck * 0.5;
+    const buff = key => Object.values(p.buffs).reduce((sum, b) => sum + (b.mods[key] || 0), 0);
+    s.maxHp = Math.round(s.maxHp * (1 + (bonus('hp') + talentSum('hp') + buff('hp')) / 100));
+    s.power = Math.round(s.power * (1 + (bonus('power') + talentSum('power') + buff('power')) / 100));
+    s.healing = Math.round(s.healing * (1 + (bonus('power') + talentSum('power') + buff('power')) / 100));
+    s.armor = Math.round(s.armor * (1 + (bonus('armor') + talentSum('armor') + buff('armor')) / 100));
+    s.haste += buff('haste');
+    s.speed += buff('speed');
     return s;
   }
   const runSpeed = () => 6.5 * (1 + stats().speed / 100);
@@ -76,7 +99,7 @@ function createSim(character) {
     const maxHp = Math.round(def.hp * scale);
     return {
       id: i, type, level, def, homeX: x, homeZ: z, x, z, face: 0, maxHp, hp: maxHp,
-      dmg: def.dmg * scale, angry: false, attackT: 0, deadT: 0,
+      dmg: def.dmg * (1 + 0.1 * (level - 1)), angry: false, attackT: 0, deadT: 0,
     };
   });
   const chasing = () => monsters.filter(m => m.angry && m.deadT <= 0).length;
@@ -91,7 +114,8 @@ function createSim(character) {
     return d <= step;
   }
   const travel = (e, goal, step) => move(e, goal.x, goal.z, step);
-  const obstacles = [...BUILDINGS, FOUNTAIN];
+  const obstacles = [...BUILDINGS, FOUNTAIN, ...CRYSTALS.map(k => ({ x: k.x, z: k.z, r: 1.4 })),
+    ...FOREST_TREES.map(t => ({ x: t.x, z: t.z, r: 0.9 }))];
   // Push the player out of anything solid and carry them around it, so nothing blocks a straight walk.
   function slideAroundBuildings(hx, hz, step) {
     for (const b of obstacles) {
@@ -122,7 +146,9 @@ function createSim(character) {
   function arrive() {
     if (!p.travel) return;
     p.x = p.travel.x; p.z = p.travel.z; p.travel = null; p.combatT = 0; p.dir = null;
-    for (const m of monsters) if (m.deadT <= 0) Object.assign(m, { x: m.homeX, z: m.homeZ, hp: m.maxHp, angry: false });
+    for (const m of monsters) if (m.deadT <= 0) Object.assign(m, { x: m.homeX, z: m.homeZ, hp: m.maxHp, angry: false, taunt: false, poisonT: 0, burnT: 0 });
+    zones.length = 0;
+    if (p.pet) Object.assign(p.pet, { x: p.x + 1.5, z: p.z });
   }
 
   // ---- potions ----
@@ -151,6 +177,8 @@ function createSim(character) {
 
   // ---- town services ----
   function nearestInteract() {
+    const crystal = CRYSTALS.find(k => dist(p, k) <= INTERACT_RANGE);
+    if (crystal) return crystal;
     if (area() !== 'town') return null;
     const npc = NPCS.filter(n => dist(p, n) <= INTERACT_RANGE).sort((a, b) => dist(p, a) - dist(p, b))[0];
     if (npc) return npc;
@@ -158,13 +186,37 @@ function createSim(character) {
   }
   function interact(npc = nearestInteract()) {
     if (p.deadT > 0 || !npc) return;
-    if (npc.role === 'heal') {
+    if (npc.role === 'crystal') {
+      if (!c.crystals.includes(npc.id)) {
+        c.crystals.push(npc.id);
+        emit('ring', { x: npc.x, z: npc.z, radius: 4, color: 0x9ff4ff });
+        emit('msg', { text: `You attune to the ${npc.name}.` });
+      }
+      emit('open', { npc });
+    } else if (npc.role === 'heal') {
       p.hp = stats().maxHp;
       p.mana = manaMax(c.level);
       emit('ring', { x: p.x, z: p.z, radius: 3, color: 0x8dff9a });
       emit('msg', { text: `${npc.name} restores your health and mana.` });
       if (npc.id === 'healer') emit('open', { npc });
     } else emit('open', { npc });
+  }
+  function teleport(id) {
+    const crystal = CRYSTALS.find(k => k.id === id);
+    if (p.deadT > 0 || p.travel || !crystal || !c.crystals.includes(id)) return;
+    startTravel(crystal.area, { x: crystal.x, z: crystal.z + 3.5 });
+  }
+  // Testing helper: jump ahead to try higher-level spells.
+  function testLevels(count) {
+    const gained = Math.min(count, MAX_LEVEL - c.level);
+    c.level += gained;
+    c.points += gained;
+    c.coins += gained * 500;
+    c.xp = 0;
+    p.hp = stats().maxHp;
+    p.mana = manaMax(c.level);
+    emit('msg', { text: `You are now level ${c.level}.` });
+    emit('saved', {});
   }
   function deposit(itemId) {
     const i = c.bag.findIndex(it => it.id === itemId);
@@ -181,6 +233,10 @@ function createSim(character) {
   function hurtPlayer(amount, from) {
     if (p.deadT > 0) return;
     let dmg = Math.max(1, Math.round(amount * 40 / (40 + stats().armor)));
+    if (Math.random() * 100 < (cls.block || 0) + talentSum('block')) {
+      dmg = Math.round(dmg * 0.35);
+      emit('float', { x: p.x, z: p.z, text: 'Block', color: '#cfe4ff' });
+    }
     if (p.shield > 0) {
       if (p.thorns > 0 && from) hurtMonster(from, dmg * p.thorns);
       const soaked = Math.min(p.shield, dmg);
@@ -192,6 +248,7 @@ function createSim(character) {
     p.hp -= dmg;
     emit('float', { x: p.x, z: p.z, text: '-' + dmg, color: '#ff6b5e' });
     if (p.hp <= 0) {
+      p.stealth = 0; p.buffs = {}; p.hot = null; zones.length = 0;
       p.hp = 0; p.deadT = 3; p.target = null; p.dest = null; p.shield = 0; p.casting = null; p.gcd = 0;
       for (const m of monsters) m.angry = false;
       emit('msg', { text: 'You were defeated. Returning to town...' });
@@ -205,25 +262,28 @@ function createSim(character) {
     emit('float', { x: p.x, z: p.z, text: '+' + gained, color: '#7dff8a' });
   }
 
-  function hurtMonster(m, amount) {
+  function hurtMonster(m, amount, crit) {
     if (m.deadT > 0) return 0;
     const dmg = Math.max(1, Math.round(amount));
     m.hp -= dmg;
     m.angry = true;
     p.combatT = 5;
-    emit('float', { x: m.x, z: m.z, text: String(dmg), color: '#ffffff' });
+    emit('float', { x: m.x, z: m.z, text: crit ? dmg + '!' : String(dmg), color: crit ? '#ffd23f' : '#ffffff' });
     if (m.hp <= 0) kill(m);
     return dmg;
   }
 
   function kill(m) {
-    m.hp = 0; m.angry = false;
+    m.hp = 0; m.angry = false; m.taunt = false; m.poisonT = 0; m.burnT = 0; m.slowT = 0; m.freezeT = 0;
     m.deadT = 14;
     if (p.target === m) p.target = null;
     // Monsters far below your level give much less experience.
     const gap = c.level - m.level;
     gainXp(Math.max(1, Math.round(xpShare(partySize) * m.def.xp * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1))));
-    if (Math.random() < 0.3) dropItem(m);
+    if (Math.random() < DROP_CHANCE) dropItem(m);
+    const coins = Math.round((2 + m.level * 1.5) * (0.6 + Math.random() * 0.8));
+    c.coins += coins;
+    emit('float', { x: m.x, z: m.z, text: `+${coins} coins`, color: '#ffd86b' });
     emit('saved', {});
   }
 
@@ -253,22 +313,31 @@ function createSim(character) {
     makeDrop(m, rarity, pick(SLOTS));
   }
 
-  function makeItem(slot, rarity, level, type) {
+  // Most drops are made for your class; the rest are for someone else (to trade later).
+  function makeItem(slot, rarity, level, own = Math.random() < OWN_TYPE_CHANCE) {
     const base = ITEM_BASES[slot];
-    const grow = rarity.mult * (1 + 0.18 * (level - 1));
+    const maker = own ? cls : CLASSES[pick(Object.keys(CLASSES).filter(id => id !== c.classId))];
+    const makerId = Object.keys(CLASSES).find(id => CLASSES[id] === maker);
+    const grow = rarity.mult * (1 + 0.08 * (level - 1));
     const itemStats = {};
-    for (const [k, v] of Object.entries(base.stats)) itemStats[k] = Math.max(1, Math.round(v * grow));
+    const give = (key, amount) => {
+      const stat = key === 'main' ? maker.main : key;
+      itemStats[stat] = (itemStats[stat] || 0) + Math.max(1, Math.round(amount));
+    };
+    for (const [k, v] of Object.entries(base.stats)) give(k, v * grow);
     for (let i = 0; i < RARITIES.indexOf(rarity); i++) {
       const k = pick(Object.keys(BONUS_STATS));
-      itemStats[k] = (itemStats[k] || 0) + Math.round(BONUS_STATS[k] * (1 + 0.15 * (level - 1)));
+      give(k, BONUS_STATS[k] * (1 + 0.05 * (level - 1)));
     }
     const item = { slot, rarity: rarity.id, level, stats: itemStats, name: '' };
-    let noun = slot === 'weapon' ? cls.weapon : pick(base.names);
+    let noun = pick(base.names);
+    if (slot === 'weapon' || slot === 'offhand') {
+      item.forClass = makerId;
+      noun = slot === 'weapon' ? maker.weapon : maker.offhand;
+    }
     if (ARMOR_SLOTS.includes(slot)) {
-      item.armorType = type || (Math.random() < OWN_TYPE_CHANCE ? cls.gear : pick(Object.keys(ARMOR_TYPES)));
-      retype(item, item.armorType);
-      noun = ARMOR_TYPES[item.armorType].names[slot];
-      noun = item.armorType[0].toUpperCase() + item.armorType.slice(1) + ' ' + noun;
+      retype(item, maker.gear);
+      noun = item.armorType[0].toUpperCase() + item.armorType.slice(1) + ' ' + ARMOR_TYPES[item.armorType].names[slot];
     }
     item.name = pick(PREFIXES[rarity.id]) + ' ' + noun;
     return item;
@@ -277,12 +346,12 @@ function createSim(character) {
     item.armorType = type;
     if (item.stats.armor) item.stats.armor = Math.max(1, Math.round(item.stats.armor * ARMOR_TYPES[type].armor));
   }
-  const canWear = item => !item.armorType || ARMOR_TYPES[item.armorType].weight <= ARMOR_TYPES[cls.gear].weight;
+  const canWear = item => (!item.forClass || item.forClass === c.classId) && (!item.armorType || ARMOR_TYPES[item.armorType].weight <= ARMOR_TYPES[cls.gear].weight);
   // Testing helper: a full set in your own weight, straight into the bag.
   function testGear() {
-    for (const slot of ['weapon', 'cloak', ...ARMOR_SLOTS]) {
+    for (const slot of ['weapon', 'offhand', 'cloak', ...ARMOR_SLOTS]) {
       if (c.bag.length >= BAG_SIZE) break;
-      c.bag.push({ id: c.nextItemId++, ...makeItem(slot, RARITIES[0], c.level, cls.gear) });
+      c.bag.push({ id: c.nextItemId++, ...makeItem(slot, RARITIES[0], c.level, true) });
     }
     emit('saved', {});
   }
@@ -316,10 +385,11 @@ function createSim(character) {
     const tree = trees.find(t => t.spells.includes(id));
     return {
       sk, rank, mods,
-      cd: sk.cd * (mods.cdMult || 1) * 100 / (100 + stats().haste + bonus('haste', tree)),
-      castTime: (CAST_TIME[id] || 0) * (mods.castMult || 1) * 100 / (100 + stats().castSpeed + bonus('haste', tree)),
-      radius: sk.radius + (mods.radiusAdd || 0) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0),
-      amount: (sk.base + sk.perRank * Math.max(0, rank - 1)) * (mods.mult || 1) * (1 + bonus('boost', tree) / 100),
+      cd: sk.cd * (mods.cdMult || 1) * (1 - talentSum('cd', id) / 100) * 100 / (100 + stats().haste + bonus('haste', tree)),
+      cost: Math.round((MANA_COST[id] || 0) * (1 - talentSum('mana', id) / 100)),
+      castTime: (CAST_TIME[id] || 0) * (mods.castMult || 1) * (1 - talentSum('cast', id) / 100) * 100 / (100 + stats().castSpeed + bonus('haste', tree)),
+      radius: sk.radius + (mods.radiusAdd || 0) + talentSum('radius', id) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0),
+      amount: (sk.base + sk.perRank * Math.max(0, rank - 1)) * (sk.kind === 'aoe' ? 1.35 : 1) * (mods.mult || 1) * (1 + (bonus('boost', tree) + talentSum('dmg', id)) / 100),
     };
   }
 
@@ -332,10 +402,11 @@ function createSim(character) {
   function cast(slot) {
     if (p.deadT > 0 || p.casting || p.gcd > 0 || !c.bar[slot]) return;
     const info = skillInfo(c.bar[slot]);
-    const { sk, rank, castTime } = info;
+    const { sk, rank } = info;
+    const castTime = p.instant === sk.id ? 0 : info.castTime;   // a talent proc
     if (!rank) return emit('msg', { text: 'Not learned yet. Spend a talent point (T).' });
     if (p.cds[sk.id] > 0) return;
-    if (p.mana < MANA_COST[sk.id]) return emit('msg', { text: 'Not enough mana.' });
+    if (!p.free && p.mana < info.cost) return emit('msg', { text: 'Not enough mana.' });
     let target = null;
     if (sk.kind === 'damage' || sk.atTarget) {
       target = p.target || nearestMonster(sk.range);
@@ -354,32 +425,148 @@ function createSim(character) {
     } else resolve(sk.id, target);
   }
 
+  // One spell hit on one monster, with everything talents add to it.
+  function strike(m, amount, id) {
+    const held = m.slowT > 0 || m.freezeT > 0;
+    let dmg = amount;
+    if (m.hp < m.maxHp * 0.35) dmg *= 1 + talentSum('exec', id) / 100;
+    if (held) dmg *= 1 + talentSum('frozendmg', id) / 100;
+    const crit = Math.random() * 100 < stats().crit + talentSum('crit', id) + (held ? talentSum('frozencrit', id) : 0);
+    if (crit) dmg *= 1.5 * (1 + (stats().critdmg + talentSum('critdmg', id)) / 100);
+    const done = hurtMonster(m, dmg, crit);
+    const burn = talentSum('burn', id);
+    if (burn && m.deadT <= 0) { m.burnT = 4; m.burnDps = dmg * burn / 100 / 4; m.burnTick = 1; }
+    if (Math.random() * 100 < talentSum('frostbite', id)) m.freezeT = 3;
+    return done;
+  }
+  // Chances that a spell sets up the next one.
+  function rollProcs(id) {
+    for (const tree of trees) for (const n of tree.nodes) {
+      if (!n.instant || !n.spells.includes(id) || Math.random() * 100 >= n.fx.procChance * (c.ranks[n.id] || 0)) continue;
+      if (!c.ranks[n.instant]) continue;
+      p.instant = n.instant;
+      emit('msg', { text: `${n.name}! Your next ${findSkill(n.instant).name} is instant.` });
+    }
+    if (Math.random() * 100 < talentSum('clearcast', id)) {
+      p.free = true;
+      emit('msg', { text: 'Clearcasting! Your next spell is free.' });
+    }
+  }
+
+  // Slows, stuns and poison that a spell leaves on whoever it hits.
+  function afflict(m, sk, id) {
+    if (m.deadT > 0) return;
+    if (sk.slow) m.slowT = sk.slow + talentSum('slowdur', id);
+    if (sk.freeze) m.freezeT = sk.freeze;
+    if (sk.poison) {
+      m.poisonT = 8; m.poisonTick = 1;
+      m.poisonDps = stats().power * sk.poison * (1 + talentSum('poison', id) / 100);
+    }
+  }
+  const within = (centre, radius) => living().filter(m => dist(m, centre) <= radius + m.def.size * 0.5);
+
+  function updateZones(dt) {
+    for (let i = zones.length - 1; i >= 0; i--) {
+      const zone = zones[i];
+      zone.t -= dt;
+      zone.wait -= dt;
+      const sprung = zone.trap && within(zone, 1.6).length;
+      if (sprung || (!zone.trap && zone.wait <= 0)) {
+        zone.wait += 1;
+        if (sprung) emit('ring', { x: zone.x, z: zone.z, radius: zone.r, color: zone.color });
+        for (const m of within(zone, zone.r)) { strike(m, zone.dmg, zone.id); afflict(m, zone.sk, zone.id); }
+      }
+      if (sprung || zone.t <= 0) zones.splice(i, 1);
+    }
+  }
+
+  // Minions fight on their own, but never start a pull.
+  function updatePet(dt) {
+    p.petDown = Math.max(0, p.petDown - dt);
+    const knows = cls.skills.some(sk => sk.pet === p.petType && c.ranks[sk.id]);
+    if (!knows || p.petDown > 0 || p.deadT > 0) { p.pet = null; return; }
+    const maxHp = Math.round(stats().maxHp * (p.petType === 'demon' ? 1 : 0.5) * (1 + talentSum('pethp') / 100));
+    if (!p.pet || p.pet.type !== p.petType) p.pet = { type: p.petType, x: p.x + 1.5, z: p.z + 1, face: 0, hp: maxHp, attackT: 1 };
+    const pet = p.pet, demon = pet.type === 'demon';
+    pet.maxHp = maxHp;
+    pet.hp = Math.min(maxHp, pet.hp + maxHp * (chasing() ? 0.01 : 0.2) * dt);
+    if (demon) for (const m of living()) if (m.angry && dist(m, pet) < 7) m.taunt = true;
+    const foe = p.target?.angry && p.target.deadT <= 0 ? p.target
+      : living().filter(m => m.angry && dist(p, m) < 14).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
+    const range = demon ? 2.2 : 9;
+    pet.attackT -= dt;
+    const goal = foe && dist(pet, foe) > range ? foe : !foe && dist(pet, p) > 2.5 ? p : null;
+    if (goal) move(pet, goal.x, goal.z, runSpeed() * 1.1 * dt);
+    if (dist(pet, p) > 30) Object.assign(pet, { x: p.x + 1.5, z: p.z });
+    if (foe && dist(pet, foe) <= range + 0.3 && pet.attackT <= 0) {
+      pet.attackT = 2;
+      pet.face = Math.atan2(foe.x - pet.x, foe.z - pet.z);
+      if (!demon) emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a });
+      hurtMonster(foe, stats().power * (demon ? 0.4 : 0.65) * (1 + talentSum('petdmg') / 100));
+    }
+  }
+
   // The spell takes effect. Mana and cooldown are paid here, so a cancelled cast costs nothing.
   function resolve(id, target) {
     const info = skillInfo(id);
     const { sk, mods, radius, amount } = info;
-    const power = stats().power;
+    let power = stats().power;
     let done = 0;
-    if (sk.kind === 'damage') {
+    if (p.stealth > 0 && (sk.kind === 'damage' || sk.kind === 'aoe')) {
+      power *= (sk.ambush || 1.5) * (1 + talentSum('stealthdmg') / 100);   // striking from stealth
+      p.stealth = 0;
+    }
+    if (sk.zone || sk.trap) {
+      const at = sk.atTarget ? target : p;
+      zones.push({ x: at.x, z: at.z, r: radius, id, sk, color: sk.color || cls.color, trap: !!sk.trap, wait: 0,
+        t: (sk.trap ? 30 : sk.zone) + talentSum('zonedur', id), dmg: power * amount });
+    } else if (sk.kind === 'buff') {
+      const grow = (1 + 0.15 * Math.max(0, info.rank - 1)) * (mods.mult || 1);
+      p.buffs[id] = { t: sk.dur, mods: Object.fromEntries(Object.entries(sk.buff).map(([k, v]) => [k, v * grow])) };
+      emit('ring', { x: p.x, z: p.z, radius: 3, color: cls.color });
+    } else if (sk.kind === 'stealth') {
+      p.stealth = 12;
+      for (const m of monsters) { m.angry = false; m.taunt = false; }
+      p.combatT = 0;
+    } else if (sk.kind === 'summon') {
+      p.petType = sk.pet; p.petDown = 0; p.pet = null;
+    } else if (sk.kind === 'reset') {
+      for (const other of sk.reset) p.cds[other] = 0;
+      emit('msg', { text: `${sk.name}: ready again.` });
+    } else if (sk.kind === 'damage') {
       let dmg = power * amount;
-      if (mods.execute && target.hp < target.maxHp * 0.35) dmg *= mods.execute;
+      if (sk.shatter && (target.slowT > 0 || target.freezeT > 0)) dmg *= sk.shatter;
+      const finisher = Math.max(mods.execute || 0, sk.execute || 0);
+      if (finisher && target.hp < target.maxHp * 0.35) dmg *= finisher;
       emit('bolt', { from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color });
       const around = mods.splash ? living().filter(m => m !== target && dist(m, target) <= mods.splash) : [];
-      done += hurtMonster(target, dmg);
-      if (sk.slow) target.slowT = sk.slow;
-      for (const m of around) done += hurtMonster(m, dmg * 0.5);
+      done += strike(target, dmg, id);
+      afflict(target, sk, id);
+      for (const m of around) done += strike(m, dmg * 0.5, id);
     } else if (sk.kind === 'aoe') {
       const centre = sk.atTarget ? { x: target.x, z: target.z } : { x: p.x, z: p.z };
       emit('ring', { ...centre, radius, color: cls.color });
       for (const m of living()) {
-        if (dist(m, centre) <= radius + m.def.size * 0.5) done += hurtMonster(m, power * amount);
+        if (dist(m, centre) > radius + m.def.size * 0.5) continue;
+        done += strike(m, power * amount, id);
+        afflict(m, sk, id);
       }
-      if (sk.selfHeal) heal(power * sk.selfHeal);
+      if (sk.spin) emit('spin', { radius, color: cls.color });
+      if (sk.selfHeal) heal(stats().healing * sk.selfHeal);
     } else if (sk.kind === 'heal') {
       emit('ring', { x: p.x, z: p.z, radius: 2, color: 0x8dff9a });
-      heal(power * amount);
+      heal(stats().healing * amount);
+      if (sk.hot) p.hot = { t: sk.hot, hps: stats().healing * amount / 4 };
+    } else if (sk.kind === 'blink') {
+      // jump the way you are heading, or facing
+      const way = p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
+      emit('ring', { x: p.x, z: p.z, radius: 1.5, color: 0xb98cff });
+      const foe = sk.behind && (p.target || nearestMonster(sk.base));
+      Object.assign(p, foe ? reachable(foe.x + (foe.x - p.x) * 0.15, foe.z + (foe.z - p.z) * 0.15) : reachable(p.x + way.x * sk.base, p.z + way.z * sk.base));
+      p.dest = null;
+      emit('ring', { x: p.x, z: p.z, radius: 1.5, color: 0xb98cff });
     } else if (sk.kind === 'shield') {
-      p.shield = Math.round(amount);
+      p.shield = Math.round(amount * (1 + stats().healing / 60));
       p.shieldT = 8;
       p.thorns = mods.thorns || 0;
       emit('ring', { x: p.x, z: p.z, radius: 2, color: 0x8fd8ff });
@@ -387,11 +574,13 @@ function createSim(character) {
       emit('ring', { x: p.x, z: p.z, radius, color: cls.color });
       for (const m of living()) if (dist(p, m) <= radius) { m.angry = true; p.combatT = 5; }
     }
-    const leech = mods.leech || sk.leech;
+    const leech = (mods.leech || sk.leech || 0) + (cls.leech || 0) + talentSum('leech') / 100;
     if (leech) heal(done * leech);
     if (mods.selfShield) { p.shield = mods.selfShield; p.shieldT = 8; p.thorns = 0; }
     p.cds[sk.id] = info.cd;
-    p.mana -= MANA_COST[sk.id];
+    if (p.free) p.free = false; else p.mana -= info.cost;
+    if (p.instant === sk.id) p.instant = null;
+    rollProcs(sk.id);
   }
 
   function updateCast(dt) {
@@ -413,7 +602,11 @@ function createSim(character) {
     if ((c.ranks[id] || 0) >= max) return 'Fully ranked';
     const level = node.spell ? findSkill(id).level : 1;
     if (c.level < level) return `Needs level ${level}`;
-    if (treePoints(tree) < TIER_POINTS[node.tier]) return `Needs ${TIER_POINTS[node.tier]} points in ${tree.name}`;
+    if (treePoints(tree) < rowNeed(tree, node.tier)) return `Needs ${rowNeed(tree, node.tier)} points in ${tree.name}`;
+    if (node.req) {
+      const first = tree.nodes.find(n => n.id === node.req);
+      if ((c.ranks[first.id] || 0) < first.max) return `Needs ${first.name} first`;
+    }
     if (c.points < 1) return 'No talent points';
     return null;
   }
@@ -428,16 +621,19 @@ function createSim(character) {
   // Spells that come from a talent tree rather than straight from the trainer.
   const isTalentSpell = id => !!findNode(id)?.node.spell;
   const rankLevel = (sk, rank) => sk.level + RANK_GAP * (rank - 1);
+  const trainCost = id => rankLevel(findSkill(id), (c.ranks[id] || 0) + 1) * 4;
   // Why the trainer can't teach the next rank, or null if they can.
   function trainBlocked(id) {
     const sk = findSkill(id), rank = c.ranks[id] || 0;
     if (rank >= SKILL_MAX) return 'Highest rank';
     if (!rank && isTalentSpell(id)) return 'Unlock it in your talents first';
     const level = rankLevel(sk, rank + 1);
-    return c.level < level ? `Needs level ${level}` : null;
+    if (c.level < level) return `Needs level ${level}`;
+    return c.coins < trainCost(id) ? `Needs ${trainCost(id)} coins` : null;
   }
   function train(id) {
     if (trainBlocked(id)) return;
+    c.coins -= trainCost(id);
     c.ranks[id] = (c.ranks[id] || 0) + 1;
     emit('msg', { text: `${findSkill(id).name} is now rank ${c.ranks[id]}.` });
     emit('saved', {});
@@ -484,7 +680,7 @@ function createSim(character) {
   function equip(itemId) {
     const i = c.bag.findIndex(it => it.id === itemId);
     if (i < 0) return;
-    if (!canWear(c.bag[i])) return emit('msg', { text: `Your class can't wear ${c.bag[i].armorType}.` });
+    if (!canWear(c.bag[i])) return emit('msg', { text: c.bag[i].forClass ? `That is made for another class.` : `Your class can't wear ${c.bag[i].armorType}.` });
     const item = c.bag.splice(i, 1)[0];
     const worth = it => Object.values(it.stats).reduce((a, b) => a + b, 0);
     const places = EQUIP_SLOTS.filter(s => s.type === item.slot).map(s => s.id);
@@ -502,6 +698,15 @@ function createSim(character) {
     p.hp = Math.min(p.hp, stats().maxHp);
     emit('saved', {});
   }
+  // Breaking gear down is free; the scrap is for crafting later.
+  const scrapValue = item => (1 + 2 * RARITIES.findIndex(r => r.id === item.rarity)) * Math.ceil(item.level / 5);
+  function salvage(itemId) {
+    const item = c.bag.find(it => it.id === itemId);
+    if (!item) return;
+    c.scrap += scrapValue(item);
+    emit('msg', { text: `Broke down ${item.name}: +${scrapValue(item)} scrap.` });
+    discard(itemId);
+  }
   function discard(itemId) {
     c.bag = c.bag.filter(it => it.id !== itemId);
     emit('saved', {});
@@ -517,9 +722,15 @@ function createSim(character) {
     }
     for (const k of Object.keys(p.cds)) p.cds[k] = Math.max(0, p.cds[k] - dt);
     p.combatT = Math.max(0, p.combatT - dt);
+    p.stealth = Math.max(0, p.stealth - dt);
+    for (const [id, buff] of Object.entries(p.buffs)) if ((buff.t -= dt) <= 0) delete p.buffs[id];
+    if (p.hot) {
+      p.hp = Math.min(s.maxHp, p.hp + p.hot.hps * dt);
+      if ((p.hot.t -= dt) <= 0) p.hot = null;
+    }
     p.shieldT -= dt;
     if (p.shieldT <= 0) p.shield = 0;
-    p.mana = Math.min(manaMax(c.level), p.mana + manaRegen(c.level) * dt);
+    p.mana = Math.min(manaMax(c.level), p.mana + manaRegen(c.level) * (1 + talentSum('regen') / 100) * dt);
     const inTown = area() === 'town';
     if (!chasing() && (inTown || p.combatT <= 0)) p.hp = Math.min(s.maxHp, p.hp + s.maxHp * (inTown ? 0.15 : 0.04) * dt);
 
@@ -545,7 +756,7 @@ function createSim(character) {
       if (m.deadT <= 0) Object.assign(m, { ...home, hp: m.maxHp });
       return;
     }
-    if (p.deadT <= 0 && dist(p, m) < m.def.aggro) m.angry = true;
+    if (p.deadT <= 0 && !p.stealth && dist(p, m) < m.def.aggro) m.angry = true;
     if (!m.angry) {
       if (dist(m, home) > 0.05) travel(m, home, m.def.speed * (dist(m, home) > 20 ? 3 : 1) * dt);
       m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.3 * dt);
@@ -553,16 +764,38 @@ function createSim(character) {
     }
     // Angry monsters never give up.
     m.slowT = Math.max(0, (m.slowT || 0) - dt);
+    m.freezeT = Math.max(0, (m.freezeT || 0) - dt);
+    if (m.burnT > 0) {
+      m.burnT -= dt; m.burnTick -= dt;
+      if (m.burnTick <= 1e-6) { m.burnTick += 1; hurtMonster(m, m.burnDps); if (m.deadT > 0) return; }
+    }
+    if (m.poisonT > 0) {
+      m.poisonT -= dt; m.poisonTick -= dt;
+      if (m.poisonTick <= 1e-6) {
+        m.poisonTick += 1;
+        if (Math.random() * 100 < talentSum('spread')) {
+          const next = living().find(o => o !== m && !(o.poisonT > 0) && dist(o, m) < 5);
+          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonDps: m.poisonDps, angry: true });
+        }
+        hurtMonster(m, m.poisonDps);
+        if (m.deadT > 0) return;
+      }
+    }
     p.combatT = 5;
-    const d = dist(p, m);
+    const foe = m.taunt && p.pet?.type === 'demon' ? p.pet : p;
+    const d = dist(foe, m);
     const reach = 1.2 + m.def.size * 0.6;
     m.attackT -= dt;
     if (d > reach) {
       const speed = d > 9 ? Math.max(m.def.chase, runSpeed() * 1.08) : m.def.chase;
-      travel(m, p, Math.min(speed * (m.slowT > 0 ? 0.55 : 1) * dt, d - reach * 0.9));
+      travel(m, foe, Math.min(speed * (m.freezeT > 0 ? 0 : m.slowT > 0 ? 0.55 : 1) * dt, d - reach * 0.9));
     } else {
-      m.face = Math.atan2(p.x - m.x, p.z - m.z);
-      if (m.attackT <= 0) { m.attackT = 1.8; hurtPlayer(m.dmg, m); }
+      m.face = Math.atan2(foe.x - m.x, foe.z - m.z);
+      if (m.attackT > 0) return;
+      m.attackT = 1.8;
+      if (foe === p) return hurtPlayer(m.dmg, m);
+      foe.hp -= m.dmg * 0.6;
+      if (foe.hp <= 0) { p.pet = null; p.petDown = 10; for (const o of monsters) o.taunt = false; }
     }
   }
 
@@ -588,7 +821,7 @@ function createSim(character) {
 
   return {
     player: p, monsters, drops, character: c, cls, stats, skillInfo, findSkill, events,
-    cast, trees, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
+    cast, trees, zones, salvage, scrapValue, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
     area, arrive, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },
@@ -601,6 +834,8 @@ function createSim(character) {
       if (p.travel) return;
       for (const type in potionCds) potionCds[type] = Math.max(0, potionCds[type] - dt);
       updatePlayer(dt);
+      updatePet(dt);
+      updateZones(dt);
       for (const m of monsters) updateMonster(m, dt);
       separate();
       for (let i = drops.length - 1; i >= 0; i--) if ((drops[i].t -= dt) <= 0) drops.splice(i, 1);

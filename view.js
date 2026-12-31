@@ -29,17 +29,19 @@ const store = (key, value) => {
   }
 
   const settings = load(SETTINGS_KEY, { quality: 'medium' }, s => QUALITY[s.quality]);
-  let sim = null, hero = null, wornKey = null;
+  let sim = null, hero = null, wornKey = null, lastWorn = '{}';
 
   // Rebuild the player's figure whenever what they wear changes.
   function refreshHero(character = sim.character) {
     const { equip, classId } = character, worn = {};
     for (const slot of ARMOR_SLOTS) if (equip[slot]) worn[slot] = equip[slot].armorType;
     if (equip.weapon) worn.weapon = CLASSES[classId].weapon;
+    if (worn.weapon && TREES[classId].some(t => t.nodes.some(n => n.fx?.dual && character.ranks[n.id]))) worn.weapon = 'Twin Swords';
     if (equip.cloak) worn.cloak = true;
     const key = classId + JSON.stringify(worn) + JSON.stringify(character.look);
     if (key === wornKey) return;
     wornKey = key;
+    lastWorn = JSON.stringify(worn);
     if (hero) scene.remove(hero);
     hero = art.makeHero(classId, worn, character.look);
   }
@@ -137,6 +139,38 @@ const store = (key, value) => {
   }
   const dispose = o => { scene.remove(o); o.geometry.dispose(); o.material.dispose(); };
 
+  const zoneViews = new Map();
+  let petView = null, spinT = 0, ghost = false;
+  function syncEffects(time, dt) {
+    for (const zone of sim.zones) {
+      if (zoneViews.has(zone)) continue;
+      const disc = flatRing(zone.x, zone.z, zone.trap ? 0.5 : 0.05, zone.trap ? 1.1 : zone.r, zone.color, zone.trap ? 0.9 : 0.35);
+      zoneViews.set(zone, disc);
+    }
+    for (const [zone, disc] of zoneViews) {
+      if (!sim.zones.includes(zone)) { dispose(disc); zoneViews.delete(zone); continue; }
+      if (!zone.trap) disc.material.opacity = 0.28 + 0.12 * Math.sin(time * 6);
+    }
+    const pet = sim.player.pet;
+    if (petView && petView.userData.type !== pet?.type) { scene.remove(petView); petView = null; }
+    if (pet) {
+      if (!petView) { petView = art.makePet(pet.type); petView.userData.type = pet.type; }
+      petView.position.set(pet.x, Math.abs(Math.sin(time * 5)) * 0.08, pet.z);
+      petView.rotation.y = pet.face;
+    }
+    if (!hero) return;
+    if (spinT > 0) { spinT = Math.max(0, spinT - dt); hero.rotation.y += spinT / 0.5 * Math.PI * 4; }
+    const hidden = sim.player.stealth > 0;
+    if (hidden === ghost && hero.userData.ghost === hidden) return;
+    ghost = hero.userData.ghost = hidden;
+    hero.traverse(o => {
+      if (!o.isMesh) return;
+      o.userData.solid ||= o.material;
+      const faded = m => Object.assign(m.clone(), { transparent: true, opacity: 0.3 });
+      o.material = !hidden ? o.userData.solid : Array.isArray(o.userData.solid) ? o.userData.solid.map(faded) : faded(o.userData.solid);
+    });
+  }
+
   function syncLoot(time) {
     const near = sim.nearestDrop();
     const live = new Set();
@@ -174,7 +208,34 @@ const store = (key, value) => {
     lootViews.delete(id);
   }
 
+  // A second small view that shows your character inside the equipment screen.
+  const portrait = document.createElement('canvas');
+  const dollRenderer = new THREE.WebGLRenderer({ canvas: portrait, antialias: true, alpha: true });
+  dollRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  dollRenderer.setSize(200, 360, false);
+  const dollScene = new THREE.Scene();
+  dollScene.add(new THREE.HemisphereLight(0xfff6e4, 0x7d8a96, 1.7));
+  const dollLight = new THREE.DirectionalLight(0xffe2ac, 1.4);
+  dollLight.position.set(3, 6, 6);
+  dollScene.add(dollLight);
+  const dollArt = createArt(THREE, dollScene);
+  const dollCamera = new THREE.PerspectiveCamera(30, 200 / 360, 0.1, 50);
+  dollCamera.position.set(0, 2.4, 9);
+  dollCamera.lookAt(0, 1.6, 0);
+  let doll = null, dollKey = null;
+  function drawPortrait(time) {
+    if (wornKey !== dollKey) {
+      dollKey = wornKey;
+      if (doll) dollScene.remove(doll);
+      doll = dollArt.makeHero(sim.character.classId, JSON.parse(lastWorn), sim.character.look);
+    }
+    doll.rotation.y = Math.sin(time * 0.8) * 0.5;
+    dollArt.animateHero(doll, time, false, false);
+    dollRenderer.render(dollScene, dollCamera);
+  }
+
   const hud = createHud({
+    portrait,
     getSim: () => sim,
     settings,
     onSettings: applyQuality,
@@ -196,6 +257,8 @@ const store = (key, value) => {
       const r = flatRing(ev.x, ev.z, 0.78, 1, ev.color, 0.9);
       addEffect(0.5, k => { r.scale.setScalar(ev.radius * (0.3 + 0.7 * k)); r.material.opacity = 0.9 * (1 - k); },
         () => dispose(r));
+    } else if (ev.type === 'spin') {
+      spinT = 0.5;
     } else if (ev.type === 'bolt') {
       const b = new THREE.Mesh(ball(0.22, 0), new THREE.MeshBasicMaterial({ color: ev.color }));
       scene.add(b);
@@ -243,7 +306,7 @@ const store = (key, value) => {
     if (!sim || e.button !== 0) return;
     mouse = { x: e.clientX, y: e.clientY };
     pointerRay();
-    const alive = views.filter((v, i) => sim.monsters[i].deadT <= 0);
+    const alive = views.filter((v, i) => v && v.visible && sim.monsters[i].deadT <= 0);
     const hit = ray.intersectObjects(alive, true)[0];
     const person = ray.intersectObjects(art.npcViews(), true)[0];
     const npc = person && NPCS.find(n => n.id === person.object.userData.npcId);
@@ -282,9 +345,17 @@ const store = (key, value) => {
 
   // ---- start / class select ----
   function clearViews() {
-    for (const v of views) { scene.remove(v); v.userData.plate.remove(); }
+    for (const v of views) if (v) { scene.remove(v); v.userData.plate.remove(); }
     views.length = 0;
     for (const [id, v] of lootViews) removeLoot(id, v);
+  }
+
+  function monsterView(m) {
+    const v = art.makeMonster(m);
+    const plate = element('plate');
+    plate.innerHTML = `<span>${m.def.name} <small>${m.level}</small></span><div><b></b></div>`;
+    v.userData.plate = plate;
+    return v;
   }
 
   function start(character) {
@@ -292,13 +363,6 @@ const store = (key, value) => {
     wornKey = null;
     refreshHero();
     clearViews();
-    for (const m of sim.monsters) {
-      const v = art.makeMonster(m);
-      const plate = element('plate');
-      plate.innerHTML = `<span>${m.def.name} <small>${m.level}</small></span><div><b></b></div>`;
-      v.userData.plate = plate;
-      views.push(v);
-    }
     $('picker').hidden = true;
     $('hud').hidden = false;
     hud.start();
@@ -425,8 +489,14 @@ const store = (key, value) => {
     targetRing.visible = !!(sim && sim.player.target);
     if (sim) {
       sim.monsters.forEach((m, i) => {
+        const close = Math.abs(m.x - sim.player.x) < 80 && Math.abs(m.z - sim.player.z) < 80;
+        if (!views[i]) {
+          if (!close) return;
+          views[i] = monsterView(m);
+        }
         const v = views[i], plate = v.userData.plate;
-        v.visible = m.deadT <= 0;
+        v.visible = close && m.deadT <= 0;
+        if (!v.visible) { plate.style.display = 'none'; return; }
         v.position.set(m.x, 0, m.z);
         art.animateMonster(v, time, m.angry);
         v.rotation.y = m.face;
@@ -442,7 +512,9 @@ const store = (key, value) => {
       const t = sim.player.target;
       if (t) { targetRing.position.set(t.x, 0.1, t.z); targetRing.scale.setScalar(t.def.size); }
       syncLoot(time);
+      syncEffects(time, dt);
       hud.update();
+      if (hud.openPanel() === 'bag') drawPortrait(time);
     }
 
     for (let i = effects.length - 1; i >= 0; i--) {

@@ -44,6 +44,7 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
 - Creation: male or female, 10 hairstyles each, 8 eye styles, 5 mouths, hair and eye colours, accessories (piercings, scar, war paint,
   eye patch, glasses and more), name, then class
   (only a short description, no spells shown). Styles are in `looks.js`.
+- Teleport crystals: every area has one. Touch it (F) to attune, then click that area on the map (M).
 - Potions: health (Q) and mana (E), percentage based, 30s cooldown, start at 15% and are upgraded at the healer.
 - Playable classes: Paladin, Wizard, Priest, plus placeholder Warrior, Rogue, Warlock and Enchanter (melee staff support)
   with one spell each and no talents yet.
@@ -99,3 +100,21 @@ The server will most likely run the same JavaScript rules, which means installin
   2. Levels 5-10: snowy biome.
   3. Next: plains, maybe goblins.
   4. Then a castle, and much deeper beyond it.
+
+## World layout
+
+Zones cover three levels each (1-3, 3-6 ... 249-250), 84 in all, on a hex map that snakes up one column and down
+the next. Each column is a region: Forest (1-21), Snowfields (21-42), Goblin Plains, The Castle, then proposed
+regions. Built so far: Dewdrop Woods (1-3), Whisperleaf Forest (3-6), Mossheart Grove (6-9).
+Monsters come in packs with loners between them (`FOREST_ZONES` in `data.js`).
+## Wizard spell path
+
+1: Frostbolt, Arcane Blast, Fireball. 5: Fire Blast. 10: Ice Barrier, Arcane Missiles. 15: Pyroblast. 20: Frost Wave.
+20: Ice Lance, Blink. 25: Blizzard. 30: Flame Nova. 35: Arcane Explosion. 40: Frost Nova. 45: Firestorm.
+50: Arcane Surge. Ranks are bought every five levels after learning. Testing: Settings has a +5 levels button.
+
+The other six classes have spell paths to 50 in `spells.js`. Wizard talent trees are seven rows deep (`trees.js`).
+
+## Stats, gear and zones (to level 50)
+
+Strength (paladin, warrior, enchanter), agility (rogue, hunter) or intellect (wizard, priest, warlock) add damage; intellect adds healing; stamina adds health; luck adds crit chance and crit damage. Gear only adds to what levels give. 70% of drops are made for your class. 17 zones: Forest 1-21, Snowfields 21-42, Goblin Plains 42-50. Monsters stand in packs of about four.

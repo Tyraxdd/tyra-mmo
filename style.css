@@ -107,6 +107,9 @@ button.node small { position: absolute; right: -4px; bottom: -4px; font-size: 10
 button.node.learned { border: 2px solid #ffd86b; }
 button.node.locked span { filter: grayscale(1); opacity: .35; }
 button.node.selected { box-shadow: 0 0 0 3px #fff9; }
+.tier.deep { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center; height: 54px; align-items: center; }
+.tier.deep button.node { width: 46px; height: 46px; font-size: 21px; grid-row: 1; }
+button.node.linked::before { content: ''; position: absolute; left: 50%; margin-left: -2px; bottom: 100%; width: 4px; height: var(--up); background: #a893d8; }
 
 /* inventory */
 #bag { top: 12px; }
@@ -120,7 +123,20 @@ button.cell.has.rare { border-color: #4fa8ff; } button.cell.has.epic { border-co
 button.cell.selected { box-shadow: 0 0 0 3px #ffd86b; }
 .details { position: sticky; bottom: -8px; margin-top: 10px; padding: 8px 0; background: #1f1a33; border-top: 1px solid #ffffff33; min-height: 74px; }
 
+/* equipment screen */
+.doll { display: flex; justify-content: center; gap: 10px; align-items: stretch; }
+.dollcol { display: flex; flex-direction: column; gap: 4px; }
+.dollcol button.cell { width: 40px; height: 40px; flex: none; margin: 0; }
+.portrait { display: grid; place-items: center; background: radial-gradient(#4a3f75, #1a1530); border: 1px solid #6d5f9c; border-radius: 10px; }
+.portrait canvas { width: 186px; height: 335px; }
+
+.dollmid { display: flex; flex-direction: column; gap: 4px; }
+.dollhands { display: flex; justify-content: center; gap: 6px; }
+.dollhands button.cell { width: 40px; height: 40px; flex: none; margin: 0; }
+button.cell svg { width: 80%; height: 80%; }
+
 /* town */
+#mapCanvas { cursor: pointer; max-width: 92vw; max-height: 76vh; }
 #trainer, #stash { top: 12px; bottom: 90px; }
 #trainer .row { border-top: 1px solid #ffffff22; padding: 6px 0; }
 #trainer button.node { flex: none; width: 44px; height: 44px; }

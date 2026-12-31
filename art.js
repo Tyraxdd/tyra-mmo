@@ -145,6 +145,7 @@ function createArt(THREE, scene) {
 
   // ---- characters ----
   const LOOKS = {
+    hunter:      { hair: 0x8a4a2a, iris: '#4a8a3a', main: 0x4a6a32, trim: 0xc9a24a, boots: 0x4a3424 },
     paladin:     { hair: 0xf2c14e, iris: '#3f7fe0', main: 0x4a7bd0, trim: 0xf3efe2, boots: 0x5a4a5e },
     wizard:      { hair: 0xf0704a, iris: '#c0459a', main: 0x6b4bb5, trim: 0xffd35a, boots: 0x4a3358 },
     priest:      { hair: 0x8fd6c4, iris: '#2f9e76', main: 0xfdf2d8, trim: 0xe8b23c, boots: 0x9a6a48 },
@@ -248,6 +249,14 @@ function createArt(THREE, scene) {
       add(right, box(0.55, 0.45, 0.1), 0xc6d0da, 0.28, 0.55, 0.14, 0.1);
     } else if (worn.weapon === 'Daggers') {
       for (const arm of arms) add(arm, box(0.09, 0.55, 0.05), 0xdfe6ee, 0, -0.45, 0.3, 0.2).rotation.x = 1.2;
+    } else if (worn.weapon === 'Twin Swords') {
+      for (const arm of arms) add(arm, box(0.12, 0.95, 0.05), 0xdfe6ee, 0, -0.45, 0.45, 0.15).rotation.x = 1.3;
+    } else if (worn.weapon === 'Greatsword') {
+      add(right, box(0.24, 1.55, 0.07), 0xdfe6ee, 0.08, 0.28, 0.34, 0.12).rotation.x = 0.7;
+      add(right, box(0.56, 0.1, 0.14), 0xc9a24a, 0.08, -0.28, -0.14, 0.2).rotation.x = 0.7;
+    } else if (worn.weapon === 'Bow') {
+      add(right, new THREE.TorusGeometry(0.62, 0.045, 8, 24, Math.PI), 0x8a5a38, 0.12, -0.2, 0.2, 0.2).rotation.set(0, Math.PI / 2, -Math.PI / 2);
+      add(right, cyl(0.008, 0.008, 1.24, 4), 0xf4f0e0, 0.12, -0.2, 0.2, 0);
     } else if (worn.weapon === 'Orb') {
       add(right, ball(0.2), flat(0x8dff6a), 0.08, -0.4, 0.3, 0.15);
     }
@@ -338,6 +347,11 @@ function createArt(THREE, scene) {
       for (const side of [-1, 1]) add(head, cone(0.13, 0.55, 8), 0xf4e3b5, side * 0.62, 0.45, 0, 0.1).rotation.z = -side * 0.8;
       add(right, cyl(0.06, 0.06, 1.5, 8), 0x8a5a38, 0.1, -0.05, 0.14, 0.25);
       add(right, box(0.55, 0.45, 0.1), 0xc6d0da, 0.28, 0.55, 0.14, 0.1);
+    } else if (classId === 'hunter') {
+      add(head, cap(0.68, 1.5), look.main, 0, 0.06, -0.06, 0.045).rotation.x = -0.45;
+      add(head, cone(0.07, 0.6, 6), 0xe85a5a, 0.42, 0.62, -0.1, 0.1).rotation.z = -0.5;
+      add(g, cyl(0.14, 0.14, 0.7, 8), 0x6a4a2a, -0.18, 1.1, -0.34, 0.1).rotation.z = 0.5;
+      add(right, new THREE.TorusGeometry(0.62, 0.045, 8, 24, Math.PI), 0x8a5a38, 0.12, -0.2, 0.2, 0.2).rotation.set(0, Math.PI / 2, -Math.PI / 2);
     } else if (classId === 'rogue') {
       const hood = add(head, cap(0.7, 2.0), look.main, 0, 0.04, -0.06, 0.045);
       hood.rotation.x = -0.6;
@@ -364,6 +378,23 @@ function createArt(THREE, scene) {
     legs.forEach((leg, i) => { leg.rotation.x = swing * (i ? -0.8 : 0.8); });
     arms.forEach((arm, i) => { arm.rotation.x = casting ? -1.3 + Math.sin(time * 18 + i) * 0.12 : swing * (i ? 0.5 : -0.5); });
     head.position.y = 1.68 + (moving ? Math.abs(swing) * 0.04 : Math.sin(time * 2.5) * 0.02);
+  }
+
+  // Warlock minions.
+  function makePet(type) {
+    const g = new THREE.Group(), demon = type === 'demon';
+    const skin = demon ? 0x6a3a9a : 0xd8502a, size = demon ? 1 : 0.6;
+    add(g, ball(0.5), skin, 0, 0.65, 0, 0.06).scale.set(1, 1.15, 0.9);
+    add(g, ball(0.36), skin, 0, 1.4, 0.05, 0.06);
+    for (const side of [-1, 1]) {
+      add(g, cone(0.1, 0.45, 8), 0xf4e3b5, side * 0.3, 1.75, 0, 0.1).rotation.z = -side * 0.5;
+      add(g, ball(0.06), flat(0xffe58a), side * 0.13, 1.45, 0.37, 0);
+      add(g, ball(demon ? 0.24 : 0.16), skin, side * 0.55, 0.65, 0.1, 0.08);
+      add(g, cyl(0.12, 0.14, 0.35), skin, side * 0.22, 0.18, 0, 0.1);
+    }
+    g.scale.setScalar(size * 1.25);
+    scene.add(g);
+    return g;
   }
 
   // ---- monsters ----
@@ -467,7 +498,7 @@ function createArt(THREE, scene) {
     for (let i = 0; i < 7; i++) add(scene, ball(0.17), choose([0xff6a55, 0xffc445, 0x8cc952]), x - 0.95 + i * 0.32, 1.0, z + rand(-0.3, 0.3), 0.1);
   }
 
-  let crystal = null, npcs = [];
+  let crystal = null, npcs = [], townLife = () => {};
   const flat = color => new THREE.MeshBasicMaterial({ color });
   function gate(x, z) {
     for (const dx of [-4, 4]) {
@@ -482,11 +513,12 @@ function createArt(THREE, scene) {
   function buildWorld() {
     const textures = { town: plazaTexture(), meadow: grassTexture() };
     for (const t of tiles) {
+      const grassy = t.id === 'town' || t.biome === 0;
       const map = textures[t.id] || textures.meadow;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       const repeat = Math.round(t.size / (t.id === 'town' ? 6 : 10));
       map.repeat.set(repeat, repeat);
-      const top = new THREE.MeshToonMaterial({ map, gradientMap: ramp });
+      const top = grassy ? new THREE.MeshToonMaterial({ map, gradientMap: ramp }) : toon(t.ground);
       const side = toon(0x8a6a48);
       const slab = new THREE.Mesh(new THREE.CylinderGeometry(t.size, t.size, 2, 6), [side, top, side]);
       slab.position.set(t.x, -1, t.z);
@@ -494,31 +526,31 @@ function createArt(THREE, scene) {
       slab.receiveShadow = true;
       scene.add(slab);
       // ground beyond the edge, so the area never floats in the sky
-      const around = add(scene, new THREE.CircleGeometry(t.size * 2, 40), 0x5f9a44, t.x, -0.4, t.z);
+      const around = add(scene, new THREE.CircleGeometry(t.size * 2, 40), t.around || 0x5f9a44, t.x, -0.4, t.z);
       around.rotation.x = -Math.PI / 2;
       around.castShadow = false;
     }
 
-    // the meadow's winding road
-    const meadow = tiles.find(t => t.id === 'meadow');
-    const bend = z => Math.sin((z - meadow.z - meadow.apothem) / 12) * 3;
+    // a winding road through each wild zone
+    const wild = tiles.filter(t => t.id !== 'town');
+    const bendIn = (t, z) => Math.sin((z - t.z - t.apothem) / 12) * 3;
     const road = pathTexture();
     road.wrapS = road.wrapT = THREE.RepeatWrapping;
-    const length = meadow.apothem * 2 - 4;
-    const roadGeo = new THREE.PlaneGeometry(5, length, 1, 160);
-    roadGeo.rotateX(-Math.PI / 2);
-    const pos = roadGeo.attributes.position, uv = roadGeo.attributes.uv;
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i) + meadow.z;
-      pos.setX(i, pos.getX(i) + bend(z));
-      pos.setZ(i, z);
-      uv.setY(i, z / 5);
+    for (const t of wild) {
+      const roadGeo = new THREE.PlaneGeometry(5, t.apothem * 2 - 4, 1, 220);
+      roadGeo.rotateX(-Math.PI / 2);
+      const pos = roadGeo.attributes.position, uv = roadGeo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const z = pos.getZ(i) + t.z;
+        pos.setX(i, pos.getX(i) + bendIn(t, z));
+        pos.setZ(i, z);
+        uv.setY(i, z / 5);
+      }
+      const roadMesh = new THREE.Mesh(roadGeo, new THREE.MeshToonMaterial({ map: road, transparent: true, gradientMap: ramp, depthWrite: false }));
+      roadMesh.position.y = 0.03;
+      roadMesh.receiveShadow = true;
+      scene.add(roadMesh);
     }
-    const roadMesh = new THREE.Mesh(roadGeo, new THREE.MeshToonMaterial({ map: road, transparent: true, gradientMap: ramp, depthWrite: false }));
-    roadMesh.position.y = 0.03;
-    roadMesh.receiveShadow = true;
-    scene.add(roadMesh);
-
     const spots = [];
     for (const t of tiles) {
       const k = corners(t);
@@ -535,24 +567,28 @@ function createArt(THREE, scene) {
       });
     }
     trees(spots);
+    for (const zone of wild) trees(FOREST_TREES.filter(s => Math.abs(s.z - zone.z) <= zone.apothem).map((s, i) => ({ ...s, blossom: zone.biome === 0 && i % 9 === 0 })));
     for (const e of EXITS) gate(e.x, e.z);
 
-    ({ crystal, npcs } = buildTown({ THREE, scene, add, ball, cyl, cone, box, flat, house, stall, makeHero }));
+    ({ crystal, npcs, update: townLife } = buildTown({ THREE, scene, add, ball, cyl, cone, box, flat, house, stall, makeHero, animateHero, trees }));
 
-    // grass tufts, flowers, bushes and rocks across the meadow
-    const tufts = [], bushes = [], rocks = [], flowers = [[], [], []];
-    for (let i = 0; i < 4200; i++) {
-      const x = meadow.x + rand(-meadow.size, meadow.size), z = meadow.z + rand(-meadow.apothem, meadow.apothem);
-      if (outside(meadow, x, z) > -1 || Math.abs(x - bend(z)) < 3.2) continue;
-      if (i % 61 === 0) rocks.push({ x, y: 0.2, z, sx: rand(0.4, 0.9), sy: rand(0.3, 0.6), r: rand(0, 6) });
-      else if (i % 43 === 0) bushes.push({ x, y: 0.3, z, sx: rand(0.6, 1.1), sy: rand(0.45, 0.8) });
-      else if (i % 7 === 0) flowers[i % 3].push({ x, y: 0.22, z, sx: rand(0.11, 0.17), sy: 0.08 });
-      else tufts.push({ x, y: 0.2, z, sx: rand(0.7, 1.3), sy: rand(0.7, 1.4), r: rand(0, 6) });
+    // tufts, flowers, bushes and rocks, one batch per zone so far-off ones are not drawn
+    for (const zone of wild) {
+      const tufts = [], bushes = [], rocks = [], flowers = [[], [], []];
+      for (let i = 0; i < 4000; i++) {
+        const x = zone.x + rand(-zone.size, zone.size), z = zone.z + rand(-zone.apothem, zone.apothem);
+        if (outside(zone, x, z) > -1 || Math.abs(x - bendIn(zone, z)) < 3.2) continue;
+        if (i % 41 === 0) rocks.push({ x, y: 0.2, z, sx: rand(0.4, 0.9), sy: rand(0.3, 0.6), r: rand(0, 6) });
+        else if (i % 29 === 0) bushes.push({ x, y: 0.3, z, sx: rand(0.6, 1.1), sy: rand(0.45, 0.8) });
+        else if (i % 7 === 0) flowers[i % 3].push({ x, y: 0.22, z, sx: rand(0.11, 0.17), sy: 0.08 });
+        else tufts.push({ x, y: 0.2, z, sx: rand(0.7, 1.3), sy: rand(0.7, 1.4), r: rand(0, 6) });
+      }
+      const [tuft, bush, bloom] = [[0x8fcb4c, 0x5a9e46, 0xffe066], [0xc8dcea, 0xf4fbff, 0x9fd8ff], [0xc9b04a, 0x9a8a38, 0xff9a4a]][zone.biome];
+      instanced(cone(0.16, 0.45, 5), tuft, tufts, { shadow: false, thin: true });
+      flowers.forEach((list, i) => instanced(ball(1, 8, 6), [bloom, 0xff8fb8, 0xffffff][i], list, { shadow: false, thin: true }));
+      instanced(new THREE.IcosahedronGeometry(1, 1), bush, bushes, { thin: true });
+      instanced(new THREE.DodecahedronGeometry(1), 0xb9b2a8, rocks, { thin: true });
     }
-    instanced(cone(0.16, 0.45, 5), 0x8fcb4c, tufts, { shadow: false, thin: true });
-    flowers.forEach((list, i) => instanced(ball(1, 8, 6), [0xffe066, 0xff8fb8, 0xffffff][i], list, { shadow: false, thin: true }));
-    instanced(new THREE.IcosahedronGeometry(1, 1), 0x5a9e46, bushes, { thin: true });
-    instanced(new THREE.DodecahedronGeometry(1), 0xb9b2a8, rocks, { thin: true });
   }
   // A burst of light and sparkles for levelling up.
   function levelUp(follow, addEffect) {
@@ -585,10 +621,11 @@ function createArt(THREE, scene) {
   }
 
   return {
-    buildWorld, npcViews: () => npcs, makeHero, animateHero, makeMonster, animateMonster, levelUp,
+    buildWorld, npcViews: () => npcs, makePet, makeHero, animateHero, makeMonster, animateMonster, levelUp,
     setDetail(fraction) { for (const { mesh, total } of sceneryLists) mesh.count = Math.round(total * fraction); },
     animateWorld(time) {
       if (!crystal) return;
+      townLife(time);
       crystal.rotation.y = time * 0.8;
       crystal.position.y = 5 + Math.sin(time * 1.6) * 0.25;
     },

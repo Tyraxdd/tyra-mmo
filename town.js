@@ -17,6 +17,7 @@ const NPCS = [
   { id: 't-warrior', kind: 'warrior', name: 'Korga', title: 'Warrior Trainer', role: 'trainer', cls: 'warrior', x: 29, z: 9 },
   { id: 't-rogue', kind: 'rogue', name: 'Nix', title: 'Rogue Trainer', role: 'trainer', cls: 'rogue', x: -20, z: 27 },
   { id: 't-warlock', kind: 'warlock', name: 'Vesper', title: 'Warlock Trainer', role: 'trainer', cls: 'warlock', x: 21, z: 27 },
+  { id: 't-hunter', kind: 'hunter', name: 'Fenn', title: 'Hunter Trainer', role: 'trainer', cls: 'hunter', x: 9, z: 26 },
 ];
 
 // Buildings. r is how close you can walk to the centre.
@@ -36,10 +37,32 @@ const BUILDINGS = [
   { type: 'crypt', x: 29, z: 30, r: 4.5 },        // warlock corner
 ];
 
+// The outer district.
+BUILDINGS.push(
+  ...[[-52, -30, 0x4fae8a], [-24, -58, 0xe06a55], [24, -58, 0xf0a040], [52, -30, 0x9a6fc4], [58, 14, 0x4f9fd0],
+    [-58, 16, 0xf0a040], [-45, 41, 0x4f9fd0], [45, 43, 0xe06a55], [-18, 62, 0x9a6fc4], [18, 62, 0x4fae8a]]
+    .map(([x, z, roof]) => ({ type: 'house', x, z, r: 3.6, roof })),
+  { type: 'windmill', x: 58, z: -13, r: 4.5 },
+  { type: 'pond', x: -57, z: -8, r: 8 },
+);
+
+// Teleport crystals: touch one (F) to attune, then click its area on the map to travel there.
+const CRYSTALS = [
+  { id: 'town', area: 'town', role: 'crystal', name: 'Town Crystal', title: 'Teleport', x: 11, z: -4 },
+];
+
 const STASH_SIZE = 48;
 
 // Walking into an exit loads the other area.
 const EXITS = [
-  { from: 'town', x: 0, z: -45, r: 3.5, to: 'meadow', at: { x: 0, z: -342 } },
-  { from: 'meadow', x: 0, z: -333.5, r: 3.5, to: 'town', at: { x: 0, z: -37 } },
+  { from: 'town', x: 0, z: -68, r: 3.5, to: 'meadow', at: { x: 0, z: -295 } },
 ];
+
+// Every zone has a crystal, and a gate to the zone before and after it.
+TILES.slice(1).forEach((zone, i, zones) => {
+  CRYSTALS.push({ id: zone.id, area: zone.id, role: 'crystal', name: `${zone.name} Crystal`, title: 'Teleport', x: 8, z: zone.z });
+  const back = i ? { to: zones[i - 1].id, at: { x: 0, z: zones[i - 1].z - 105 } } : { to: 'town', at: { x: 0, z: -60 } };
+  EXITS.push({ from: zone.id, x: 0, z: zone.z + 115, r: 3.5, ...back });
+  const next = zones[i + 1];
+  if (next) EXITS.push({ from: zone.id, x: 0, z: zone.z - 115, r: 3.5, to: next.id, at: { x: 0, z: next.z + 105 } });
+});

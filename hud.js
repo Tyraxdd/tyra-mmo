@@ -3,7 +3,12 @@
 
 const $ = id => document.getElementById(id);
 
-function createHud({ getSim, settings, onSettings, onChangeClass }) {
+// The equipment screen: eight places on each side of the character.
+const DOLL_LEFT = ['helmet', 'shoulders', 'chest', 'cloak', 'necklace', 'ring1', 'earring1'];
+const DOLL_RIGHT = ['gloves', 'pants', 'boots', 'ring2', 'earring2', 'trinket1', 'trinket2'];
+const DOLL_HANDS = ['weapon', 'belt', 'offhand'];   // under the character
+
+function createHud({ getSim, settings, onSettings, onChangeClass, portrait }) {
   const PANELS = ['talents', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk'];
   const statText = stats => Object.entries(stats).map(([k, v]) => `+${v} ${k}`).join(', ');
   let slots = [], hovered = -1;
@@ -28,6 +33,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
     button(el.firstChild, '✕', closeAll).className = 'close';
     return el;
   }
+
+  const iconFor = (slot, item) => slot === 'weapon' ? weaponIcon(item?.forClass || getSim().character.classId) : SLOT_ICONS[slot];
 
   // ---- panels ----
   let talent = null;   // talent or spell shown in the details box
@@ -54,17 +61,23 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
       const head = element('treehead', column);
       head.style.color = tree.color;
       head.textContent = `${tree.name} · ${sim.treePoints(tree)}`;
-      TIER_POINTS.forEach((need, tier) => {
-        const row = element('tier', column);
+      const rows = Math.max(...tree.nodes.map(n => n.tier)) + 1;
+      for (let tier = 0; tier < rows; tier++) {
+        const row = element('tier' + (tree.deep ? ' deep' : ''), column);
         for (const node of tree.nodes.filter(n => n.tier === tier)) {
           const sk = node.spell ? sim.findSkill(node.id) : null;
           const rank = Math.min(c.ranks[node.id] || 0, node.spell ? 1 : node.max), max = node.spell ? 1 : node.max, why = sim.blocked(node.id);
           const b = button(row, '', () => { talent = node.id; sim.learn(node.id); renderTalents(); });
           b.className = 'node' + (node.spell ? ' spellnode' : '') + (rank ? ' learned' : why && why !== 'No talent points' ? ' locked' : '') + (talent === node.id ? ' selected' : '');
           b.innerHTML = `<span>${node.spell ? ICONS[node.id] : node.icon}</span><small>${rank}/${max}</small>`;
+          if (tree.deep) b.style.gridColumn = node.col + 1;
+          if (node.req) {
+            b.classList.add('linked');
+            b.style.setProperty('--up', `${(tier - tree.nodes.find(n => n.id === node.req).tier) * 54 - 46}px`);
+          }
           b.title = `${node.spell ? sk.name : node.name}\n${node.spell ? sk.desc : node.desc}` + (why ? `\n${why}` : '');
         }
-      });
+      }
     }
 
     element('section', el).textContent = 'Your spells (drag onto the bar)';
@@ -113,7 +126,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
       else element('blankicon', row).textContent = ICONS[sk.id];
       const info = element('iteminfo', row);
       info.innerHTML = `<b>${sk.name}</b> <span class="dim">${rank ? `rank ${rank}` : sim.isTalentSpell(sk.id) ? 'talent spell' : 'not learned'}</span><br><span class="dim">${why || sk.desc}</span>`;
-      button(row, rank ? 'Upgrade' : 'Learn', () => sim.train(sk.id), !!why);
+      button(row, ` · ${sim.trainCost(sk.id)}c`, () => sim.train(sk.id), !!why);
     }
   }
   function renderStash() {
@@ -126,7 +139,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
         const item = items[i];
         const b = button(g, '', () => onClick(item.id), !item);
         b.className = 'cell' + (item ? ' has ' + item.rarity : '');
-        if (item) { b.innerHTML = `<span>${SLOT_ICONS[item.slot]}</span>`; b.title = `${item.name} (${item.slot})\n${statText(item.stats)}`; }
+        if (item) { b.innerHTML = `<span>${iconFor(item.slot, item)}</span>`; b.title = `${item.name} (${item.slot})\n${statText(item.stats)}`; }
       }
     };
     grid('Bag', c.bag, BAG_SIZE, id => sim.deposit(id));
@@ -135,6 +148,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
   function openNpc(npc) {
     const sim = getSim();
     closeAll();
+    if (npc.role === 'crystal') { $('map').hidden = false; return; }
     visiting = npc;
     const mine = npc.role === 'trainer' && npc.cls === sim.character.classId;
     const id = npc.role === 'stash' ? 'stash' : mine || npc.id === 'healer' ? 'trainer' : 'talk';
@@ -153,22 +167,32 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
     const sim = getSim(), c = sim.character, s = sim.stats();
     const scroll = $('bag').scrollTop;
     const el = panel('bag', 'Character');
-    element('statline', el).textContent = `Power ${s.power} · Health ${s.maxHp} · Armor ${s.armor} · Haste ${s.haste}% · Speed +${s.speed}%`;
+    element('statline', el).textContent = `Damage ${s.power} · Healing ${s.healing} · Health ${s.maxHp} · Armor ${s.armor} · Crit ${Math.round(s.crit)}% · Haste ${s.haste}%`;
+    element('statline', el).textContent = `From gear: Strength ${s.strength} · Agility ${s.agility} · Intellect ${s.intellect} · Stamina ${s.stamina} · Luck ${s.luck}`;
 
     const cell = (grid, item, type, place) => {
       const b = button(grid, '', () => { selected = item ? item.id : null; renderBag(); });
       b.className = 'cell' + (item ? ' has ' + item.rarity : '') + (item && item.id === selected ? ' selected' : '');
-      b.innerHTML = item ? `<span>${SLOT_ICONS[item.slot]}</span>` : type ? `<span>${SLOT_ICONS[type]}</span><small>${type}</small>` : '';
+      b.innerHTML = item ? `<span>${iconFor(item.slot, item)}</span>` : type ? `<span>${iconFor(type)}</span><small>${type}</small>` : '';
       b.title = item ? `${item.name} (${item.slot})\n${statText(item.stats)}` : type || 'Empty bag slot';
       b.disabled = !item;
       if (item) b.ondblclick = () => place ? sim.unequip(place) : sim.equip(item.id);
     };
 
     element('section', el).textContent = 'Equipped';
-    const worn = element('grid', el);
-    for (const slot of EQUIP_SLOTS) cell(worn, c.equip[slot.id], slot.type, slot.id);
+    const doll = element('doll', el);
+    const column = ids => {
+      const col = element('dollcol', doll);
+      for (const id of ids) cell(col, c.equip[id], EQUIP_SLOTS.find(x => x.id === id).type, id);
+    };
+    column(DOLL_LEFT);
+    const middle = element('dollmid', doll);
+    element('portrait', middle).appendChild(portrait);
+    const hands = element('dollhands', middle);
+    for (const id of DOLL_HANDS) cell(hands, c.equip[id], EQUIP_SLOTS.find(x => x.id === id).type, id);
+    column(DOLL_RIGHT);
 
-    element('section', el).textContent = `Bag ${c.bag.length}/${BAG_SIZE}`;
+    element('section', el).textContent = `Bag ${c.bag.length}/${BAG_SIZE}  ·  ${c.coins} coins  ·  ${c.scrap} scrap`;
     const bag = element('grid', el);
     for (let i = 0; i < BAG_SIZE; i++) cell(bag, c.bag[i], null, null);
 
@@ -182,6 +206,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
       if (place) button(info, 'Remove', () => sim.unequip(place));
       else {
         button(info, 'Equip', () => sim.equip(item.id));
+        button(info, `Break down (+${sim.scrapValue(item)} scrap)`, () => sim.salvage(item.id));
         button(info, 'Trash', () => sim.discard(item.id));
       }
     }
@@ -199,6 +224,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
     element('section', el).textContent = 'Character';
     button(el, 'Character select', onChangeClass);
     element('section', el).textContent = 'Testing';
+    button(el, 'Gain 5 levels', () => getSim().testLevels(5));
     button(el, 'Put a gear set in my bag', () => { getSim().testGear(); message('A set of gear is in your bag (I).'); });
     element('section', el).textContent = 'Controls';
     element('dim', el).innerHTML = 'Move: WASD, or click / hold the ground<br>Target: click a monster, or Tab<br>Skills: 1-8 (drag from Talents onto the bar; drag off to remove)<br>Pick up loot / talk: F<br>Health potion Q · Mana potion E<br>Talents T · Bag I · Map M · Close Esc<br>Zoom: mouse wheel';
@@ -206,41 +232,60 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
 
   // ---- maps ----
   // Draws the hex world onto a canvas. view = { cx, cz, scale } in world units.
-  // The travel map: one hex per area.
+  // The travel map: every zone up to 250. Zones that exist show their crystal.
+  const MAP_R = 38;
+  const mapSpot = (canvas, q, r) => ({
+    x: canvas.width / 2 + MAP_R * 1.5 * (q - 5.5),
+    y: canvas.height - 62 + MAP_R * Math.sqrt(3) * (r + q / 2),
+  });
   function drawWorldMap() {
     const sim = getSim(), canvas = $('mapCanvas'), g = canvas.getContext('2d');
-    const R = 100, centre = (q, r) => ({ x: canvas.width / 2 + R * 1.5 * q, y: canvas.height / 2 + 70 + R * Math.sqrt(3) * (r + q / 2) });
     g.clearRect(0, 0, canvas.width, canvas.height);
-    const hex = (q, r, fill, stroke) => {
-      const c = centre(q, r);
+    const hex = (c, fill, stroke, width = 2) => {
       g.beginPath();
-      for (let i = 0; i < 6; i++) g[i ? 'lineTo' : 'moveTo'](c.x + Math.cos(i * Math.PI / 3) * (R - 3), c.y + Math.sin(i * Math.PI / 3) * (R - 3));
+      for (let i = 0; i < 6; i++) g[i ? 'lineTo' : 'moveTo'](c.x + Math.cos(i * Math.PI / 3) * (MAP_R - 2), c.y + Math.sin(i * Math.PI / 3) * (MAP_R - 2));
       g.closePath();
-      g.fillStyle = fill; g.fill(); g.strokeStyle = stroke; g.lineWidth = 3; g.stroke();
-      return c;
+      g.fillStyle = fill; g.fill(); g.strokeStyle = stroke; g.lineWidth = width; g.stroke();
     };
     const label = (text, x, y, size, color) => {
       g.font = `bold ${size}px "Trebuchet MS", sans-serif`; g.textAlign = 'center';
       g.lineWidth = 3; g.strokeStyle = '#000a'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
     };
-    const taken = new Set(TILES.map(t => t.mapQ + ',' + t.mapR));
+    const tileFor = w => TILES.find(t => t.mapQ === w.q && t.mapR === w.r);
+    WORLD.forEach((w, n) => {
+      const c = mapSpot(canvas, w.q, w.r), tile = tileFor(w), [, color] = BIOMES[w.q];
+      g.globalAlpha = tile ? 1 : 0.35;
+      hex(c, color, '#2a2142');
+      g.globalAlpha = 1;
+      label(`${w.lo}-${w.hi}`, c.x, c.y - 4, 12, tile ? '#fff' : '#d8d4e4');
+    });
+    const town = TILES[0];
+    hex(mapSpot(canvas, town.mapQ, town.mapR), '#c2ac90', '#2a2142');
+    label('Town', mapSpot(canvas, 0, 0).x, mapSpot(canvas, 0, 0).y - 4, 12, '#fff');
     for (const t of TILES) {
-      for (const [dq, dr] of [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]) {
-        const q = t.mapQ + dq, r = t.mapR + dr;
-        if (taken.has(q + ',' + r)) continue;
-        taken.add(q + ',' + r);
-        const c = hex(q, r, '#ffffff0d', '#ffffff2e');
-        label('?', c.x, c.y + 8, 22, '#ffffff55');
-      }
+      const c = mapSpot(canvas, t.mapQ, t.mapR), here = sim.area() === t.id;
+      if (here) hex(c, '#ffd86b33', '#ffd86b', 4);
+      g.beginPath();
+      [[0, -9], [6, 0], [0, 9], [-6, 0]].forEach(([dx, dy], i) => g[i ? 'lineTo' : 'moveTo'](c.x + dx, c.y + 14 + dy));
+      g.closePath();
+      g.fillStyle = sim.character.crystals.includes(t.id) ? '#9ff4ff' : '#4c4964';
+      g.fill(); g.strokeStyle = '#1b1530'; g.lineWidth = 2; g.stroke();
     }
-    for (const t of TILES) {
-      const here = sim.area() === t.id;
-      const c = hex(t.mapQ, t.mapR, '#' + t.ground.toString(16).padStart(6, '0'), here ? '#ffd86b' : '#2a2142');
-      label(t.name, c.x, c.y - 10, 17, '#fff');
-      label(t.levels ? `Levels ${t.levels}` : 'Safe hub', c.x, c.y + 10, 13, '#ffe9a8');
-      if (here) label('You are here', c.x, c.y + 40, 14, '#ffd86b');
-    }
+    BIOMES.forEach(([name], q) => {
+      const x = mapSpot(canvas, q, 0).x;
+      name.split(' ').forEach((word, i) => label(word, x, 14 + i * 12, 11, '#ffe9a8'));
+    });
+    const here = TILES.find(t => t.id === sim.area());
+    label(`You are in ${here.name}${here.levels ? ` (${here.levels})` : ''}. Click a lit crystal to teleport.`,
+      canvas.width / 2, canvas.height - 8, 14, '#fff');
   }
+  // Clicking an area on the travel map teleports to its crystal, if you have attuned to it.
+  $('mapCanvas').onclick = e => {
+    const canvas = $('mapCanvas'), box = canvas.getBoundingClientRect();
+    const x = (e.clientX - box.left) * canvas.width / box.width, y = (e.clientY - box.top) * canvas.height / box.height;
+    const tile = TILES.find(t => { const c = mapSpot(canvas, t.mapQ, t.mapR); return Math.hypot(x - c.x, y - c.y) < MAP_R * 0.85; });
+    if (tile) getSim().teleport(tile.id);
+  };
 
   // The minimap: the area you are in, centred on you.
   function drawMap(canvas, view) {
@@ -266,6 +311,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
     for (const d of sim.drops) dot(d.x, d.z, 2.5, '#ffe14d');
     for (const n of NPCS) dot(n.x, n.z, 3, '#4aa8ff');
     for (const e of EXITS) dot(e.x, e.z, 4, '#9ff4ff');
+    for (const k of CRYSTALS) dot(k.x, k.z, 4.5, '#d58cff');
     const p = sim.player;
     g.save();
     g.translate(sx(p.x), sz(p.z));
@@ -300,7 +346,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
     tip.hidden = !id;
     if (!id) return;
     const info = sim.skillInfo(id), sub = info.sk.subs.find(s => s.id === sim.character.subs[id]);
-    tip.innerHTML = `<b>${info.sk.name}</b><br><span class="dim">${info.rank ? `Rank ${info.rank}` : 'Not learned'} · ${info.castTime ? info.castTime.toFixed(1) + 's cast' : 'Instant'}${info.cd ? ' · ' + info.cd.toFixed(1) + 's cooldown' : ''} · ${MANA_COST[id]} mana</span><br>${info.sk.desc}` +
+    tip.innerHTML = `<b>${info.sk.name}</b><br><span class="dim">${info.rank ? `Rank ${info.rank}` : 'Not learned'} · ${info.castTime ? info.castTime.toFixed(1) + 's cast' : 'Instant'}${info.cd ? ' · ' + info.cd.toFixed(1) + 's cooldown' : ''} · ${info.cost} mana</span><br>${info.sk.desc}` +
       (sub ? `<br><span class="subline">${sub.name}: ${sub.desc}</span>` : '');
   }
 
@@ -407,7 +453,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
       if (!id) return;
       const info = sim.skillInfo(id), cd = p.cds[id] || 0;
       b.classList.toggle('locked', !info.rank);
-      b.classList.toggle('oom', !!info.rank && p.mana < MANA_COST[id]);
+      b.classList.toggle('oom', !!info.rank && p.mana < info.cost);
       // the shade shows whichever is longer: this spell's cooldown or the global one
       const shade = Math.max(cd ? cd / info.cd : 0, info.rank ? p.gcd / GCD : 0);
       b.querySelector('i').style.height = 100 * shade + '%';
@@ -435,7 +481,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass }) {
       paintLoading($('loadingArt'), area);
       $('loadingName').textContent = tile.name;
       $('loadingSub').textContent = tile.levels ? `Levels ${tile.levels}` : 'Safe hub';
-      $('loadingTip').textContent = LOADING[area].tip;
+      $('loadingTip').textContent = (LOADING[area] || LOADING.meadow).tip;
       $('loading').hidden = false;
       const fill = $('loadingFill');
       fill.style.transition = 'none'; fill.style.width = '0';
