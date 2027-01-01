@@ -34,7 +34,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Everything will be server-side. A player's game loads only their own area (`art.loadArea`) and never deals with what happens in other areas.
 - Dungeons: only bosses drop loot, each from its own themed list with its own look (`BOSS_LOOT` in `data.js`). Give every new dungeon boss items and a skin that fit its theme.
 - Combat screen: you see only your own damage numbers, other players' spell effects can be faded in Settings, and boss warnings are never faded. The damage meter (K) covers your group.
-- Camera: third person behind the character with MMO mouse and keyboard controls (`camera.js`, 2027-01-01). Top down stays as a setting. Design scenery and effects to look good from behind as well as from above.
+- Camera: third person behind the character with MMO mouse and keyboard controls (`camera.js`, 2027-01-01). Behind the character the mouse is locked to the game (mouse look with a crosshair; Alt, Esc, chat or an open window frees it; new windows go in `PANELS` in `hud.js` so they free it too). Top down stays as a setting. Design scenery and effects to look good from behind as well as from above.
 - Models (2027-01-01): free CC0 packs only, no paid tiers or AI generators. Keep only the files the game uses in `assets/`,
   with credits in `assets/CREDITS.md`. Characters are `people.js`, monsters `creatures.js`; boars and beetles have no
   free CC0 model and are built in `art.js`. A new creature or item look needs a mapping there.

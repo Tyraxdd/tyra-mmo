@@ -481,3 +481,9 @@ img.unseen { filter: brightness(0) opacity(.6); }
 #chat form.world b { color: #ffd98a; }
 #chat input { flex: 1; min-width: 0; background: none; border: 0; color: #fff; font: inherit; outline: none; }
 body:has(#chat:not([hidden])) #log { bottom: 360px; }
+
+/* mouse look: the crosshair you aim with, and how to get the mouse locked */
+#aim { position: fixed; left: 50%; top: 38%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #000a; pointer-events: none; z-index: 5; }
+#aim::after { content: ''; position: absolute; inset: -8px; border: 1.5px solid #ffffff70; border-radius: 50%; }
+#lockhint { position: fixed; left: 50%; top: 14%; transform: translateX(-50%); background: #0b1416d0; color: #f3eeda; border: 1px solid #d9c08a55; border-radius: 8px; padding: 5px 12px; font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 5; }
+#aim[hidden], #lockhint[hidden] { display: none; }

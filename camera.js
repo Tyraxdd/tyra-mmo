@@ -1,25 +1,42 @@
 // The camera behind your character, worked the way it is in the big MMOs, and the sky it can now see.
-// Right-drag turns you, left-drag looks around, both buttons walk forward, the wheel zooms.
+// Click the game and the mouse is locked to it: moving it turns you, A and D step sideways, both buttons walk forward,
+// the wheel zooms. While the cursor is free (or if the browser will not lock it) dragging looks around.
 'use strict';
 
 function createRig(THREE, dom) {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rig = { yaw: Math.PI, pitch: 0.4, far: 13, dist: 13, held: 0, dragged: false, backing: false, turning: false, spin: 0, seenYaw: Math.PI, seenPitch: 0.4 };
-  let start = null;
+  let start = null, ours = false;     // ours: we let the cursor go ourselves, so we may take it back
+  rig.locked = () => document.pointerLockElement === dom;
+  rig.lock = () => { try { dom.requestPointerLock()?.catch?.(() => {}); } catch { /* the drag still works */ } };
+  // Called every frame with whether the game should have the mouse right now.
+  rig.want = wanted => {
+    if (!wanted && rig.locked()) { ours = true; document.exitPointerLock(); }
+    else if (wanted && ours) { ours = false; if (!rig.locked()) rig.lock(); }
+  };
+  const turn = (x, y, across, down) => {
+    rig.yaw -= clamp(x, -300, 300) * across;
+    rig.pitch = clamp(rig.pitch + clamp(y, -300, 300) * down, 0.1, 1.3);
+  };
   dom.addEventListener('contextmenu', e => e.preventDefault());
   dom.addEventListener('pointerdown', e => {
     rig.held = e.buttons;
     start = { x: e.clientX, y: e.clientY };
     rig.dragged = false;
+    rig.combo = (e.buttons & 3) === 3;
     try { dom.setPointerCapture(e.pointerId); } catch { /* a made-up pointer has nothing to capture */ }
   });
   dom.addEventListener('pointermove', e => {
     rig.held = e.buttons;
+    if ((e.buttons & 3) === 3) rig.combo = true;      // walking with both buttons is not a click
+    if (rig.locked()) {
+      if (e.movementX || e.movementY) { turn(e.movementX, e.movementY, 0.0028, 0.0022); rig.moved = true; }
+      return;
+    }
     if (!e.buttons || !start) return;
     if (!rig.dragged && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
     rig.dragged = true;
-    rig.yaw -= e.movementX * 0.0055;
-    rig.pitch = clamp(rig.pitch + e.movementY * 0.004, 0.1, 1.3);
+    turn(e.movementX, e.movementY, 0.0055, 0.004);
   });
   for (const type of ['pointerup', 'pointercancel']) dom.addEventListener(type, e => { rig.held = e.buttons; });
   addEventListener('blur', () => { rig.held = 0; });
@@ -28,12 +45,13 @@ function createRig(THREE, dom) {
   // Which way to walk, from the keys and the mouse, measured from where the camera looks.
   rig.steer = (keys, dt) => {
     const down = (a, b) => keys.has(a) || keys.has(b);
-    const mouse = !!(rig.held & 2), both = (rig.held & 3) === 3;
+    const mouse = rig.locked() || !!(rig.held & 2), both = (rig.held & 3) === 3;
     let turn = (down('d', 'arrowright') ? 1 : 0) - (down('a', 'arrowleft') ? 1 : 0), side = 0;
-    if (mouse) { side = turn; turn = 0; }          // with the right button held, A and D step sideways
+    if (mouse) { side = turn; turn = 0; }          // while the mouse does the turning, A and D step sideways
     rig.spin += (turn * 2.7 - rig.spin) * (1 - Math.exp(-14 * dt));
     rig.yaw -= rig.spin * dt;
-    rig.turning = !!turn || Math.abs(rig.spin) > 0.05 || (mouse && rig.dragged);
+    rig.turning = !!turn || Math.abs(rig.spin) > 0.05 || !!rig.moved || (!!(rig.held & 2) && rig.dragged);
+    rig.moved = false;
     const ahead = clamp((down('w', 'arrowup') || both ? 1 : 0) - (down('s', 'arrowdown') ? 1 : 0), -1, 1);
     rig.backing = ahead < 0;
     if (!ahead && !side) return null;

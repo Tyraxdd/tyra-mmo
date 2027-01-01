@@ -1252,16 +1252,52 @@ const store = (key, value) => {
   function pointerRay() {
     ray.setFromCamera({ x: mouse.x / innerWidth * 2 - 1, y: -mouse.y / innerHeight * 2 + 1 }, camera);
   }
+  // Mouse look: behind your character the mouse is locked to the game, and you aim with a crosshair in place of the
+  // cursor. An open window, the chat or a held Alt gives the cursor back.
+  const aim = () => ({ x: innerWidth / 2, y: innerHeight * 0.38 });
+  const crosshair = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'aim', hidden: true }));
+  const lockHint = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'lockhint', hidden: true, textContent: 'Click to look around with the mouse. Hold Alt for the cursor.' }));
+  let freed = false, wasFree = false;
+  const wantsMouse = () => behind() && !freed && $('picker').hidden && !hud.openPanel() && !document.activeElement?.matches?.('input, textarea, select');
+  function syncMouse() {
+    const wanted = wantsMouse();
+    rig.want(wanted);
+    crosshair.hidden = !rig.locked();
+    lockHint.hidden = !wanted || rig.locked();
+  }
+  addEventListener('keydown', e => { if (e.key === 'Alt' && behind()) { e.preventDefault(); freed = true; } });
+  addEventListener('keyup', e => { if (e.key === 'Alt' && behind()) { e.preventDefault(); freed = false; } });
+  addEventListener('blur', () => { freed = false; });
+  renderer.domElement.addEventListener('pointerdown', () => {
+    wasFree = !rig.locked();
+    if (wasFree && wantsMouse()) rig.lock();
+  });
+  // The monster under the crosshair, or failing that the nearest one close to it.
+  function nearAim(alive) {
+    const at = aim(), v = new THREE.Vector3();
+    let best = null, reach = 70;
+    for (const view of alive) {
+      view.getWorldPosition(v).y += 0.8;
+      v.project(camera);
+      const off = Math.hypot((v.x + 1) / 2 * innerWidth - at.x, (1 - v.y) / 2 * innerHeight - at.y);
+      if (v.z < 1 && off < reach) { best = view; reach = off; }
+    }
+    return best;
+  }
   // Clicking picks a monster or talks to someone close by. Moving is on the keyboard only.
-  // A press that turns into a drag moves the camera instead.
+  // With the cursor free, a press that turns into a drag moves the camera instead.
   renderer.domElement.addEventListener('pointerup', e => {
-    if (!sim || watch.on || e.button > (behind() ? 2 : 0) || rig.dragged) return;
-    mouse = { x: e.clientX, y: e.clientY };
+    if (!sim || watch.on || e.button > (behind() ? 2 : 0)) return;
+    const locked = rig.locked();
+    // the click that locked the mouse does nothing else
+    if (locked ? wasFree || rig.combo || e.button !== 0 : rig.dragged) return;
+    mouse = locked ? aim() : { x: e.clientX, y: e.clientY };
     pointerRay();
     const alive = views.filter((v, i) => v && v?.visible && sim.monsters[i].deadT <= 0);
-    const hit = ray.intersectObjects(alive, true)[0];
+    let hit = ray.intersectObjects(alive, true)[0];
     const person = ray.intersectObjects(art.npcViews(), true)[0];
     const npc = person && NPCS.find(n => n.id === person.object.userData.npcId);
+    if (!hit && !npc && locked) { const close = nearAim(alive); if (close) return sim.setTarget(sim.monsters[close.userData.monsterId]); }
     if (hit) sim.setTarget(sim.monsters[hit.object.userData.monsterId]);
     else if (npc && dist(sim.player, npc) <= INTERACT_RANGE) sim.interact(npc);
     else sim.setTarget(null);
@@ -1499,6 +1535,7 @@ const store = (key, value) => {
     time += dt;
     frameTime = dt;
     requestAnimationFrame(frame);
+    syncMouse();
 
     let focus = { x: 0, z: 2 };
     if (watch.on) {
