@@ -1,6 +1,7 @@
 // All tunable game content. Edit numbers here and refresh the page.
 'use strict';
 
+const MOB_RATE = { hp: 1.5 };   // on every monster's health except dungeon bosses'; tuning.json can change it live
 const MAX_LEVEL = 50;     // the finished game goes to 250; this is what is designed so far
 const BAG_SIZE = 24;
 // Item types that can drop, and the places you can wear them (some types have two).
@@ -249,7 +250,7 @@ const POTION_CD = 30;
 
 const SPREAD = 0.1;   // hits and heals vary this much either way, on top of the weapon's range
 const TRAIN_TOTAL = 1600;   // coins to buy every spell rank your class has
-const MELEE = 4, STEP_IN = 5, STEP_SPEED = 1.6;   // melee reach, how much further a key press carries you, and how fast
+const MELEE = 4;   // melee reach
 // How hard each class hits, tuned so they all level at about the same pace; paladin, priest and enchanter a little slower.
 const MIGHT = { wizard: 1.65, hunter: 1.45, warlock: 1.18, rogue: 0.97, warrior: 0.62, paladin: 0.86, priest: 0.9, enchanter: 0.5 };
 // The great spells of each class: a stance and a heavier look of their own. The name is the stance (people.js).

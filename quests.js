@@ -44,6 +44,8 @@ function createQuestLog(c, emit, gainXp) {
   const byId = id => list.find(q => q.id === id);
   const state = q => c.quests[q.id]?.state;
   const need = q => q.goal.count || 1;
+  // the starting-out quests and the zone ones can be passed over, for no reward; the dungeon ones cannot
+  const skippable = q => !q.goal.boss;
   // too far behind you to be worth offering
   const stale = q => q.zone && c.level - Number(TILES.find(t => t.id === q.zone).levels.split('-')[1]) > 5;
   const offered = q => !state(q) && c.level >= q.level && !stale(q) && (!q.goal.boss || c.quests.welcome);
@@ -112,6 +114,13 @@ function createQuestLog(c, emit, gainXp) {
       if (state(q) === 'ready') finish(q);
       else if (offered(q) && q.from) start(q);
     },
+    skip(id) {
+      const q = byId(id);
+      if (!q || !skippable(q) || state(q) === 'done' || state(q) === 'skipped' || (!state(q) && !offered(q))) return;
+      c.quests[q.id] = { state: 'skipped', n: 0 };
+      emit('msg', { text: `Quest skipped: ${q.name}` });
+      emit('saved', {});
+    },
     // '!' something new, '?' something to hand in
     mark(npcId) {
       if (list.some(q => q.to === npcId && state(q) === 'ready')) return '?';
@@ -123,7 +132,7 @@ function createQuestLog(c, emit, gainXp) {
       for (const q of list) {
         const got = c.quests[q.id];
         const npc = id => NPCS.find(n => n.id === id);
-        if (got?.state === 'done') continue;
+        if (got?.state === 'done' || got?.state === 'skipped') continue;
         if (!got && !(q.from && offered(q))) continue;
         const where = q.zone ? TILES.find(t => t.id === q.zone).name : null;
         const task = !got ? `Talk to ${npc(q.from).name}, ${npc(q.from).title}, in town`
@@ -131,7 +140,7 @@ function createQuestLog(c, emit, gainXp) {
             : q.goal.kill ? `Defeat creatures in ${TILES.find(t => t.id === q.goal.kill).name}: ${got.n}/${need(q)}`
               : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : q.goal.boss === 'wraith' ? 'Defeat the Bell Wraith in the Frozen Belfry' : 'Defeat the Queen of the Hive';
         const target = !got ? q.from : got.state === 'ready' ? q.to : null;
-        rows.push({ id: q.id, name: q.name, task, level: q.level, coins: q.coins, xp: q.xp, npc: target,
+        rows.push({ id: q.id, name: q.name, task, skip: skippable(q), level: q.level, coins: q.coins, xp: q.xp, npc: target,
           area: target ? 'town' : q.zone || q.goal.kill || (q.goal.boss ? (q.goal.boss === 'wraith' ? 'belfry' : 'hive') : null), champion: q.goal.champion ? q.goal.name : null,
           rank: (q.id === 'welcome' ? 0 : got?.state === 'ready' ? 1 : q.id === 'mentor' || q.goal.boss ? 2 : 3) });
       }

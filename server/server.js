@@ -53,15 +53,15 @@ const TUNING_URL = 'https://raw.githubusercontent.com/Tyraxdd/tyra-mmo/main/tuni
 const localTuning = path.join(__dirname, '..', 'tuning.json');
 let tuning = { spells: {} }, tuningText = '';
 function useTuning(text) {
-  const data = JSON.parse(text.replace(/^\uFEFF/, '')), spells = data.spells || {}, now = JSON.stringify(spells);
+  const data = JSON.parse(text.replace(/^\uFEFF/, '')), spells = data.spells || {}, monsters = data.monsters || {}, now = JSON.stringify([spells, monsters]);
   const first = !tuningText;
   if (now === tuningText) return;
   const changed = game.applyTuning(data);
-  tuningText = now; tuning = { spells };
+  tuningText = now; tuning = { spells, monsters };
   if (changed.length || !first) console.log(`Hotfix: ${changed.join(', ') || 'back to the shipped numbers'}`);
   for (const client of online()) {
     tell(client, { t: 'tune', data: tuning });
-    if (!first) note(client, 'The spells have been adjusted.');
+    if (!first) note(client, 'The game has been adjusted.');
   }
 }
 let fetched = false;
@@ -294,6 +294,7 @@ function command(client, name, args) {
   }
   if (name === 'setTarget') return sim.setTarget(sim.monsters[args[0]] || null);
   if (name === 'answer') return word(args[0]) && sim.log.answer(args[0]);
+  if (name === 'skip') return word(args[0]) && sim.log.skip(args[0]);
   if (!Object.prototype.hasOwnProperty.call(COMMANDS, name)) return;
   const kinds = COMMANDS[name];
   let given = args.slice(0, kinds.length);
@@ -341,7 +342,7 @@ function walked(client, m) {
   if (![m.x, m.z, m.dx, m.dz, m.face].every(Number.isFinite)) return;
   const long = Math.hypot(m.dx, m.dz);
   sim.setDir(long > 0.01 ? { x: m.dx / long, z: m.dz / long } : null);
-  if (p.charge || p.dest) return;                                    // the server is walking you
+  if (p.dest) return;                                    // the server is walking you
   const far = Math.hypot(m.x - p.x, m.z - p.z);
   if (far > client.allow + 0.6) { client.epoch++; return; }
   client.allow = Math.max(0, client.allow - far);

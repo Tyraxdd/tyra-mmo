@@ -531,3 +531,21 @@ body:has(#chat:not([hidden])) #log { bottom: 360px; }
 #aim::after { content: ''; position: absolute; inset: -8px; border: 1.5px solid #ffffff70; border-radius: 50%; }
 #lockhint { position: fixed; left: 50%; top: 14%; transform: translateX(-50%); background: #0b1416d0; color: #f3eeda; border: 1px solid #d9c08a55; border-radius: 8px; padding: 5px 12px; font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 5; }
 #aim[hidden], #lockhint[hidden] { display: none; }
+
+/* talents: the trees scroll on the left, what you picked stays put on the right */
+#talents:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto minmax(0, 1fr); column-gap: 10px; overflow: hidden; width: min(1180px, calc(100vw / var(--hud, 1) - 24px)); }
+#talents > header, #talents > .talentbar { grid-column: 1 / -1; }
+#talents > .talentmain { grid-column: 1; grid-row: 3; min-height: 0; overflow-y: auto; }
+#talents > .details { grid-column: 2; grid-row: 3; position: static; min-height: 0; max-height: none; margin: 0; overflow-y: auto; }
+@media (max-width: 1000px) {
+  #talents:not([hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  #talents > .details { grid-column: 1; grid-row: 4; max-height: 48vh; margin-top: 8px; }
+}
+
+/* breaking down several things at once */
+.scrapbar { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; }
+.scrapbar button { margin: 0; }
+button.cell.has.marked { box-shadow: 0 0 0 3px #ff8a5c; }
+button.cell.marked::after { content: '\2714'; position: absolute; top: 0; right: 2px; font-size: 14px; color: #ff8a5c; text-shadow: 0 1px 2px #000; }
+
+#quest .skip { pointer-events: auto; display: block; margin: 6px auto 0; padding: 0 10px; font-size: 13px; }

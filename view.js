@@ -1471,6 +1471,45 @@ const store = (key, value) => {
     place(selfBars, project(p.x, 2.55, p.z));
   }
 
+  // The hunter's mark: a reticle turning over the marked one's head and a ring at its feet. Everyone sees it, since
+  // it is where to shoot. It closes in as it lands.
+  let markParts = null;
+  function showMark(v, m, height, time) {
+    let mark = v.userData.mark;
+    if (!(m.markT > 0)) { if (mark) mark.group.visible = false; return; }
+    if (!mark) {
+      markParts ||= (() => {
+        const paint = opacity => new THREE.MeshBasicMaterial({ color: 0xff4fa8, transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+        return { ring: new THREE.RingGeometry(0.24, 0.31, 32), tick: new THREE.PlaneGeometry(0.06, 0.22), dot: new THREE.CircleGeometry(0.055, 16),
+          foot: new THREE.RingGeometry(0.82, 0.96, 40, 1), bright: paint(0.95), soft: paint(0.55) };
+      })();
+      const group = new THREE.Group(), reticle = new THREE.Group(), spin = new THREE.Group(), foot = new THREE.Group();
+      const mesh = (parent, geo, material) => { const o = new THREE.Mesh(geo, material); o.renderOrder = 20; o.raycast = () => {}; parent.add(o); return o; };
+      mesh(spin, markParts.ring, markParts.bright);
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2, tick = mesh(spin, markParts.tick, markParts.bright);
+        tick.position.set(Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0);
+        tick.rotation.z = a - Math.PI / 2;
+      }
+      mesh(reticle, markParts.dot, markParts.bright);
+      reticle.add(spin);
+      const ring = mesh(foot, markParts.foot, markParts.soft);
+      ring.rotation.x = -Math.PI / 2;
+      foot.position.y = 0.09;
+      group.add(reticle, foot);
+      v.add(group);
+      mark = v.userData.mark = { group, reticle, spin, foot };
+    }
+    if (!mark.group.visible || mark.since === undefined) mark.since = time;
+    mark.group.visible = true;
+    const landing = 1 + 1.6 * Math.max(0, 1 - (time - mark.since) / 0.25), pulse = 1 + Math.sin(time * 6) * 0.07;
+    mark.reticle.position.y = height + 1.35 + Math.sin(time * 3) * 0.05;
+    mark.reticle.quaternion.copy(v.quaternion).invert().multiply(camera.quaternion);      // always faces you
+    mark.reticle.scale.setScalar(landing * pulse);
+    mark.spin.rotation.z = time * 1.8;
+    mark.foot.scale.setScalar(m.def.size * (m.champion ? CHAMPION.size : 1) * landing);
+  }
+
   function monsterView(m) {
     const v = art.makeMonster(m);
     v.userData.rare = m.rare || null;
@@ -1720,13 +1759,16 @@ const store = (key, value) => {
         }
         v.visible = close && (!down || time < v.userData.gone);
         if (!v.visible || down) plate.style.display = 'none';
+        if (down && v.userData.mark) v.userData.mark.group.visible = false;
         if (!v.visible) return;
         if (down) { art.dyingMonster(v, time); return; }
         v.position.set(m.x, 0, m.z);
         art.animateMonster(v, time, m.angry, m);
         art.posture(v, m, time);
         v.rotation.y = art.turn(v, m.face);
-        const s = project(m.x, 2.2 * m.def.size * (m.champion ? CHAMPION.size : 1) * (m.event === 'boss' ? 1.75 : 1) + 0.2, m.z);
+        const height = 2.2 * m.def.size * (m.champion ? CHAMPION.size : 1) * (m.event === 'boss' ? 1.75 : 1);
+        showMark(v, m, height, time);
+        const s = project(m.x, height + 0.2, m.z);
         const near = v.visible && s.visible && dist(focus, m) < (third ? 30 : 48);
         plate.style.display = near ? '' : 'none';
         if (near) {

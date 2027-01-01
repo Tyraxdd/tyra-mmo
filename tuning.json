@@ -1,4 +1,4 @@
 {
-  "_how": "Spell hotfixes. Push this file on its own: the server picks it up within a few minutes, with no restart and nothing to download. Example: \"spells\": { \"piercer\": { \"base\": 2.4, \"cd\": 10 } }. Numbers you can change: base, perRank, cd, cast, cost, range, radius, hitRadius, zone, every, slow, freeze, poison, share, leech.",
-  "spells": {}
+  "_how": "Spell and monster hotfixes (\"monsters\": { \"hp\": 1.5 } is monster health, times the base). Push this file on its own: the server picks it up within a few minutes, with no restart and nothing to download. Example: \"spells\": { \"piercer\": { \"base\": 2.4, \"cd\": 10 } }. Numbers you can change: base, perRank, cd, cast, cost, range, radius, hitRadius, zone, every, slow, freeze, poison, share, leech.",
+  "spells": { "strike": { "cd": 1 }, "cleave": { "cd": 1 }, "stab": { "cd": 1 }, "staff": { "cd": 1 }, "cyclone": { "cd": 0.7 }, "fan": { "cd": 0.7 }, "sweep": { "cd": 0.7 } }
 }

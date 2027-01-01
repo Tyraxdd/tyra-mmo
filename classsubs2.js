@@ -121,7 +121,7 @@
       bounce('radiant', 'Radiant Bounce', 0.6, 2, 'Bounces to 2 more enemies within 8m for 60% damage each.'),
       S('judgement', 'Judgement Ray', '80% more damage to enemies winding up or within 0.6s of attacking.', { bonus: (x, m) => x.casting(m) || (m.attackT > 0 && m.attackT <= 0.6) ? 0.8 : 0 }),
       mendWeak('gift', "Sun's Gift", 'Heals your most hurt ally for 35% of the damage.', 0.35),
-      mark('blind', 'Blinding Point', 'The target misses a third of its attacks for 5s.', 5, 'Blinds: it misses a third of its attacks for 5s.'),
+      mark('blind', 'Blinding Point', 'blindT', 5, 'The target misses a third of its attacks for 5s.'),
     ],
     penance: [
       bounce('wandering', 'Wandering Judgement', 0.5, 3, 'Bounces to 3 more enemies within 8m for 50% damage each.'),
@@ -132,9 +132,9 @@
     ],
     holynova: [
       S('halo', 'Halo', 'Leaves a ring for 6s that heals 35% of your healing power every 1.5s within 5m.', { cast: x => x.only('halo', 6, () => { x.ring(x.p, 3.5); for (const a of x.friends()) if (gap(a.p, x.p) < 5) x.heal(a, x.st().healing * 0.35); }, 1.5) }),
-      mark('retribution', 'Retribution', 'Enemies hit deal 25% less damage for 6s.', 6, 'Enemies hit deal less damage.'),
+      mark('retribution', 'Retribution', 'weakT', 6, 'Enemies hit deal 25% less damage for 6s.'),
       S('balance', 'Divine Balance', 'Each of 4 pulses heals your group 10% of your healing power per enemy hit, up to 6.', { land: (x, at, hits) => { if (hits.length) for (const a of x.friends()) x.heal(a, x.st().healing * 0.1 * Math.min(6, hits.length)); } }),     // once for each of its four pulses
-      mark('flare', 'Solar Flare', 'Enemies hit miss a third of their attacks for 4s.', 4, 'Enemies hit are briefly blinded.'),
+      mark('flare', 'Solar Flare', 'blindT', 4, 'Enemies hit miss a third of their attacks for 4s.'),
       shockwave('afterglow', 'Afterglow', 'A 4m pulse follows after 0.6s, twice as strong as one pulse.', 0.6, 0.6, -1),
     ],
     inspire: [
@@ -148,13 +148,13 @@
       S('nightshade', 'Nightshade', 'Poisons for 18% of your power each second. The dying spread 25% within 5m.', { hit: (x, m) => { x.poison(m, x.power * 0.18); x.onDeath(m, 'nightshade', () => { x.ring(m, 5); for (const o of x.foes(m, 5)) x.poison(o, x.power * 0.25); }); } }),
       S('pollen', 'Life Pollen', 'Each enemy hit heals your most hurt ally for 35% of your healing power.', { hit: x => { const a = x.neediest(); if (a) x.heal(a, x.st().healing * 0.35); } }),
       ground('overgrowth', 'Overgrowth', 'Leaves brambles for 5s: slows and deals 40% of your power each second.', (x, m) => { x.slow(m, 1); x.dmg(m, x.power * 0.2); }, 5),
-      mark('withering', 'Withering Petals', 'Enemies hit cannot be healed for 8s.', 8, 'Enemies hit cannot be healed.'),
+      mark('withering', 'Withering Petals', 'noHealT', 8, 'Enemies hit cannot be healed for 8s.'),
       S('full', 'Full Bloom', 'A second bloom after 0.5s for 40% damage, 0.7m wider per enemy hit, up to 4.2m.', { land: (x, at, hits) => { if (hits.length) x.later(0.5, () => x.burst(at, x.radius + Math.min(6, hits.length) * 0.7, x.blow * 0.4)); } }),
     ],
     shackle: [
       S('chains', 'Judgement Chains', "The bound take 25% of each other's damage for 5s.", { land: (x, at, hits) => x.link(hits, 5) }),
       S('penance', 'Penance', 'While frozen, each second for 4s: 25% of your power, and 15% more damage taken.', { hit: (x, m) => x.during(4, () => { if (m.freezeT > 0) { x.set(m, 'sunderT', 1.2); x.dmg(m, x.power * 0.25); } }, 1) }),
-      mark('restraint', 'Holy Restraint', 'They cannot move for 7s.', 7, 'They cannot move for a while after the bind.'),
+      mark('restraint', 'Holy Restraint', 'rootT', 7, 'They cannot move for 7s.'),
       S('mercy', 'Chains of Mercy', 'Heals your group 30% of your healing power each second for 4s.', { land: (x, at, hits) => { if (hits.length) x.during(4, () => { for (const a of x.friends()) x.heal(a, x.st().healing * 0.3); }, 1); } }),
       S('condemning', 'Condemning Light', "After 4s, bursts with 5 times the spell's damage.", { land: (x, at) => x.later(4, () => x.burst(at, x.radius, x.blow * 5)) }),
     ],
@@ -192,20 +192,20 @@
       slowed('heavy', 'Heavy Swing', 'Slows the target by 45% for 4s.'),
       executes('arc', "Executioner's Arc", '50% more damage to enemies below 50% health.', 0.5, 0.5),
       S('sweeping', 'Sweeping Momentum', 'Each hit gives 7% haste and attack speed, up to 35%, for 5s.', { hit: x => { x.p.sweep = Math.min(5, (x.p.buffs[x.id + ':sweep'] ? x.p.sweep || 0 : 0) + 1); x.buff(x.me, 'sweep', 5, { haste: x.p.sweep * 7, swing: x.p.sweep * 7 }); } }),
-      mark('rending', 'Rending Edge', 'The target takes 15% more damage for 5s.', 5, 'Cuts armour: it takes 15% more damage.'),
+      mark('rending', 'Rending Edge', 'sunderT', 5, 'The target takes 15% more damage for 5s.'),
     ],
     throwaxe: [
       bounce('boomerang', 'Boomerang', 0.6, 2, 'Bounces to 2 more enemies within 8m for 60% damage each.'),
       back('returning', 'Returning Steel', 'Flies back 0.15s later, dealing 60% damage to enemies in its path.'),
       bleed('serrated', 'Serrated Edge', 'Bleeds for 60% over 6s, stacking 5 times.', 0.6),
-      mark('disarm', 'Disarming Throw', 'The target deals 25% less damage for 6s.', 6, 'The target deals less damage.'),
+      mark('disarm', 'Disarming Throw', 'weakT', 6, 'The target deals 25% less damage for 6s.'),
       pinned('impaling', 'Impaling Blade', 'Pins the target in place for 2.5s.', 2.5),
     ],
     leap: [
       S('crater', 'Crater Leap', 'Pulls enemies within 7m up to 6m to where you land.', { cast: x => { for (const m of x.foes(x.p, 7)) x.drag(m, x.p, 6); } }),
       S('warpath', 'Warpath', 'Leaves a trail dealing 35% of your power each second for 4s.', { cast: x => x.trail(x.from, x.p, 1.4, 4, x.power * 0.35) }),
       onSelf('unstoppable', 'Unstoppable Landing', 'Take 35% less damage and shrug off roots and slows for 3s.', 'braced', 3, { guard: 35, steady: 100 }),
-      mark('concussive', 'Concussive Landing', 'Enemies hit attack 35% slower for 6s.', 6, 'Enemies hit attack slower.'),
+      mark('concussive', 'Concussive Landing', 'sluggishT', 6, 'Enemies hit attack 35% slower for 6s.'),
       executes('bloodied', 'Bloodied Ground', '100% more damage to enemies below 50% health.', 0.5, 1),
     ],
     thirst: [
@@ -218,7 +218,7 @@
     twinstrike: [
       second('cross', 'Cross Cut', 0.45, 'A second strike follows for 45% damage.'),
       bleed('deep', 'Deep Wound', 'Bleeds for 50% over 6s, stacking 5 times.'),
-      mark('disarm', 'Disarm', 'The target deals 25% less damage for 5s.', 5, 'The target deals less damage.'),
+      mark('disarm', 'Disarm', 'weakT', 5, 'The target deals 25% less damage for 5s.'),
       S('rhythm', "Predator's Rhythm", 'Hitting the same target again within 10s gives 20% crit chance for 6s.', { hit: (x, m) => { if (x.stack(m, 'rhythm', 10) > 1) x.buff(x.me, 'rhythm', 6, { crit: 20 }); } }),
       S('crushing', 'Crushing Pair', 'A critical hit is followed by a blow of 60% damage.', { hit: (x, m) => { if (x.crit) x.later(0.2, () => x.dmg(m, x.blow * 0.6)); } }),
     ],
@@ -231,9 +231,9 @@
     ],
     shout: [
       S('dragging', 'Dragging Roar', 'Drags enemies up to 12m to your feet.', { hit: (x, m) => x.drag(m, x.p, 12) }),
-      mark('intimidate', 'Intimidation', 'Enemies deal 25% less damage for 8s.', 8, 'Enemies deal less damage.'),
+      mark('intimidate', 'Intimidation', 'weakT', 8, 'Enemies deal 25% less damage for 8s.'),
       perFoe('bloodlust', 'Bloodlust', '6% more power per enemy affected, up to 36%, for 10s.', 'lust', 10, 'power', 6, 36),
-      mark('challenger', 'Challenger', 'Enemies affected take 15% more damage for 8s.', 8, 'Enemies affected take more damage.'),
+      mark('challenger', 'Challenger', 'sunderT', 8, 'Enemies affected take 15% more damage for 8s.'),
       wave('rallying', 'Rallying Roar', 'Your group runs 30% faster for 5s.', (x, a) => x.buff(a, 'roar', 5, { speed: 30 })),
     ],
     cyclone: [
@@ -253,14 +253,14 @@
     clap: [
       shockwave('fissure', 'Fissure', 'A crack erupts 1.2s later for 80% damage.', 1.2, 0.8),
       shockwave('tremor', 'Tremor', 'A second shockwave after 0.5s, 2m wider, for 45% damage.', 0.5, 0.45, 2),
-      mark('quicksand', 'Quicksand', 'Enemies hit move 75% slower for 4s.', 4, 'Enemies hit can barely move.'),
+      mark('quicksand', 'Quicksand', 'mireT', 4, 'Enemies hit move 75% slower for 4s.'),
       S('shattering', 'Shattering Earth', '60% more damage to stunned or slowed enemies.', { bonus: (x, m) => m.freezeT > 0 || m.slowT > 0 ? 0.6 : 0 }),
       S('fault', 'Fault Line', 'Sends a 10m shockwave forward for 80% damage.', { cast: x => { const to = { x: x.p.x + Math.sin(x.p.face) * 10, z: x.p.z + Math.cos(x.p.face) * 10 }; for (let i = 1; i <= 5; i++) x.later(i * 0.08, () => x.ring({ x: x.p.x + (to.x - x.p.x) * i / 5, z: x.p.z + (to.z - x.p.z) * i / 5 }, 1.3)); for (const m of x.line(x.p, to, 1.5)) x.dmg(m, x.blow * 0.8); } }),
     ],
     execute: [
       killsReady('heads', 'Rolling Heads', 'A kill makes it ready at once.'),
       S('focus', "Executioner's Focus", '40% more damage below 35% health. Your group has 25% more crit on it for 6s.', { bonus: (x, m) => low(m, 0.35) ? 0.4 : 0, hit: (x, m) => x.set(m, 'guiltyT', 6) }),
-      mark('sever', 'Sever', 'The target cannot be healed for 8s.', 8, 'The target cannot be healed.'),
+      mark('sever', 'Sever', 'noHealT', 8, 'The target cannot be healed for 8s.'),
       feed('price', 'Blood Price', 'Heals you for 25% of the damage.', 0.25),
       executes('decapitation', 'Decapitation', '80% more damage below 15% health.', 0.15, 0.8),
     ],
@@ -273,8 +273,8 @@
     ],
     cripple: [
       S('shrapnel', 'Shrapnel', 'Splinters hit 3 others within 5m for 40% damage.', { land: (x, at) => { for (const m of x.others(at, 5, 3)) x.bolt(at, m, 0.18, () => x.dmg(m, x.blow * 0.4)); } }),
-      mark('splitter', 'Armour Splitter', 'The target takes 15% more damage for 8s.', 8, 'The target takes more damage.'),
-      mark('crippling', 'Crippling Blow', 'The target moves 75% slower for 5s.', 5, 'The target can barely move.'),
+      mark('splitter', 'Armour Splitter', 'sunderT', 8, 'The target takes 15% more damage for 8s.'),
+      mark('crippling', 'Crippling Blow', 'mireT', 5, 'The target moves 75% slower for 5s.'),
       S('earthbreaker', 'Earthbreaker', 'A shockwave behind the target deals 50% damage within 3m.', { land: (x, at) => x.later(0.25, () => x.burst(x.beyond(at, 2.5), 3, x.blow * 0.5)) }),
       S('deepener', 'Wound Deepener', '60% more damage to bleeding enemies. Bleeds for 25% over 10s.', { bonus: (x, m) => m.bleedT > 0 ? 0.6 : 0, hit: (x, m) => x.bleedFoe(m, x.blow * 0.25, 10) }),
     ],
@@ -282,7 +282,7 @@
       inward('sinkhole', 'Sinkhole', 'Pulls enemies up to 4m towards the centre.', 4),
       shockwave('second', 'Second Tremor', 'A second quake after 0.7s for 50% damage.', 0.7, 0.5),
       S('faults', 'Fault Lines', 'Four 11m cracks run out, each dealing 40% damage.', { cast: x => { for (let a = 0; a < 4; a++) { const dx = Math.sin(x.p.face + a * Math.PI / 2), dz = Math.cos(x.p.face + a * Math.PI / 2), to = { x: x.p.x + dx * 11, z: x.p.z + dz * 11 }; for (let i = 2; i <= 5; i++) x.later(i * 0.08, () => x.ring({ x: x.p.x + (to.x - x.p.x) * i / 5, z: x.p.z + (to.z - x.p.z) * i / 5 }, 1)); for (const m of x.line(x.p, to, 1)) x.dmg(m, x.blow * 0.4); } } }),
-      mark('buried', 'Buried Alive', 'Enemies stay rooted for 5s.', 5, 'Enemies stay rooted after the stun.'),
+      mark('buried', 'Buried Alive', 'rootT', 5, 'Enemies stay rooted for 5s.'),
       shockwave('volcanic', 'Volcanic Core', 'The ground erupts again after 2s for 90% damage.', 2, 0.9),
     ],
     rampage: [
@@ -324,13 +324,13 @@
     shadowstrike: [
       second('echo', 'Shadow Echo', 0.45, 'A second strike follows for 45% damage.'),
       S('backstab', 'Backstab', '50% more damage from behind.', { bonus: (x, m) => behind(x, m) ? 0.5 : 0 }),
-      mark('phantom', 'Phantom Cut', 'The target takes 15% more damage for 5s.', 5, 'Cuts through armour: it takes more damage.'),
-      mark('terror', 'Night Terror', 'The target misses a third of its attacks for 5s.', 5, 'Blinds the target.'),
+      mark('phantom', 'Phantom Cut', 'sunderT', 5, 'The target takes 15% more damage for 5s.'),
+      mark('terror', 'Night Terror', 'blindT', 5, 'The target misses a third of its attacks for 5s.'),
       S('blood', 'Blood in Darkness', 'Poisons for 12% of your power each second. Heals you 12% if it was already poisoned.', { hit: (x, m, done, was) => { if (was.poisoned) x.heal(x.me, x.maxHp * 0.12); x.poison(m, x.power * 0.12); } }),
     ],
     poisonblade: [
       bounce('leaping', 'Leaping Toxin', 0.6, 2, 'Bounces with its poison to 2 more enemies within 8m for 60% damage each.'),
-      mark('nerve', 'Nerve Toxin', 'The target attacks 35% slower for 8s.', 8, 'The target attacks slower.'),
+      mark('nerve', 'Nerve Toxin', 'sluggishT', 8, 'The target attacks 35% slower for 8s.'),
       stacking('wound', 'Venomous Wound', '20% more damage for each earlier cut on the enemy, up to 80%. Resets after 12s.', 0.2, 4),
       S('toxic', 'Toxic Blood', 'If it dies within 8s, enemies within 5m are poisoned for 25% of your power.', { hit: (x, m) => x.onDeath(m, 'toxic', () => { x.ring(m, 5); for (const o of x.foes(m, 5)) x.poison(o, x.power * 0.25); }) }),
       S('paralytic', 'Paralytic Dose', 'Every third dose roots for 3s. Other doses slow for 1s.', { hit: (x, m) => { if (x.stack(m, 'dose', 20) % 3 === 0) x.root(m, 3); else x.slow(m, 1); } }),
@@ -339,7 +339,7 @@
       inward('hooked', 'Hooked Blades', 'Each of 4 pulses pulls enemies up to 3m.', 3),
       second('returning', 'Returning Blades', 0.45, 'The blades cut again 0.35s later, for 45% of the full spell.'),
       bleed('serrated', 'Serrated Fan', 'Every hit bleeds for 50% of the full spell over 6s, stacking 5 times.'),
-      mark('blindside', 'Blindside', 'Enemies hit miss a third of their attacks for 5s.', 5, 'Enemies hit are blinded.'),
+      mark('blindside', 'Blindside', 'blindT', 5, 'Enemies hit miss a third of their attacks for 5s.'),
       S('spread', 'Perfect Spread', '8% more damage per enemy in reach, up to 48%.', { bonus: x => Math.min(6, x.foes(x.p, x.radius).length) * 0.08 }),
     ],
     plague: [
@@ -366,21 +366,21 @@
     gut: [
       killsReady('clean', 'Clean Kill', 'A kill makes it ready at once.'),
       second('twist', 'Twist the Knife', 0.45, 'A second strike follows for 45% damage.'),
-      mark('exposed', 'Exposed', 'The target takes 15% more damage for 6s.', 6, 'The target takes more damage.'),
+      mark('exposed', 'Exposed', 'sunderT', 6, 'The target takes 15% more damage for 6s.'),
       S('deep', 'Deep Cut', 'Bleeds 20% to 120% over 6s, more the lower its health.', { hit: (x, m) => x.bleedFoe(m, x.blow * (1.2 - m.hp / m.maxHp), 6) }),
       S('window', 'Execution Window', '60% more damage to stunned or rooted enemies.', { bonus: (x, m) => held(m) ? 0.6 : 0 }),
     ],
     cheapshot: [
       venom('dirty', 'Dirty Poison', 'Poisons for 18% of your power each second for 8s.'),
       S('crippling', 'Crippling Strike', 'The target moves 75% slower for 7s.', { hit: (x, m) => x.set(m, 'mireT', 7) }),
-      mark('kidney', 'Kidney Shot', 'The target deals 25% less damage for 8s.', 8, 'The target deals less damage.'),
+      mark('kidney', 'Kidney Shot', 'weakT', 8, 'The target deals 25% less damage for 8s.'),
       S('cheap', 'Cheap Shot', '80% more damage to an enemy at full health.', { bonus: (x, m) => m.hp >= m.maxHp ? 0.8 : 0 }),
       S('follow', 'Follow Through', 'Your next attack deals 40% more.', { cast: x => x.empower('any', 0.4) }),
     ],
     smoke: [
       S('choking', 'Choking Smoke', 'The cloud deals 40% of your power each second for 4s.', { cast: x => x.patch(x.p, x.radius, 4, 0.5, m => x.dmg(m, x.power * 0.2)) }),
       S('disappear', 'Disappearing Act', 'You slip into stealth for 4s.', { cast: x => { x.p.stealth = 4; } }),
-      mark('blind', 'Blind Spot', 'Enemies caught miss a third of their attacks for 8s.', 8, 'Those caught keep missing long after.'),
+      mark('blind', 'Blind Spot', 'blindT', 8, 'Enemies caught miss a third of their attacks for 8s.'),
       onSelf('clone', 'Smoke Clone', 'A decoy blocks the next 2 blows within 8s.', 'clone', 8, { nullify: 2 }),
       venom('toxic', 'Toxic Smoke', 'Poisons for 18% of your power each second for 8s.'),
     ],
@@ -396,14 +396,14 @@
       killsReady('reaper', 'Reaper', 'A kill makes it ready at once.'),
       S('final', 'Final Hour', 'Up to 80% more damage the more health the target has lost.', { bonus: (x, m) => (1 - m.hp / m.maxHp) * 0.8 }),
       second('echo', 'Death Echo', 0.45, 'Strikes again 0.35s later for 45% damage.'),
-      mark('marked', 'Marked for Death', 'The target cannot be healed for 10s.', 10, 'The target cannot be healed.'),
+      mark('marked', 'Marked for Death', 'noHealT', 10, 'The target cannot be healed for 10s.'),
     ],
     // ------------------------------------------------------------------ warlock
     shadow: [
       bounce('forking', 'Forking Shadow', 0.6, 2, 'Bounces to 2 more enemies within 8m for 60% damage each.'),
       feed('siphon', 'Soul Siphon', 'Heals you for 35% of the damage.', 0.35),
       S('haunting', 'Haunting Bolt', 'Strikes again after 1.2s for 50% damage.', { land: x => x.later(1.2, () => { const m = x.foe; if (m && m.hp > 0) x.bolt(x.p, m, 0.25, () => x.dmg(m, x.blow * 0.5)); }) }),
-      mark('withering', 'Withering Impact', 'The target takes 15% more damage for 6s.', 6, 'The target takes more damage.'),
+      mark('withering', 'Withering Impact', 'sunderT', 6, 'The target takes 15% more damage for 6s.'),
       S('devouring', 'Devouring Shadow', '50% more damage to enemies with a harmful effect.', { bonus: (x, m) => x.afflictions(m) ? 0.5 : 0 }),
     ],
     imp: [
@@ -415,10 +415,10 @@
     ],
     wither: [
       bounce('contagion', 'Contagion', 0.6, 2, 'The curse leaps to 2 more enemies within 8m for 60% damage each.'),
-      mark('rot', 'Soul Rot', 'The cursed cannot be healed for 10s.', 10, 'The cursed cannot be healed.'),
+      mark('rot', 'Soul Rot', 'noHealT', 10, 'The cursed cannot be healed for 10s.'),
       S('decay', 'Accelerated Decay', 'For 8s, extra damage each second: 6% of your power, rising to 48%.', { hit: (x, m) => x.during(8, () => { x.d.t = (x.d.t || 0) + 1; x.dmg(m, x.power * 0.06 * x.d.t); }, 1) }),
       S('bloom', 'Grave Bloom', 'The target erupts after 8s: 120% damage within 4m.', { hit: (x, m) => x.later(8, () => x.burst(m, 4, x.blow * 1.2)) }),
-      mark('weakening', 'Weakening Curse', 'The cursed attack 35% slower for 8s.', 8, 'The cursed attack slower.'),
+      mark('weakening', 'Weakening Curse', 'sluggishT', 8, 'The cursed attack 35% slower for 8s.'),
     ],
     demon: [
       S('hellfire', 'Hellfire Arrival', 'Arrives in fire: 140% of your power within 5m.', { cast: x => x.burst(x.p, 5, x.power * 1.4) }),
@@ -437,7 +437,7 @@
     conflagrate: [
       bounce('fan', 'Fan the Flames', 0.6, 2, 'Bounces to 2 more enemies within 8m for 60% damage each.'),
       explode('flashover', 'Flashover', 'Explodes on impact: 50% damage within 3.5m.'),
-      mark('black', 'Black Flame', 'The target cannot be healed for 8s.', 8, 'Those burnt cannot be healed.'),
+      mark('black', 'Black Flame', 'noHealT', 8, 'The target cannot be healed for 8s.'),
       S('backdraft', 'Backdraft', 'Others within 4m take 25% damage and are thrown back 4m.', { land: (x, at) => { for (const m of x.others(at, 4, 8)) { x.shove(m, at, m, 4); x.dmg(m, x.blow * 0.25); } x.ring(at, 4); } }),
       S('soulfire', 'Soulfire', '60% more damage to poisoned enemies, such as by Wither.', { bonus: (x, m) => m.poisonT > 0 ? 0.6 : 0 }),
     ],
@@ -458,13 +458,13 @@
     darkrain: [
       inward('hole', 'Black Hole', 'Each pulse pulls enemies 2m to the middle.', 2),
       S('living', 'Living Darkness', 'The pool creeps 1.2m per pulse towards enemies.', {}, { creep: 1.2 }),
-      mark('grasping', 'Grasping Shadows', 'Enemies inside attack 35% slower.', 2, 'Enemies inside attack slower.'),
+      mark('grasping', 'Grasping Shadows', 'sluggishT', 2, 'Enemies inside attack 35% slower.'),
       S('growth', 'Abyssal Growth', 'The pool grows 0.4m per pulse, up to 3m wider.', {}, { grow: 0.4 }),
       S('well', 'Soul Well', 'Each kill inside restores 10% of your mana.', { hit: (x, m) => { if (m.hp <= 0) x.mana(10); } }),
     ],
     firerain: [
       inward('gale', 'Cinder Gale', 'Each pulse pulls enemies 2m to the middle.', 2),
-      mark('ash', 'Falling Ash', 'Enemies inside miss a third of their attacks.', 2, 'Enemies inside are blinded.'),
+      mark('ash', 'Falling Ash', 'blindT', 2, 'Enemies inside miss a third of their attacks.'),
       S('hellfire', 'Hellfire', '12% more damage for each earlier pulse, up to 96%.', { bonus: x => Math.min(8, x.d.pulse || 0) * 0.12, land: x => { x.d.pulse = (x.d.pulse || 0) + 1; } }),
       S('embers', 'Soul Embers', 'Each enemy hit heals you 1% of your health.', { hit: x => x.heal(x.me, x.maxHp * 0.01) }),
       deathBlast('combustion', 'Combustion', 'What dies inside explodes: 4 times a pulse of damage within 3.5m.', undefined, 2, 1),
@@ -507,7 +507,7 @@
     // ------------------------------------------------------------------ enchanter
     staff: [
       feed('chi', 'Flowing Chi', 'Heals you for 35% of the damage.', 0.35),
-      mark('pressure', 'Pressure Point', 'The target attacks 35% slower for 6s.', 6, 'The target attacks slower.'),
+      mark('pressure', 'Pressure Point', 'sluggishT', 6, 'The target attacks 35% slower for 6s.'),
       interrupt('disrupt', 'Disrupting Blow', "Delays the target's next attack by 2.5s."),
       S('resonant', 'Resonant Staff', 'Every third blow releases a shockwave: 100% damage within 4m.', { cast: x => { x.p.thirds = (x.p.thirds || 0) + 1; if (x.p.thirds % 3 === 0) x.later(0.1, () => x.burst(x.spot, 4, x.blow)); } }),
       mendWeak('link', 'Spirit Link', 'Heals your most hurt ally for 50% of the damage.', 0.5),
@@ -545,7 +545,7 @@
       inward('snare', 'Rune Snare', 'Each pulse pulls enemies 2m to the middle.', 2),
       S('enduring', 'Enduring Runes', 'Lasts 50% longer.', {}, { long: 1.5 }),
       S('ignition', 'Ignition Rune', 'The first pulse deals double damage.', {}, { first: 2 }),
-      mark('binding', 'Rune of Binding', 'Enemies inside move 75% slower.', 2, 'Enemies inside can barely move.'),
+      mark('binding', 'Rune of Binding', 'mireT', 2, 'Enemies inside move 75% slower.'),
       S('resonating', 'Resonating Ground', '12% more damage for each earlier pulse, up to 96%.', { bonus: x => Math.min(8, x.d.pulse || 0) * 0.12, land: x => { x.d.pulse = (x.d.pulse || 0) + 1; } }),
     ],
     burst: [
@@ -558,7 +558,7 @@
     seal: [
       inward('drawing', 'Drawing Seal', 'Pulls enemies up to 4m to the middle.', 4),
       S('lasting', 'Lasting Seal', 'The bind lasts 2s longer.', {}, { holdAdd: 2 }),
-      mark('sapping', 'Sapping Seal', 'Bound enemies deal 25% less damage for 8s.', 8, 'Bound enemies deal less damage.'),
+      mark('sapping', 'Sapping Seal', 'weakT', 8, 'Bound enemies deal 25% less damage for 8s.'),
       interrupt('silencing', 'Silencing Seal', 'Delays their next attacks by 5s.', 5),
       S('pain', 'Shared Pain', "The bound take 25% of each other's damage for 6s.", { land: (x, at, hits) => x.link(hits, 6) }),
     ],
@@ -603,7 +603,7 @@
       slowed('crippling', 'Crippling Arrow', 'Slows the target by 45% for 4s.'),
       second('nock', 'Double Nock', 0.45, 'A second arrow follows for 45% damage.'),
       S('moving', 'Moving Target', '35% more damage while you are moving.', { bonus: x => x.p.dir || x.p.dash ? 0.35 : 0 }),
-      mark('mark', "Hunter's Mark", 'Marks the target: you deal 15% more to it for 6s.', 6, 'Marks the target: you deal more to it.'),
+      mark('mark', "Hunter's Mark", 'markT', 6, 'Marks the target: you deal 15% more to it for 6s.'),
     ],
     snare: [
       twin('twin', 'Twin Snares', 'Places two traps at once.'),
@@ -622,14 +622,14 @@
     piercer: [
       venom('poisoned', 'Poisoned Path', 'Poisons everything it passes for 18% of your power each second for 8s.'),
       S('splinter', 'Splintering Arrow', 'Splits at the target: 4 enemies within 7m take 35% damage.', { land: (x, at) => { for (const m of x.others(at, 7, 4)) x.bolt(at, m, 0.2, () => x.dmg(m, x.blow * 0.35)); } }),
-      mark('armour', 'Armour Piercer', 'Those hit take 15% more damage for 6s.', 6, 'Those hit take more damage.'),
+      mark('armour', 'Armour Piercer', 'sunderT', 6, 'Those hit take 15% more damage for 6s.'),
       back('returning', 'Returning Wind', 'The arrow comes back, dealing 60% damage.'),
       pinned('pinning', 'Pinning Line', 'Roots everything it passes for 2s.'),
     ],
     serpent: [
       bounce('hopping', 'Hopping Serpent', 0.6, 2, 'Bounces with its poison to 2 more enemies within 8m for 60% damage each.'),
       S('paralytic', 'Paralytic', 'Every second arrow roots for 3s. Others slow for 2s.', { hit: (x, m) => { if (x.stack(m, 'dose', 20) % 2 === 0) x.root(m, 3); else x.slow(m, 2); } }),
-      mark('neurotoxin', 'Neurotoxin', 'The poisoned attack 35% slower for 8s.', 8, 'The poisoned attack slower.'),
+      mark('neurotoxin', 'Neurotoxin', 'sluggishT', 8, 'The poisoned attack 35% slower for 8s.'),
       deathBlast('burst', 'Venom Burst', 'If it dies within 8s it bursts: 150% damage within 3.5m.', undefined, 1.5),
       S('predator', "Predator's Venom", 'Below 50% health, poison deals 45% of your power each second.', { hit: (x, m) => { if (low(m, 0.5)) x.poison(m, x.power * 0.45); } }),
     ],
@@ -643,16 +643,16 @@
     spiketrap: [
       twin('twin', 'Twin Spikes', 'Places two traps at once.'),
       inward('pit', 'Spike Pit', 'Drags enemies up to 4m to the middle.', 4),
-      venom('poisoned', 'Poisoned Spikes', 'Poisons for 25% of your power each second for 8s.', 0.25),
+      venom('poisoned', 'Poisoned Spikes', 'Stronger poison: 55% of your power each second for 8s.', 0.55),
       S('shattering', 'Shattering Trap', 'Explodes 0.3s after springing: 150% of your power, 1.5m wider.', { land: (x, at) => x.later(0.3, () => x.burst(at, x.radius + 1.5, x.power * 1.5)) }),
       S('preparation', "Hunter's Preparation", 'Your next attack after it springs deals 60% more.', { land: x => x.empower('any', 0.6) }),
     ],
     thornburst: [
       S('wall', 'Thorn Wall', 'Enemies are rooted for 2.5s at the first touch.', { hit: (x, m) => { if (!x.stacked(m, 'wall')) x.root(m, 2.5); x.stack(m, 'wall', 10); } }),
-      mark('roots', 'Entangling Roots', 'Enemies inside stay rooted.', 1.4, 'Enemies inside stay rooted.'),
+      mark('roots', 'Entangling Roots', 'rootT', 1.4, 'Enemies inside stay rooted.'),
       bleed('bloodthorn', 'Bloodthorn', "Bleeds of one pulse's damage over 6s, stacking 5 times.", 1),
       S('growth', 'Overgrowth', 'Grows 0.35m per pulse, up to 3m wider.', {}, { grow: 0.35 }),
-      mark('predator', "Predator's Ground", 'Enemies inside take 15% more damage.', 1.5, 'Enemies inside take more damage.'),
+      mark('predator', "Predator's Ground", 'sunderT', 1.5, 'Enemies inside take 15% more damage.'),
     ],
     blasttrap: [
       twin('twin', 'Twin Charges', 'Places two traps at once.'),
@@ -665,7 +665,7 @@
       twin('twin', 'Twin Frost', 'Places two traps at once.'),
       S('deep', 'Deep Snare', 'Freezes 2s longer.', {}, { holdAdd: 2 }),
       inward('lure', 'Frozen Lure', 'Draws enemies up to 4m to the trap.', 4),
-      mark('ice', 'Shattering Ice', 'The frozen take 15% more damage for 6s.', 6, 'The frozen take more damage.'),
+      mark('ice', 'Shattering Ice', 'sunderT', 6, 'The frozen take 15% more damage for 6s.'),
       ground('permafrost', 'Permafrost', 'Leaves frozen ground for 5s: slows and deals 30% of your power each second.', (x, m) => { x.slow(m, 1); x.dmg(m, x.power * 0.15); }, 5),
     ],
     multishot: [

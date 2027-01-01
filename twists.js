@@ -23,7 +23,7 @@ const TWISTS = {
   chill: ['Slows whatever it hits for 3s.', { chill: 3 }],
   ice: ['Each hit has a 25% chance to freeze for 2s.', { ice: 25 }],
   daze: ['Each hit has a 15% chance to stun for 1s.', { daze: 15 }],
-  hold: ['Holds or slows 1.5s longer.', { holdAdd: 1.5 }],
+  hold: ['Stuns and slows last 1.5s longer.', { holdAdd: 1.5 }],
   venom: ['Poisons whatever it hits.', { venom: 0.18 }],
   ignite: ['Sets enemies alight for a quarter more damage over 4s.', { ignite: 25 }],
   mark: ['Marks enemies: you deal 15% more to them for 5s.', { mark: 5 }],
@@ -185,7 +185,7 @@ const SPELL_TWISTS = {
   swift: 'Fresh Wind:mend|Wind Guard:aegis|Storm Front:burst|Still Air:fountain|Gale Force:might',
   tempest: 'Eye of the Tempest:pull|Thunderclap:echo|Lightning:daze|Static Field:linger|Storm Drinker:leech',
   ascend: 'Heaven Splitter:cleave|Twice Risen:echo|Ascension:execute|Enlightenment:harvest|Lone Peak:lone',
-  skyfall: 'Fallen Pillar:linger|Rebound:echo|Mountain:daze|Root and Draw:pull|Heavy Heaven:weaken',
+  skyfall: 'Fallen Pillar:linger|Rebound:echo|Mountain:hold|Root and Draw:pull|Heavy Heaven:weaken',
   lotus: 'Lotus Pull:pull|Lotus Guard:ward|Full Lotus:long|Opening Bloom:first|Lotus Sap:siphon',
   runestorm: 'Rune Snare:pull|Enduring Runes:long|Ignition Rune:first|Rune Burn:ignite|Rune Curse:mark',
   // hunter

@@ -94,3 +94,4 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Paladin, warrior, rogue, enchanter and hunter start with a simple weapon. Gear below level 30 has plain names; from 30 on
   the set names (`CLASS_SETS`, `WEIGHT_SETS` in `data.js`). Levels 30-50 ask for 40% more XP (`SLOW_BY`).
 - Sub-talent picks follow the spell's level (trained rank plus gear): one at 2, two at 4, three at 6 (`subSlots`). Descriptions state exact numbers.
+- Packs are 4-5 monsters, 7-8 from level 25 (`BIG_PACKS_FROM` in `zones.js`), where area spells are in.

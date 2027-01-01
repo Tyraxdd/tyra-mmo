@@ -499,7 +499,12 @@ function createPeople(THREE, scene, assets, kit) {
     if (weapon === 'Sword') put(take('r', -1.15), pick('sword'), look === 1 ? 0.6 : 0.64);
     else if (weapon === 'Greatsword') put(take('r', look === 2 ? 0 : -1.4), pick('greatsword'), look === 1 ? 0.46 : 0.6);
     else if (weapon === 'Twin Swords') for (const side of ['r', 'l']) put(take(side, -1.15), pick('sword'), 0.56);
-    else if (weapon === 'Daggers') for (const side of ['r', 'l']) put(take(side, -1.1), pick('daggers'), 0.6);
+    // daggers are held backwards: the blade leaves the fist on the little finger's side and lies back along the arm
+    else if (weapon === 'Daggers') for (const side of ['r', 'l']) {
+      const grip = take(side, 3.65);
+      grip.rotateX(-0.3 * grip.userData.palm);     // tipped clear of the body in every move
+      put(grip, pick('daggers'), 0.44);
+    }
     else if (weapon === 'Axe') put(take('r'), 'axe_2handed', 0.62);
     else if (weapon === 'Staff') {
       const color = { wizard: 0xff9a2a, priest: 0x6fd8ff }[classId] || 0x40ffb0;
@@ -825,6 +830,13 @@ function createPeople(THREE, scene, assets, kit) {
     const melee = d.one && d.one.act !== d.acts.loose;
     const act = Math.max(cast, shot === null ? 0 : soft(shot / 0.12) * (1 - soft((shot - 0.6) / 0.4)));
     const wind = cast * soft(d.held / 1.1) * (1 - release);       // gathering, the longer the cast runs
+    // the blows throw the free hand up by the face, and its dagger with it: that hand guards low instead
+    if (melee && d.weapon === 'Daggers' && d.blend[0] + d.blend[1] > 0.01) {
+      d.rig.updateMatrixWorld(true);
+      const turn = worldTurn(d.rig), size = d.rig.getWorldScale(v3()).x, dir = (side, up, fwd) => v3(side * d.left, up, fwd).applyQuaternion(turn);
+      const centre = d.limbs.l.upper.getWorldPosition(v3()).add(d.limbs.r.upper.getWorldPosition(v3())).multiplyScalar(0.5);
+      reachArm(d, 'l', centre.addScaledVector(dir(0.27, -0.27, 0.22), size), dir(-0.15, 1, 0.2), dir(-0.2, 0, 1), Math.min(1, d.blend[0] + d.blend[1]));
+    }
     if (melee || (!staff && act < 0.02)) return;
     d.rig.updateMatrixWorld(true);
     if (d.weapon === 'Bow') {

@@ -13,6 +13,7 @@ const BIOME_LOOK = [
 const SPAWNS = [];        // [type, level, x, z, extra]
 const RANGED_REACH = 9;   // how far ranged monsters attack from
 let packs = 0;
+const BIG_PACKS_FROM = 25;
 const FOREST_TREES = [];  // { x, z }: solid for players
 
 ZONE_NAMES.forEach((name, n) => {
@@ -41,13 +42,15 @@ ZONE_NAMES.forEach((name, n) => {
     for (let x = -half + 10 + (row % 2) * 14; x < half - 6; x += 28) {
       const cx = x + rand() * 8 - 4, cz = dz + rand() * 8 - 4;
       if (clear(cx, cz)) {
-        const size = rand() < 0.2 ? 5 : 4;
+        // from level 25 the area spells are in, so the packs are big enough to be worth them
+        const big = lo + Math.floor(Math.min(0.999, Math.max(0, depth)) * (hi - lo + 1)) >= BIG_PACKS_FROM;
+        const size = (rand() < 0.2 ? 5 : 4) + (big ? 3 : 0);
         for (let i = 0; i < size; i++) {
-          const a = i / size * Math.PI * 2 + rand(), r = i ? 1.4 + rand() * 1.2 : 0;
+          const a = i / size * Math.PI * 2 + rand(), r = i ? 1.4 + rand() * (big ? 1.9 : 1.2) : 0;
           add(cx + Math.cos(a) * r, cz + Math.sin(a) * r, depth);
         }
         // every third pack brings two that fight from range
-        if (packs++ % 3 === 1) for (const spawn of mine.slice(-2)) spawn.push({ ranged: true });
+        if (packs++ % 3 === 1) for (const spawn of mine.slice(big ? -3 : -2)) spawn.push({ ranged: true });
       }
       const lx = cx + 14, lz = cz - 5;   // a loner between packs
       if (rand() < 0.6 && Math.abs(lx) < half && clear(lx, lz)) add(lx, lz, depth);

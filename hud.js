@@ -55,13 +55,16 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     return b;
   }
   function renderTalents() {
+    // the window is drawn afresh on every click: both halves stay scrolled where they were
+    const was = ['.talentmain', '.details'].map(q => $('talents').querySelector(q)?.scrollTop || 0);
     const sim = getSim(), c = sim.character, el = panel('talents', 'Talents');
     const bar = element('talentbar', el);
     element('dim', bar).textContent = `${c.points} point(s) to spend. Click a talent to read it.`;
     button(bar, 'Reset talents', () => sim.resetTalents(), !sim.trees.some(t => sim.treePoints(t)));
 
-    if (!sim.trees.length) element('dim', el).textContent = 'This class has no talent trees yet.';
-    const columns = element('trees', el);
+    const main = element('talentmain', el);
+    if (!sim.trees.length) element('dim', main).textContent = 'This class has no talent trees yet.';
+    const columns = element('trees', main);
     for (const tree of sim.trees) {
       const column = element('tree', columns);
       column.style.borderColor = tree.color;
@@ -87,11 +90,13 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       }
     }
 
-    element('section', el).textContent = 'Your spells (drag onto the bar)';
-    const known = element('spellrow', el);
+    element('section', main).textContent = 'Your spells (drag onto the bar)';
+    const known = element('spellrow', main);
     for (const sk of sim.cls.skills) if (c.ranks[sk.id]) spellIcon(known, sk.id, () => { talent = sk.id; renderTalents(); });
 
-    const info = element('details', el);
+    const info = element('details', el);     // its own half: it does not move when the trees scroll
+    main.scrollTop = was[0];
+    queueMicrotask(() => { info.scrollTop = was[1]; });
     const node = sim.trees.flatMap(t => t.nodes).find(n => n.id === talent);
     const sk = sim.findSkill(talent);
     if (!node && !sk) {
@@ -247,6 +252,29 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     };
   }
 
+  let marked = null, sure = false;    // bag items ticked for breaking down together (null: not choosing)
+  // Buttons under the bag. Finer or upgraded pieces ask once more: there is no getting them back.
+  function scrapBar(el, sim) {
+    const c = sim.character, row = element('scrapbar', el);
+    const redraw = () => { sure = false; renderBag(); };
+    if (!marked) {
+      button(row, 'Scrap several', () => { marked = new Set(); selected = null; redraw(); }, !c.bag.length);
+      return;
+    }
+    const chosen = c.bag.filter(it => marked.has(it.id));
+    const worth = chosen.reduce((sum, it) => sum + sim.scrapValue(it), 0);
+    const fine = chosen.filter(it => it.rarity !== 'common' || it.up).length;
+    button(row, 'All common', () => { for (const it of c.bag) if (it.rarity === 'common' && !it.up) marked.add(it.id); redraw(); });
+    button(row, sure ? `Sure? ${fine} rare, epic or upgraded` : `Scrap ${chosen.length} (+${worth})`, () => {
+      if (fine && !sure) { sure = true; return renderBag(); }
+      marked = null; sure = false;
+      for (const it of chosen) sim.salvage(it.id);
+      renderBag();
+    }, !chosen.length).className = 'scrapgo';
+    button(row, 'Cancel', () => { marked = null; redraw(); });
+    element('dim', el).textContent = 'Click the items in your bag to tick or untick them.';
+  }
+
   function renderBag() {
     const sim = getSim(), c = sim.character, s = sim.stats();
     const scroll = $('bag').scrollTop;
@@ -255,14 +283,20 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     element('statline', el).textContent = `From gear: Strength ${s.strength} · Agility ${s.agility} · Intellect ${s.intellect} · Stamina ${s.stamina} · Luck ${s.luck}`;
 
     const cell = (grid, item, type, place) => {
-      const b = button(grid, '', () => { selected = item ? item.id : null; renderBag(); });
+      const picking = marked && !place;   // only what is in the bag can be ticked
+      const b = button(grid, '', () => {
+        if (!picking) selected = item ? item.id : null;
+        else if (item) { if (!marked.delete(item.id)) marked.add(item.id); sure = false; }
+        renderBag();
+      });
       b.className = 'cell' + (item ? ' has ' + item.rarity : '') + (item && item.id === selected ? ' selected' : '');
       b.innerHTML = item ? `<span>${iconFor(item.slot, item)}</span>` : type ? `<span>${iconFor(type)}</span><small>${type}</small>` : '';
       if (item) tips.attach(b, () => tips.item(item));
       else b.title = type || 'Empty bag slot';
       if (!item) b.classList.add('empty');
-      if (item) b.ondblclick = () => place ? sim.unequip(place) : sim.equip(item.id);
-      if (item) draggable(b, place ? 'equip' : 'bag', item, place);
+      if (picking && item && marked.has(item.id)) b.classList.add('marked');
+      if (item && !marked) b.ondblclick = () => place ? sim.unequip(place) : sim.equip(item.id);
+      if (item && !marked) draggable(b, place ? 'equip' : 'bag', item, place);
       return b;
     };
 
@@ -283,6 +317,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     column(DOLL_RIGHT);
 
     element('section', el).textContent = `Bag ${c.bag.length}/${BAG_SIZE}  ·  ${c.coins} coins  ·  ${c.scrap} scrap`;
+    scrapBar(el, sim);     // above the bag, clear of the item box pinned below
     const bag = element('grid', el);
     for (let i = 0; i < BAG_SIZE; i++) dropZone(cell(bag, c.bag[i], null, null), d => {
       if (d.from === 'bag') sim.arrange(d.id, i);
@@ -294,6 +329,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     });
 
     const info = element('details', el);
+    if (marked) info.style.display = 'none';      // while ticking, nothing covers the bag
     const place = EQUIP_SLOTS.find(x => c.equip[x.id]?.id === selected)?.id;
     const item = place ? c.equip[place] : c.bag.find(it => it.id === selected);
     if (!item) {
@@ -531,7 +567,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     if (!$('bestiary').hidden) bestiary.render(panel('bestiary', 'Bestiary'));
     if (!$('party').hidden) renderParty();
   }
-  function closeAll() { tips.hide(); for (const id of PANELS) $(id).hidden = true; }
+  function closeAll() {
+    marked = null; sure = false; tips.hide(); for (const id of PANELS) $(id).hidden = true; }
   function toggle(id) {
     const open = $(id).hidden;
     closeAll();
@@ -803,6 +840,16 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   tracker.className = 'frame';
   tracker.hidden = true;
   $('bag').before(tracker);   // panels draw over it
+  // the little arrow under a quest: one click asks, a second one skips it
+  let skipAsk = null, skipT = 0;
+  tracker.onclick = e => {
+    const id = e.target.closest('.skip')?.dataset.id;
+    if (!id) return;
+    clearTimeout(skipT);
+    if (skipAsk === id) { skipAsk = null; return getSim().log.skip(id); }
+    skipAsk = id;
+    skipT = setTimeout(() => { skipAsk = null; }, 3000);
+  };
   let zoneId = null;
   function update() {
     const sim = getSim(), p = sim.player, c = sim.character, s = sim.stats();
@@ -884,7 +931,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
     const goal = sim.quest(), followed = trackedQuest();
     tracker.hidden = !goal && !followed;
-    const text = followed ? `<b>${followed.name}</b>${followed.task}<small>${rewardText(followed) ? rewardText(followed) + ' · ' : ''}L: quest log</small>`
+    const text = followed ? `<b>${followed.name}</b>${followed.task}<small>${rewardText(followed) ? rewardText(followed) + ' · ' : ''}L: quest log</small>${followed.skip ? `<button class="skip" data-id="${followed.id}" title="Skip this quest (no reward)">\u279C${skipAsk === followed.id ? ' Skip it? Click again' : ''}</button>` : ''}`
       : goal ? `<b>Travel</b>Head to ${goal.name}<small>Levels ${goal.levels}</small>` : '';
     if (tracker.dataset.text !== text) tracker.innerHTML = tracker.dataset.text = text;
     tips.refresh();

@@ -11,7 +11,7 @@ const TUNABLE = {
 };
 const untuned = [];      // puts back what the last hotfix changed
 
-// `data` is { spells: { spellId: { cd: 8, base: 1.4 } } }. A number left out goes back to what the game ships with.
+// `data` is { spells: { spellId: { cd: 8, base: 1.4 } }, monsters: { hp: 1.5 } }. A number left out goes back to what the game ships with.
 // Returns what is now different, as lines of text.
 function applyTuning(data) {
   while (untuned.length) untuned.pop()();
@@ -23,6 +23,8 @@ function applyTuning(data) {
     untuned.push(() => { if (had) holder[key] = was; else delete holder[key]; });
     changed.push(`${name} ${was ?? 0} -> ${value}`);
   };
+  const hp = data?.monsters?.hp;
+  if (Number.isFinite(hp) && hp >= 0.1 && hp <= 10) set(MOB_RATE, 'hp', hp, 'monster hp');
   for (const [id, values] of Object.entries(data?.spells || {})) {
     const skills = Object.values(CLASSES).flatMap(cls => cls.skills).filter(sk => sk.id === id);
     if (!skills.length) continue;

@@ -10,6 +10,7 @@ const DEBUFFS = [
   ['blindT', 'Blinded', '#d8d8e8', '<path d="M1.500 8S4 3.500 8 3.500 14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8zM2.500 14l11-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'],
   ['rootT', 'Rooted', '#b08a4a', '<path d="M8 1v8M8 9 3 15M8 9l5 6M8 9v6M8 6 4 3M8 5l4-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
   ['freezeT', 'Frozen or stunned', '#9fe4ff', '<path d="M8 1v14M2 4.5l12 7M14 4.5l-12 7M6.3 2.3 8 4l1.7-1.7M6.3 13.7 8 12l1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'],
+  ['markT', 'Marked: takes 15% more damage', '#ff5fb0', '<path d="M8 1v4M8 11v4M1 8h4M11 8h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/>'],
   ['slowT', 'Slowed', '#b7a6ff', '<path d="M3 3.5 8 8l5-4.5M3 8.5 8 13l5-4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'],
 ];
 

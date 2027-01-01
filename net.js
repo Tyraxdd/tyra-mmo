@@ -309,7 +309,7 @@ function createMirror({ pid, character }, send) {
   // ---- where you are ----
   // You walk at once and tell the server. It only tells you where to be when it moved you itself.
   let epoch = null, drivenUntil = 0, sentPos = '', sentAt = 0;
-  const driven = () => performance.now() < drivenUntil || p.dest || p.charge || p.deadT > 0 || p.travel;
+  const driven = () => performance.now() < drivenUntil || p.dest || p.deadT > 0 || p.travel;
   function sendPos(now) {
     if (driven()) return;
     const d = p.dir || { x: 0, z: 0 }, r = v => Math.round(v * 100) / 100;
@@ -392,6 +392,7 @@ function createMirror({ pid, character }, send) {
     'togglePet', 'setTitle', 'teleport', 'exitDungeon']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < (name === 'cast' ? 4 : 2)));
   sim.interact = () => cmd('interact');
   sim.log.answer = talk => cmd('answer', talk);
+  sim.log.skip = id => cmd('skip', id);
   sim.moveTo = (x, z) => cmd('moveTo', x, z);
   sim.setTarget = m => { p.target = m; cmd('setTarget', m ? m.id : -1); };
   sim.dodge = () => {

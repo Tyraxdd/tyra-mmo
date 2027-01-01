@@ -141,13 +141,26 @@ function createSim(character, world = null, group = null) {
   const monsters = shared.monsters || SPAWNS.map(([type, level, x, z, extra], i) => {
     const def = MONSTERS[type];
     const scale = 1 + 0.22 * (level - 1), big = extra?.champion ? CHAMPION : { hp: 1, dmg: 1 };
-    const maxHp = Math.round(def.hp * scale * big.hp * (extra?.tough || 1));
+    const rawHp = def.hp * scale * big.hp * (extra?.tough || 1), maxHp = Math.round(rawHp * (def.boss ? 1 : MOB_RATE.hp));
     return {
-      id: i, type, level, def, area: tileAt(x, z)?.id, homeX: x, homeZ: z, x, z, face: def.boss || DUNGEONS[tileAt(x, z)?.id] ? 0 : Math.random() * Math.PI * 2, maxHp, fullHp: maxHp, hp: maxHp,
+      id: i, type, level, def, area: tileAt(x, z)?.id, homeX: x, homeZ: z, x, z, face: def.boss || DUNGEONS[tileAt(x, z)?.id] ? 0 : Math.random() * Math.PI * 2, maxHp, fullHp: maxHp, hp: maxHp, rawHp,
       dmg: def.dmg * (1 + 0.1 * (level - 1)) * big.dmg, angry: false, attackT: 0, deadT: 0, ...extra,
     };
   });
   shared.monsters = monsters;
+  shared.hpRate ??= MOB_RATE.hp;
+  // a hotfix changed monster health: everyone takes the new amount and keeps the share they had left
+  function retune() {
+    if (shared.hpRate === MOB_RATE.hp) return;
+    const by = MOB_RATE.hp / shared.hpRate;
+    shared.hpRate = MOB_RATE.hp;
+    for (const m of monsters) {
+      if (m.def.boss) continue;
+      m.fullHp = Math.round(m.rawHp * MOB_RATE.hp);
+      m.maxHp = Math.round(m.maxHp * by);
+      m.hp = Math.min(m.maxHp, m.hp * by);
+    }
+  }
   // in a shared world, only the fights around you count as yours
   const chasing = () => monsters.filter(m => m.angry && m.deadT <= 0 && (present.length === 1 || (m.area === area() && dist(m, p) < 40))).length;
   // Which ways into Broodguard's room are shut.
@@ -205,7 +218,7 @@ function createSim(character, world = null, group = null) {
     // walking into an empty dungeon starts it over
     if (DUNGEONS[p.travel.to] && !present.some(a => a !== me && a.area() === p.travel.to)) for (const m of monsters) if (m.area === p.travel.to) resetBoss(m);
     if (DUNGEONS[p.travel.to]) p.checkpoint = null;
-    p.x = p.travel.x; p.z = p.travel.z; p.travel = null; p.combatT = 0; p.dir = null; p.drive = null; p.queued = null; p.charge = null; p.mired = 0;
+    p.x = p.travel.x; p.z = p.travel.z; p.travel = null; p.combatT = 0; p.dir = null; p.drive = null; p.queued = null; p.mired = 0;
     if (present.length === 1) for (const m of monsters) if (m.deadT <= 0) Object.assign(m, { x: m.homeX, z: m.homeZ, hp: m.maxHp, angry: false, taunt: false, poisonT: 0, burnT: 0 });
     zones.length = 0;
     incoming.length = 0;
@@ -419,8 +432,30 @@ function createSim(character, world = null, group = null) {
     if (p.hp <= 0) {
       p.stealth = 0; p.dash = null; p.wards = []; p.rage = 0; p.buffs = {}; p.hot = null; zones.length = 0; incoming.length = 0; orbs.length = 0;
       p.hp = 0; p.deadT = 3; p.target = null; p.dest = null; p.shield = 0; p.casting = null; p.gcd = 0;
-      for (const m of monsters) { m.threat?.delete(me); if (present.length === 1) m.angry = false; }
+      forgetMe();
       emit('msg', { text: bossFight() ? 'You were defeated. You stay down until the fight is over.' : DUNGEONS[area()] ? 'You were defeated. Returning to your checkpoint...' : 'You were defeated. Returning to town...' });
+    }
+  }
+
+  // You died: monsters that only you were fighting calm down and go home, with nothing of yours still eating at them.
+  // One that somebody else has hurt, or stands close to, stays theirs.
+  function forgetMe() {
+    for (const m of monsters) {
+      m.threat?.delete(me);
+      if (!m.angry || present.some(a => a !== me && a.p.deadT <= 0 && (m.threat?.has(a) || dist(a.p, m) < 25))) continue;
+      Object.assign(m, { angry: false, taunt: false, tauntT: 0, poisonT: 0, burnT: 0, bleedT: 0 });
+    }
+  }
+  // You slipped out of sight: whatever was going for you loses you and stands right there, as hurt as it was, for as
+  // long as you stay hidden, with nothing of yours still eating at it. Anything after somebody else carries on.
+  function vanish() {
+    p.hid = true;
+    p.combatT = 0;
+    for (const m of monsters) {
+      m.threat?.delete(me);
+      if (!m.angry || m.after !== me) continue;
+      for (const dot of ['poison', 'burn', 'bleed']) if (!m[dot + 'By'] || m[dot + 'By'] === me) m[dot + 'T'] = 0;
+      Object.assign(m, { angry: false, taunt: false, tauntT: 0, after: null, dash: null, stroll: null, hidBy: me });
     }
   }
 
@@ -786,7 +821,6 @@ function createSim(character, world = null, group = null) {
   function cast(slot, early, x, z) {
     if (p.deadT > 0 || !c.bar[slot]) return;
     if (p.rooted > 0) return;
-    if (early) p.charge = null;
     if (p.casting || p.gcd > 0) {
       const wait = Math.max(p.gcd, p.casting ? p.casting.total - p.casting.t : 0);
       if (early && wait <= QUEUE_TIME) { p.queued = slot; p.queuedAt = Number.isFinite(x) ? { x, z } : null; }
@@ -805,14 +839,12 @@ function createSim(character, world = null, group = null) {
       target = { x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k, def: { size: 0 }, spot: true };
       if (!sight(p, target)) return emit('msg', { text: "You can't see that spot." });
     } else if (sk.kind === 'damage' || sk.atTarget) {
-      // a fighter's key press reaches a few steps further: you run in and strike
-      const reach = sk.range + (early && sk.range <= MELEE ? STEP_IN : 0);
+      const reach = sk.range;      // pressing a spell never walks you anywhere
       target = p.target || nearestMonster(reach);
       if (!target) return emit('msg', { text: 'No target in range.' });
       if (!sight(p, target)) return emit('msg', { text: "You can't see your target." });
       const gap = dist(p, target) - target.def.size * 0.5;
       if (gap > reach) return emit('msg', { text: 'Target is too far away.' });
-      if (gap > sk.range) { p.target = target; p.charge = { slot, target, t: 1.5 }; return; }
     }
     if (castTime && p.dir) return emit('msg', { text: "You can't cast while moving." });
     if (target) {
@@ -1282,6 +1314,7 @@ function createSim(character, world = null, group = null) {
     if (p.stealth > 0 && (sk.kind === 'damage' || sk.kind === 'aoe')) {
       power *= (sk.ambush || 1.5) * (1 + talentSum('stealthdmg') / 100);   // striking from stealth
       p.stealth = 0;
+    p.hid = false;
       ambush = Object.values(p.ambush || {});
       for (const a of ambush) power *= a.more?.() || 1;
       if (p.ambushTwice) { p.ambushTwice = false; p.stealth = 6; } else p.ambush = null;
@@ -1326,8 +1359,7 @@ function createSim(character, world = null, group = null) {
       p.stealth = 12;
       p.ambush = null;      // what the last hiding promised is gone
       if (mods.sprint) p.buffs[id] = { t: 5, mods: { speed: mods.sprint } };
-      for (const m of monsters) { m.threat?.delete(me); if (present.length === 1) { m.angry = false; m.taunt = false; } }
-      p.combatT = 0;
+      vanish();
     } else if (sk.kind === 'summon') {
       p.petType = sk.pet; p.petDown = 0; p.pet = null; p.petMods = {};
       if (mods.mend) me.heal(stats().healing * mods.mend * 2);
@@ -1528,18 +1560,7 @@ function createSim(character, world = null, group = null) {
     }
   }
 
-  const QUEUE_TIME = 0.4;  // Running in for a melee strike that was pressed just out of reach.
-  function updateCharge(dt) {
-    const charge = p.charge;
-    if (!charge) return;
-    const { slot, target } = charge, sk = c.bar[slot] && findSkill(c.bar[slot]);
-    if (!sk || target.deadT > 0 || p.casting || (charge.t -= dt) <= 0) { p.charge = null; p.dest = null; return; }
-    if (dist(p, target) - target.def.size * 0.5 <= sk.range) {
-      p.dest = null;
-      if (p.gcd <= 0) { p.charge = null; p.target = target; cast(slot); }
-    } else if (!p.dir) p.dest = { x: target.x, z: target.z };
-  }
-  function updateCast(dt) {
+  const QUEUE_TIME = 0.4;  function updateCast(dt) {
     finishCast(dt);
     if (p.queued != null && !p.casting && p.gcd <= 0) { const slot = p.queued, at = p.queuedAt; p.queued = p.queuedAt = null; cast(slot, false, at?.x, at?.z); }
   }
@@ -1773,7 +1794,7 @@ function createSim(character, world = null, group = null) {
     if (p.deadT > 0 || p.travel || p.dash || p.rooted > 0 || p.dodges < 1) return;
     p.dodges--;
     if (p.casting) { p.casting = null; p.gcd = 0; }
-    p.queued = null; p.charge = null;
+    p.queued = null;
     const way = p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
     p.dest = null;
     p.dash = { x: way.x, z: way.z, left: DODGE_DISTANCE };
@@ -1813,7 +1834,7 @@ function createSim(character, world = null, group = null) {
     const s = stats();
     if (p.deadT > 0) {
       p.deadT -= dt;
-      p.drive = null; p.queued = null; p.charge = null;
+      p.drive = null; p.queued = null;
       if (p.deadT <= 0 && bossFight()) p.deadT = 0.01;   // still down
       else if (p.deadT <= 0) {
         p.hp = s.maxHp; p.mana = manaMax(c.level); p.mired = 0;
@@ -1830,6 +1851,8 @@ function createSim(character, world = null, group = null) {
     const mark = CHECKPOINTS.find(k => dist(p, k) <= 4);
     if (mark && !(p.checkpoint?.id >= mark.id)) { p.checkpoint = { id: mark.id, x: mark.x, z: mark.z }; emit('msg', { text: 'Checkpoint reached.' }); }
     if (p.stealth > 0 && (p.stealth -= dt) <= 0) { p.stealth = 0; p.ambush = null; }
+    if (!(p.stealth > 0)) p.hid = false;
+    else if (!p.hid) vanish();       // a sub-talent can hide you too
     for (const [id, buff] of Object.entries(p.buffs)) if ((buff.t -= dt) <= 0) {
       delete p.buffs[id];
       if (buff.mods.hp) p.hp = Math.min(p.hp, stats().maxHp);
@@ -1855,10 +1878,9 @@ function createSim(character, world = null, group = null) {
     const inTown = area() === 'town';
     if (!chasing() && (inTown || p.combatT <= 0)) p.hp = Math.min(s.maxHp, p.hp + s.maxHp * (inTown ? 0.15 : resting ? 0.08 : 0.04) * dt);
 
-    updateCharge(dt);
-    const speed = runSpeed() * (p.charge ? STEP_SPEED : 1);
+    const speed = runSpeed();
     // Online, your own game walks you (and the server checks it); the server only walks you when it is the one deciding.
-    if (!remote || p.dest || p.charge) steer(speed, dt);
+    if (!remote || p.dest) steer(speed, dt);
     else p.drive = null;
     updateCast(dt);
     autoAttack(dt);      // spells are only ever cast by a key press
@@ -1881,6 +1903,10 @@ function createSim(character, world = null, group = null) {
         if (!m.champion && !m.def.boss && !m.summon && !DUNGEONS[m.area] && rollRare(m)) announce(m);
       }
       return;
+    }
+    if (m.hidBy) {      // waiting where a hidden rogue left it
+      if (m.angry || !(m.hidBy.p.stealth > 0) || !present.includes(m.hidBy)) m.hidBy = null;
+      else if (!standing().some(a => !a.p.stealth && dist(a.p, m) < m.def.aggro)) return;
     }
     if (m.def.boss) {
       inside = standing().filter(a => a.area() === m.area && inRoom(m.def.boss, a.p));
@@ -1957,6 +1983,7 @@ function createSim(character, world = null, group = null) {
     const top = [...up].sort(order)[0];
     const tank = up.filter(a => a.tank && a.group === top?.group && dist(a.p, m) < 25).sort((a, b) => b.tank - a.tank || order(a, b))[0];
     const who = (m.tauntT > 0 && up.includes(m.tauntBy) ? m.tauntBy : tank || top) || present[0];
+    m.after = who;     // whom it is going for
     if (present.length > 1 && who.p.deadT > 0) { m.angry = false; return; }
     who.p.combatT = 5;
     // its doors only shut once every living player here has come in
@@ -2075,7 +2102,7 @@ function createSim(character, world = null, group = null) {
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
     sees: m => sight(p, m), exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, setTitle, event: () => shared.events[area()]?.active || null, forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
     area, arrive, enterDungeon, leave, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
-    moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; p.charge = null; } },
+    moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },
     // ---- online ----
     runSpeed,
@@ -2111,7 +2138,8 @@ function createSim(character, world = null, group = null) {
         updateZones(dt);
       }
       if (present[0] !== me || (present.length === 1 && p.travel)) return;
-      shared.clock += dt;
+      retune();
+    shared.clock += dt;
       updateHazards(dt);
       // areas with nobody in them stand still
       const busy = new Set(present.map(a => a.area()));
