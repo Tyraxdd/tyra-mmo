@@ -103,6 +103,8 @@ function createSim(character, world = null, group = null) {
     const flat = innate + s.damage + s[cls.main] * STAT_POWER, grown = s.power / flat;
     s.powerMin = Math.round((flat + low) * grown);
     s.powerMax = Math.round((flat + high) * grown);
+    const auto = AUTO[c.classId], held = c.equip.weapon?.range || [0, 0];
+    if (auto) [s.autoMin, s.autoMax] = held.map(n => Math.max(1, Math.round(auto.every * (AUTO_BARE + n * AUTO_WEAPON))));
     s.healing = Math.round(s.healing * (1 + (bonus('power') + talentSum('power') + buff('power')) / 100) * (1 + earned.dmg / 100));
     s.armor = Math.round(s.armor * (1 + (bonus('armor') + talentSum('armor') + buff('armor')) / 100));
     s.haste += buff('haste');
@@ -1047,8 +1049,33 @@ function createSim(character, world = null, group = null) {
     rollProcs(sk.id);
   }
 
-  const QUEUE_TIME = 0.4;
-  // Running in for a melee strike that was pressed just out of reach.
+  // The blow you strike without pressing anything. It only joins a fight: choosing a target does not start one,
+  // and it never gives away a rogue who is hiding.
+  function autoAttack(dt) {
+    const auto = AUTO[c.classId], m = p.target;
+    if (!auto) return;
+    p.autoT = Math.max(0, (p.autoT || 0) - dt);
+    if (p.autoT > 0 || !m || m.deadT > 0 || !m.angry || p.combatT <= 0 || p.casting || p.stealth > 0 || p.dash) return;
+    if (dist(p, m) - m.def.size * 0.5 > auto.range) return;
+    p.autoT = auto.every;
+    if (!p.dir) p.face = Math.atan2(m.x - p.x, m.z - p.z);
+    const s = stats(), crit = Math.random() * 100 < s.crit;
+    const dmg = between(s.autoMin, s.autoMax) * (crit ? 1.5 * (1 + s.critdmg / 100) : 1);
+    const land = () => { if (hurtMonster(m, dmg, crit)) tapMana(); };
+    if (c.classId === 'hunter') {
+      p.shots = (p.shots || 0) + 1;
+      const flight = Math.min(0.7, dist(p, m) / 20);
+      emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: m.x, z: m.z }, color: cls.color, time: flight, id: 'quickshot', aim: m });
+      incoming.push({ t: flight, land });
+    } else {
+      p.swings = (p.swings || 0) + 1;
+      p.swingHeavy = false;
+      emit('swing', { x: m.x, z: m.z, from: { x: p.x, z: p.z }, heavy: false, classId: c.classId, turn: p.swings % 2 });
+      land();
+    }
+  }
+
+  const QUEUE_TIME = 0.4;  // Running in for a melee strike that was pressed just out of reach.
   function updateCharge(dt) {
     const charge = p.charge;
     if (!charge) return;
@@ -1341,8 +1368,9 @@ function createSim(character, world = null, group = null) {
     const speed = runSpeed() * (p.charge ? STEP_SPEED : 1);
     // Online, your own game walks you (and the server checks it); the server only walks you when it is the one deciding.
     if (!remote || p.dest || p.charge) steer(speed, dt);
-    else p.drive = null;    // No automatic attacks: damage only happens when the player presses a skill.
+    else p.drive = null;
     updateCast(dt);
+    autoAttack(dt);      // spells are only ever cast by a key press
     // Only walking out through a gate counts: a dodge, a leap or stepping back into the zone does not.
     const here = TILES.find(t => t.id === area());
     const exit = p.dir && !p.dash && EXITS.find(x => x.from === here.id && dist(p, x) <= x.r && p.dir.z * Math.sign(x.z - here.z) > 0.3);

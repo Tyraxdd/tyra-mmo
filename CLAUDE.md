@@ -17,6 +17,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - The game is being built out to level 50 (zones, classes, stats). Each zone has its own creatures and a champion (`mobs.js`); jellies remain in the early zones and set the toughness of each step.
 - Every zone has its own gear set, farmed in that zone. `+1 to a spell` rolls only on rings, necklaces and earrings.
 - Quests live in `quests.js` and show in the quest log (L); more will be added.
+- Auto attack (paladin, warrior, rogue, enchanter, hunter; `AUTO` in `data.js`): weak with bare hands, grows only with the weapon's
+  damage, well behind spells, and never starts a fight by itself. Spells are only ever cast by a key press.
 - Gear should make you a bit stronger, never be required. About 70% of drops are for your class; drops stay fairly rare.
 - Testing: levels and gear are not saved. Only character name, class, look and bestiary are remembered.
 - The game is about grinding mobs, not quests (2027-01-01). Make hunting itself interesting rather than adding quest chains.

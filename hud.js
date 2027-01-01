@@ -219,7 +219,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const sim = getSim(), c = sim.character, s = sim.stats();
     const scroll = $('bag').scrollTop;
     const el = panel('bag', 'Character');
-    element('statline', el).textContent = `Damage ${s.powerMin === s.powerMax ? s.power : s.powerMin + '–' + s.powerMax} · Healing ${s.healing} · Health ${s.maxHp} · Armor ${s.armor} · Crit ${Math.round(s.crit)}% · Haste ${s.haste}%`;
+    element('statline', el).textContent = `Damage ${s.powerMin === s.powerMax ? s.power : s.powerMin + '–' + s.powerMax} · Healing ${s.healing} · Health ${s.maxHp} · Armor ${s.armor} · Crit ${Math.round(s.crit)}% · Haste ${s.haste}%` + (s.autoMax ? ` · Auto attack ${s.autoMin}–${s.autoMax} every ${AUTO[sim.character.classId].every}s` : '');
     element('statline', el).textContent = `From gear: Strength ${s.strength} · Agility ${s.agility} · Intellect ${s.intellect} · Stamina ${s.stamina} · Luck ${s.luck}`;
 
     const cell = (grid, item, type, place) => {
@@ -316,7 +316,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     if (!ONLINE) button(el, 'Gain 5 levels', () => getSim().testLevels(5));
     if (!ONLINE) button(el, 'Put a gear set in my bag', () => { getSim().testGear(); message('A set of gear is in your bag (I).'); });
     element('section', el).textContent = 'Controls';
-    element('dim', el).innerHTML = 'Click the game to lock the mouse to it<br>Move: W and S walk, A and D step sideways<br>Look around and turn: move the mouse<br>Cursor: hold Alt, press Esc, or open a window<br>Both buttons: walk forward<br>Dodge: Space (uses stamina)<br>Target: aim the dot at a monster and left click, or Tab<br>Skills: 1-8 (drag from Talents onto the bar; drag off to remove)<br>Pick up loot / talk: F<br>Draw / put away staff: Z<br>Health potion Q · Mana potion E<br>Talents T · Bag I · Map M · Close Esc<br>Zoom: mouse wheel<br>Top-down view: WASD moves across the screen';
+    element('dim', el).innerHTML = 'Click the game to lock the mouse to it<br>Move: W and S walk, A and D step sideways<br>Look around and turn: move the mouse<br>Cursor: hold Alt, press Esc, or open a window<br>Both buttons: walk forward<br>Dodge: Space (uses stamina)<br>Target: aim the dot at a monster and left click, or Tab<br>Fighters and hunters also attack on their own once the fight is on<br>Skills: 1-8 (drag from Talents onto the bar; drag off to remove)<br>Pick up loot / talk: F<br>Draw / put away staff: Z<br>Health potion Q · Mana potion E<br>Talents T · Bag I · Map M · Close Esc<br>Zoom: mouse wheel<br>Top-down view: WASD moves across the screen';
     element('section', el).textContent = 'Credits';
     element('dim', el).innerHTML = 'Icons from game-icons.net (CC BY 3.0) by Lorc, Delapouite, Skoll, sbed, Carl Olsen, Lucas, John Redman, Willdabeast, IronGamer, Felbrigg and DarkZaitzev, recoloured.<br>Models and sounds: Quaternius, Kay Lousberg, Kenney, Tennessippi, rubberduck, isaiah658 and others on opengameart.org.';
   }
