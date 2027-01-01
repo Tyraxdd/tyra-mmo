@@ -59,6 +59,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   from the rules must also be sent by `server/server.js`; a new action needs an entry in its `COMMANDS`.
 - A server restart drops everyone; their game waits for it, has the launcher update (`POST update`) if the server is newer,
   and comes back by itself (`lost` in `net.js`).
+- A kill you helped with makes the melee gap closers (charge, leap, shadowstep, vault) ready again, so fighters can chain monsters.
 - Ranged spells, the hunter's arrows and the imp reach `RANGED_RANGE` (20 m).
 - Online movement: the player's game walks its own character (`sim.walk`), the server checks it (`walked` in `server.js`);
   the rest of the world is drawn on one shared clock behind the server's. New movement rules must work in both.

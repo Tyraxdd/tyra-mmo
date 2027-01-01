@@ -377,6 +377,8 @@ function createSim(character, world = null, group = null) {
       ? present.filter(a => a.group === winner && a.area() === m.area)
       : standing().filter(a => a.group === winner && dist(a.p, m) < 30);
     for (const a of near) a.reward(m, near.length);
+    // a fighter who helped bring it down can go straight at the next one
+    for (const a of near) if (fought.has(a)) a.readyRush();
     const active = m.event && shared.events[m.zone]?.active;
     if (active) for (const a of near) active.heroes.add(a);
     if (m.event === 'boss') { for (const a of near) if (!a.c.bot) a.loot(m); return; }     // one piece for everyone who fought
@@ -1524,7 +1526,7 @@ function createSim(character, world = null, group = null) {
   let warned = 0;
   p.hp = stats().maxHp;
   p.mana = manaMax(c.level);
-  Object.assign(me, { p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2); }, root: t => { p.rooted = Math.max(p.rooted || 0, t); }, tank: cls.tank || 0, group: team, hit: hurtMonster, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, forget: m => { if (p.target === m) p.target = null; } });
+  Object.assign(me, { p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2); }, root: t => { p.rooted = Math.max(p.rooted || 0, t); }, tank: cls.tank || 0, group: team, hit: hurtMonster, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, readyRush: () => { for (const sk of cls.skills) if (sk.kind === 'blink' && (sk.rush || sk.behind)) p.cds[sk.id] = 0; }, forget: m => { if (p.target === m) p.target = null; } });
   if (world) world.members.push(me);
 
   return {
