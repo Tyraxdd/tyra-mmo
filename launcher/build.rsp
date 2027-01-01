@@ -1,0 +1,8 @@
+/nologo
+/target:winexe
+/optimize+
+/r:System.Windows.Forms.dll
+/r:System.Drawing.dll
+/r:System.IO.Compression.dll
+/r:System.IO.Compression.FileSystem.dll
+/r:System.Web.Extensions.dll

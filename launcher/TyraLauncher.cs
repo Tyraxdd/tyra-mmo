@@ -1,6 +1,7 @@
 // The Tyra MMO launcher: one program that installs itself, keeps the game up to date from GitHub,
 // signs you in to the server and starts the game.
 // Build with launcher/build.ps1 (uses the compiler that comes with Windows, so keep to C# 5).
+// It updates itself from these sources (SelfUpdate.cs); new references go in build.rsp.
 // TYRA_HOME (a folder) installs there and skips the shortcuts, for testing.
 using System;
 using System.Collections.Generic;
@@ -36,18 +37,30 @@ partial class Launcher : Form
     readonly object patching = new object();
 
     [STAThread]
-    static void Main()
+    static int Main(string[] args)
     {
+        // asked of a freshly built version before it is trusted: can it get as far as its window?
+        if (args.Length > 0 && args[0] == "--check")
+        {
+            try { using (var form = new Launcher()) { } return 0; }
+            catch (Exception) { return 1; }
+        }
+        // started by the version before this one, which is on its way out
+        if (args.Length > 1 && args[0] == "--after")
+        {
+            try { Process.GetProcessById(int.Parse(args[1])).WaitForExit(10000); } catch (Exception) { }
+        }
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         Application.EnableVisualStyles();
         bool first;
         using (var only = new Mutex(true, "TyraMMOLauncher" + (TestHome ?? "").GetHashCode(), out first))
         {
-            if (!first) { MessageBox.Show("The Tyra MMO launcher is already open.", "Tyra MMO"); return; }
-            try { if (Install(only)) return; }
-            catch (Exception e) { MessageBox.Show("Could not install: " + e.Message, "Tyra MMO"); return; }
+            if (!first) { MessageBox.Show("The Tyra MMO launcher is already open.", "Tyra MMO"); return 0; }
+            try { if (Install(only)) return 0; }
+            catch (Exception e) { MessageBox.Show("Could not install: " + e.Message, "Tyra MMO"); return 0; }
             Application.Run(new Launcher());
         }
+        return 0;
     }
 
     // Run from anywhere else, the program copies itself into its folder, makes the shortcuts and starts that copy.
@@ -58,6 +71,7 @@ partial class Launcher : Form
         if (string.Equals(Path.GetFullPath(me), installed, StringComparison.OrdinalIgnoreCase)) return false;
         Directory.CreateDirectory(Home);
         File.Copy(me, installed, true);
+        File.Delete(Path.Combine(Home, "launcher.txt"));      // unknown which version this is: look again
         if (string.IsNullOrEmpty(TestHome))
         {
             Shortcut(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), installed);
@@ -135,8 +149,17 @@ partial class Launcher : Form
                     : "Could not download the game: " + e.Message;
             }
             Say(message, -2);
+            bool replaced = UpdateSelf();
             BeginInvoke((Action)delegate
             {
+                // the new launcher takes over at once, unless the game is already being served from this one:
+                // then it is in place for next time
+                if (replaced && listener == null)
+                {
+                    Process.Start(new ProcessStartInfo(Installed, "--after " + Process.GetCurrentProcess().Id) { UseShellExecute = false, WorkingDirectory = Home });
+                    Close();
+                    return;
+                }
                 retry.Enabled = true;
                 ready = File.Exists(Path.Combine(GameDir, "index.html"));
                 UseBuiltInAddress();
@@ -289,6 +312,7 @@ partial class Launcher : Form
                     if (wanted == "update" && context.Request.HttpMethod == "POST" && context.Request.Headers["X-Tyra"] == "update")
                     {
                         Say(Patch(), -2);
+                        UpdateSelf();     // used from the next start
                         Send(response, "text/plain", Encoding.UTF8.GetBytes("updated"));
                     }
                     else if (wanted == "session.json" && auth.Session != "")

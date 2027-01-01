@@ -61,5 +61,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   and comes back by itself (`lost` in `net.js`).
 - A kill you helped with makes the melee gap closers (charge, leap, shadowstep, vault) ready again, so fighters can chain monsters.
 - Ranged spells, the hunter's arrows and the imp reach `RANGED_RANGE` (20 m).
+- Nobody should ever need a new launcher: it rebuilds itself from `launcher/*.cs` (`SelfUpdate.cs`, options in `build.rsp`,
+  C# 5). `--check` must keep working, and a pushed launcher change reaches every friend, so test it first.
 - Online movement: the player's game walks its own character (`sim.walk`), the server checks it (`walked` in `server.js`);
   the rest of the world is drawn on one shared clock behind the server's. New movement rules must work in both.
+- Great spells (`BIG_SPELLS` in `data.js`) have a stance of their own (`poseBig` in `people.js`) and heavier effects (`spellfx.js`); give a new big spell an entry. Cast animations follow the cast's progress, so talents and haste must keep speeding them up.
