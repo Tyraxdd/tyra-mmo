@@ -1,32 +1,72 @@
 // Talent specs for every class except the wizard (trees.js). Numbers are per rank.
 'use strict';
 
-// What each kind of bonus says in the talent panel.
-const FX_TEXT = {
-  dmg: '+# strength', cast: '#% faster casts', cd: '#% shorter cooldowns', mana: '#% cheaper spells', radius: '+#m area',
-  crit: '+#% critical chance', critdmg: 'criticals hit #% harder', exec: '+#% damage below 35% health', burn: '#% extra damage burns over 4s',
-  regen: '+#% mana regeneration', hp: '+#% health', armor: '+#% armor', power: '+#% power', block: '+#% block chance', leech: 'heals #% of damage dealt',
-  poison: '+#% poison damage', spread: '#% chance each second for poison to spread', petdmg: '+#% minion damage', pethp: '+#% minion health',
-  stealthdmg: '+#% ambush damage', zonedur: 'ground effects last #s longer', frostbite: '#% chance to freeze', frozendmg: '+#% damage to held foes',
-  slowdur: 'slows last #s longer', dual: 'wield two swords',
-};
-const GLOBAL_FX = ['regen', 'hp', 'armor', 'power', 'block', 'spread', 'petdmg', 'pethp', 'stealthdmg'];
+// Bonuses that count for the whole character rather than for certain spells.
+const GLOBAL_FX = ['regen', 'hp', 'armor', 'power', 'block', 'leech', 'spread', 'petdmg', 'pethp', 'stealthdmg'];
 
+// Which spells each kind of spell bonus can actually change.
+const hurts = sk => sk.kind === 'damage' || sk.kind === 'aoe';
+const AFFECTS = {
+  dmg: sk => hurts(sk) || sk.kind === 'heal' || sk.kind === 'shield' || sk.hit > 0,
+  cast: sk => CAST_TIME[sk.id] > 0,
+  cd: sk => sk.cd > 0,
+  mana: sk => MANA_COST[sk.id] > 0,
+  radius: sk => sk.radius > 0,
+  crit: sk => hurts(sk) || sk.kind === 'heal', critdmg: sk => hurts(sk) || sk.kind === 'heal', exec: hurts, burn: hurts, frozendmg: hurts, frozencrit: hurts, frostbite: hurts,
+  poison: sk => sk.poison > 0,
+  zonedur: sk => sk.zone > 0,
+  slowdur: sk => sk.slow > 0,
+};
+const listNames = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+// "damage", "healing", "shield strength": what a strength bonus raises for these spells
+function strengthWord(spells) {
+  const words = [spells.some(sk => hurts(sk) || sk.hit) && 'damage', spells.some(sk => sk.kind === 'heal') && 'healing', spells.some(sk => sk.kind === 'shield') && 'shield strength'];
+  return listNames(words.filter(Boolean)) || 'effect';
+}
+// One bonus in plain words. n is the amount, word only matters for dmg.
+function fxText(key, n, word = 'damage') {
+  const v = +(+n).toFixed(1);
+  return {
+    dmg: `${v}% more ${word}`, cast: `${v}% faster casting`, cd: `${v}% shorter cooldown`, mana: `${v}% less mana`,
+    radius: `${v}m wider area`, crit: `+${v}% critical chance`, critdmg: `critical hits do ${v}% more`,
+    exec: `${v}% more damage to enemies below 35% health`, burn: `burns for ${v}% extra damage over 4s`,
+    poison: `${v}% more poison damage`, zonedur: `lasts ${v}s longer on the ground`, slowdur: `slows last ${v}s longer`,
+    frozendmg: `${v}% more damage to slowed or frozen enemies`, frozencrit: `+${v}% critical chance on slowed or frozen enemies`,
+    frostbite: `${v}% chance to freeze for 3s`,
+    regen: `+${v}% mana regeneration`, hp: `+${v}% maximum health`, armor: `+${v}% armor`, power: `+${v}% to all your damage and healing`,
+    block: `+${v}% chance to block a hit`, leech: `heals you for ${v}% of the damage you deal`,
+    spread: `${v}% chance each second for your poison to spread`, petdmg: `+${v}% minion damage`, pethp: `+${v}% minion health`,
+    stealthdmg: `+${v}% damage when attacking from stealth`, dual: 'wield a sword in each hand',
+    procChance: `${v}% chance`, clearcast: `${v}% chance of a free spell`,
+  }[key];
+}
+const sentence = text => text[0].toUpperCase() + text.slice(1);
 // spec: [name, colour, spells its bonuses cover, [row1a, row1b, row2a, row2b, row3, spell, row4a, row4b, spell, row6, capstone]]
 // a talent: [icon, name, max, { effect: per rank }]; a spell node: the spell id.
 const PLACES = [[0, 1], [0, 2], [1, 1], [1, 2], [2, 2], [2, 1], [3, 1], [3, 2], [4, 1], [5, 1], [6, 1]];
-function buildSpec(classId, index, [name, color, spells, list]) {
+function buildSpec(classId, index, [name, color, listed, list]) {
+  // the spell unlocked inside a tree is helped by that tree's talents too
+  const spells = [...new Set([...listed, ...list.filter(entry => typeof entry === 'string')])];
+  const known = CLASSES[classId].skills.filter(sk => spells.includes(sk.id));
   const nodes = list.map((entry, i) => {
     const [tier, col] = PLACES[i];
     if (typeof entry === 'string') return spell(entry, tier, col);
     const [icon, title, max, fx] = entry;
-    const scope = Object.keys(fx).every(k => GLOBAL_FX.includes(k)) ? '' : ` (${name})`;
-    const desc = Object.entries(fx).map(([k, v]) => FX_TEXT[k].replace('#', k === 'dmg' ? v + '%' : v)).join(', ') + `${scope} per rank.`;
+    // bonuses that change the same spells share one list of names
+    const groups = new Map();
+    for (const [k, v] of Object.entries(fx)) {
+      const general = GLOBAL_FX.includes(k) || k === 'dual';
+      const changed = general ? [] : known.filter(AFFECTS[k]);
+      const who = general ? '' : listNames(changed.map(sk => sk.name));
+      if (!groups.has(who)) groups.set(who, []);
+      groups.get(who).push(fxText(k, v, strengthWord(changed)));
+    }
+    const each = max > 1 ? ' per rank' : '';
+    const desc = [...groups].map(([who, texts]) => (who ? `${who}: ${texts.join(', ')}` : sentence(texts.join(', '))) + `${each}.`).join(' ');
     return talent(`${classId}${index}_${i}`, tier, col, icon, title, max, desc, fx, i === 10 ? { req: `${classId}${index}_9` } : {});
   });
   return { name, color, deep: true, spells, nodes };
 }
-
 const CLASS_SPECS = {
   paladin: [
     ['Bulwark', '#6aa6ee', ['strike', 'hammer', 'taunt', 'wall', 'slam', 'guardian', 'blessing'], [
@@ -66,7 +106,7 @@ const CLASS_SPECS = {
       ['🌑', 'Ambusher', 5, { stealthdmg: 8 }], ['💪', 'Nimble', 5, { power: 2 }], ['⏱️', 'Elusive', 3, { cd: 8 }], ['🌫️', 'Slippery', 3, { block: 3 }], ['💧', 'Quiet Steps', 3, { regen: 8 }], 'shadowstrike',
       ['🎯', 'Opening', 3, { crit: 4 }], ['❤️', 'Survivor', 2, { hp: 5 }], ['⏱️', 'Master of Shadows', 2, { cd: 10 }], ['🗡️', 'Deep Ambush', 3, { stealthdmg: 12 }], ['👑', 'Phantom', 1, { cd: 20, stealthdmg: 30 }]]],
     ['Venom', '#7fc84a', ['poisonblade', 'fan', 'knife'], [
-      ['🧪', 'Potent Toxins', 5, { poison: 8 }], ['💧', 'Thrifty', 5, { mana: 4 }], ['🐍', 'Contagion', 3, { spread: 8 }], ['⏩', 'Quick Hands', 3, { cd: 8 }], ['⭕', 'Wide Fan', 3, { radius: 0.6 }], 'plague',
+      ['🧪', 'Potent Toxins', 5, { poison: 8 }], ['💧', 'Thrifty', 5, { mana: 6 }], ['🐍', 'Contagion', 3, { spread: 8 }], ['⏩', 'Quick Hands', 3, { cd: 8 }], ['⭕', 'Wide Fan', 3, { radius: 0.6 }], 'plague',
       ['💉', 'Virulence', 3, { poison: 10 }], ['🎯', 'Weak Points', 2, { crit: 6 }], ['🐍', 'Epidemic', 2, { spread: 10 }], ['☠️', 'Lingering', 3, { poison: 8 }], ['👑', 'Plague Lord', 1, { poison: 25, spread: 20 }]]],
     ['Blades', '#c9a24a', ['stab', 'gut', 'cheapshot', 'deathmark'], [
       ['🗡️', 'Sharp Blades', 5, { dmg: 4 }], ['🎯', 'Lethality', 5, { crit: 2 }], ['💥', 'Vicious', 3, { critdmg: 12 }], ['😡', 'Cold Blood', 3, { exec: 7 }], ['⏱️', 'Tempo', 3, { cd: 8 }], 'flurry',

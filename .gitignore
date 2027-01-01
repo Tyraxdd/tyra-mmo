@@ -1,2 +1,8 @@
 .claude/settings.local.json
 .DS_Store
+# testing tools stay on the owner's computer
+dev/
+# the server's password and saved characters
+server/data/
+config.json
+accounts.json

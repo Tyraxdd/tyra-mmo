@@ -1,0 +1,39 @@
+# Models and pictures in this folder
+
+Everything here is free. The packs are licensed CC0 (public domain), so credit is not required and given anyway.
+The one exception is the icons, which **must** be credited.
+
+| Folder | Pack | Made by |
+| --- | --- | --- |
+| `nature/` | Stylized Nature MegaKit (Standard) | Quaternius, quaternius.com |
+| `monsters/` | Ultimate Monsters | Quaternius, quaternius.com |
+| `monsters/Wolf.gltf` | Ultimate Animated Animal Pack | Quaternius, quaternius.com |
+| `monsters/Tree01`, `Tree02` | Free Treant Pack | Tennessippi, tennessippistudios.itch.io |
+| `people/` | Universal Base Characters, Universal Animation Library, Modular Character Outfits - Fantasy (all Standard) | Quaternius, quaternius.com |
+| `weapons/` | KayKit Adventurers 2.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `weapons/` (also) | Fantasy Weapons Bits 1.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `sounds/` (`footstep_`, `impact`) | Impact Sounds | Kenney, kenney.nl |
+| `sounds/` (`knife`, `handle`, `cloth`) | RPG Audio | Kenney, kenney.nl |
+| `sounds/` (`click_`, `open_`) | Interface Sounds | Kenney, kenney.nl |
+| `sounds/` (`spell_`, `blade_`, `creature_`, `item_`, `stones_`) | 80 CC0 RPG SFX | rubberduck, opengameart.org |
+| `sounds/magic1-7` | Magic Spell SFX | opengameart.org/content/magic-spell-sfx |
+| `sounds/birds` | Ambient Bird Sounds | isaiah658, opengameart.org |
+| `sounds/wind` | Wind Whoosh Loop | opengameart.org/content/wind-whoosh-loop |
+| `sounds/crickets` | Crickets Ambient Noise | opengameart.org/content/crickets-ambient-noise-loopable |
+| `sounds/dungeon` | Loopable Dungeon Ambience | opengameart.org/content/loopable-dungeon-ambience |
+| `portal/` | KayKit Dungeon Pack (Free) | Kay Lousberg, kaylousberg.com |
+| `props/medieval/` | KayKit Medieval Hexagon Pack 1.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `props/dungeon/` | KayKit Dungeon Remastered 1.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `props/halloween/` | KayKit Halloween Bits 1.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `effects/` | Particle Pack 1.1 (spell pictures), from the copy at github.com/Calinou/kenney-particle-pack | Kenney, kenney.nl |
+
+Only the files the game uses are here. Compared with the originals, pictures are shrunk, unused
+textures (normal and roughness maps) and unused animations are removed, and colours are changed
+while the game runs. Each folder keeps its pack's license text (`License.txt`).
+
+## Icons (CC BY 3.0: credit required)
+
+The spell, talent, potion and gear icons in `iconart.js` are from https://game-icons.net, licensed
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Icons made by Lorc, Delapouite, Skoll, sbed, Carl Olsen,
+Lucas, John Redman, Willdabeast, IronGamer, Felbrigg and DarkZaitzev. Changes: background removed, recoloured
+and set on the game's own tiles. A released game must show this credit where players can find it.

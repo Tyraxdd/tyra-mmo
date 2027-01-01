@@ -19,12 +19,31 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
 | --- | --- |
 | `trees.js` | The three talent trees of each class. |
 | `data.js` | Classes, skills, sub-talents, monsters, spawns, hex tiles, items. Most balancing happens here. |
+| `mobs.js` | The creatures, their traits, which three live in each zone, and each zone's champion. |
+| `zones.js` | The hunting zones: where packs, champions and trees stand. |
+| `tactics.js` | Champion moves, each creature's habit, golden and giant spawns. |
+| `bestiary.js`, `bestiaryui.js` | Kill counts, their permanent bonuses and trophies, and the screen for them (J). |
+| `party.js` | Parties, invites and unique names. Bots stand in for other players until the server. |
+| `events.js` | Hordes and world bosses that visit a hunting ground. |
+| `landmarks.js`, `landmarkart.js` | Three named places in every zone: where they are, and how they look. |
+| `hive.js` | The Hive dungeon: maze, bosses and their attacks. |
+| `belfry.js`, `belfryart.js` | The Frozen Belfry dungeon: its rules and fights, and how it looks. |
 | `world.js` | Hex geometry and how things move between tiles. |
+| `quests.js` | Quests: the intro, your mentor at level 5, a hunt and a bounty for every zone, the Queen and the Bell Wraith. |
 | `sim.js` | Game rules (combat, AI, XP, loot). No graphics, so it can move to a server. |
+| `iconart.js`, `spellicons.js`, `gear.js` | Icon shapes (game-icons.net) and the painted tiles for spells, talents, potions and gear. |
 | `town.js`, `townart.js` | Town layout, townsfolk and buildings. |
 | `loading.js` | Loading screens. |
 | `account.js`, `creator.js`, `looks.js` | Character slots, the creator and appearance options. |
-| `art.js` | The look: characters, monsters, scenery, textures. |
+| `sound.js` | Spells, hits, steps, menus and each place's background sound, from `assets/sounds/`. |
+| `merge.js` | Joins the town's still scenery into fewer pieces so it draws quickly. |
+| `dev/leveler.js` | Testing only: a bot that plays from level 1 to a goal using only what a player can do. |
+| `art.js` | The look: scenery, textures, and the creatures that have no model. |
+| `assets.js`, `assets/` | Loads the free CC0 models (credits in `assets/CREDITS.md`). |
+| `people.js`, `creatures.js` | Builds, dresses and animates characters and monsters from those models. |
+| `heads.js` | Hair, jewellery, helmets and hats, grown from the shape of each head. |
+| `clothes.js` | Robes, armor plates and capes that bend with the body. |
+| `foliage.js` | Where the plants, boulders and great trees of the open zones stand. |
 | `view.js` | Camera, effects, controls, graphics settings. |
 | `hud.js` | Frames, spell bar, panels, minimap and world map. |
 | `index.html`, `style.css` | Page layout and looks. |
@@ -35,14 +54,19 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
   Add an area to `TILES` and a gate to `EXITS`.
 - Town: healing fountain and healer in the middle, blacksmith (later) to the east with the warrior trainer, stash,
   church (priest), paladin hall, wizard tower, rogue corner by the sewers (south-west), warlock corner (south-east).
+- Gold: every monster drops one coin (a group shares it) and quests pay a few. A class's whole book of spell ranks
+  costs `TRAIN_TOTAL` (1,600) coins; levelling to 50 brings in about 1,200, so the last upgrades are grinded for.
+- Class balance: `MIGHT` in `data.js` sets how hard each class hits. Tuned 2027-01-01 with the leveling bot: every
+  class reaches 50 in 42 to 49 minutes of game time (a person takes longer than the bot).
+- Melee: a key press up to `STEP_IN` metres out of reach runs you in and strikes.
 - Spells are learned and ranked at your class trainer. Talents are extras: passives plus a few extra spells that are
   unlocked with a point and then ranked at the trainer.
 - Characters start in an undershirt and shorts; worn gear shows. Armor weights: cloth (Wizard, Priest, Warlock),
   leather (Rogue), mail (Enchanter), plate (Paladin, Warrior). A class can also wear lighter armor.
 - Character select: five slots, held by `account.js`. Plan: a server owns all character data and game rules,
   so the client can't cheat. Testing only remembers name, class and look.
-- Creation: male or female, 10 hairstyles each, 8 eye styles, 5 mouths, hair and eye colours, accessories (piercings, scar, war paint,
-  eye patch, glasses and more), name, then class
+- Creation: male or female, 10 hairstyles each, hair and eye colours, accessories (piercings, earrings, eye patch,
+  glasses, hair bow), name, then class
   (only a short description, no spells shown). Styles are in `looks.js`.
 - Teleport crystals: every area has one. Touch it (F) to attune, then click that area on the map (M).
 - Potions: health (Q) and mana (E), percentage based, 30s cooldown, start at 15% and are upgraded at the healer.
@@ -53,9 +77,9 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
   tree names for Warden and Lightmender are placeholders to design together.
 - Spells cost mana, which only comes back through regeneration, so casting has to be chosen carefully.
 - Low zones drop only white (common) gear. Other rarities are still to be designed.
-- Art style: bright animated cartoon with big heads, anime-ish faces, outlines and painted ground. Inspired by
-  Spirit Vale, Ragnarok Online and MapleStory without copying them. Camera stays angled top-down.
-- Basic spells have no cooldown, only a cast time. Every press starts a 1 second global cooldown. Moving cancels a
+- Art style: soft and painterly, inspired by forest adventure games, never a copy. Models come from free CC0 packs,
+  recoloured to fit. Camera is third person behind the character.
+- Basic spells have no cooldown, only a cast time. Every press starts a half-second global cooldown, and a spell pressed in the last 0.4 s of a cast or cooldown is cast next. Moving cancels a
   cast; Shield Strike is instant. A cast speed stat exists in the rules, but no items give it yet.
 - The spell bar starts with only the first spell; learned spells are dragged onto it from the talent panel.
 - Grouped players split XP with a bonus (two players get 60% each). The rule is in place; grouping needs online play.
@@ -67,6 +91,19 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
 - Monsters never give up a chase, so packs can be pulled and killed together.
 - Loot drops on the ground and is picked up with F. A loot pet can come later (it only needs to call `pickup`).
 - Current focus: perfect the town and the level 1-5 meadow before adding zones.
+
+## The Frozen Belfry (level 40, four players)
+
+A drowned bell tower under Glacier Foot: three round halls over a chasm, joined by bridges, with a pack of trash on
+each bridge. Each boss has a rotation of smaller attacks and a big one at 75%, 50% and 25% health.
+
+| Boss | Always | 75% | 50% | 25% |
+| --- | --- | --- | --- | --- |
+| The Frostkeeper | Cold builds up; stand by the lit lamp. Cone, slam, icicles, charge. | Whiteout: reach one of two burning lamps. | Avalanche: walls of ice with one gap. | Lantern's Gaze: a sweeping beam. |
+| The Chain Warden | Chain lashes, cross, ring, frost brand, slam. | Shackles: chained players run apart. | Ice Tomb: break your friend out. | Anvils: someone in every circle. |
+| The Bell Wraith | Rings, icicles, cone, stack, frozen pools. | The Bell Tolls: rings with one gap each. | Echoes: kill them before the knell. | The outer floor falls away. |
+
+The Keeper and Warden drop rare pieces, the Wraith epic ones. Quest: The Bell Beneath the Ice.
 
 ## Class lineup (draft, change anything)
 
@@ -106,7 +143,7 @@ The server will most likely run the same JavaScript rules, which means installin
 Zones cover three levels each (1-3, 3-6 ... 249-250), 84 in all, on a hex map that snakes up one column and down
 the next. Each column is a region: Forest (1-21), Snowfields (21-42), Goblin Plains, The Castle, then proposed
 regions. Built so far: Dewdrop Woods (1-3), Whisperleaf Forest (3-6), Mossheart Grove (6-9).
-Monsters come in packs with loners between them (`FOREST_ZONES` in `data.js`).
+Monsters come in packs with loners between them (`zones.js`).
 ## Wizard spell path
 
 1: Frostbolt, Arcane Blast, Fireball. 5: Fire Blast. 10: Ice Barrier, Arcane Missiles. 15: Pyroblast. 20: Frost Wave.
@@ -118,3 +155,19 @@ The other six classes have spell paths to 50 in `spells.js`. Wizard talent trees
 ## Stats, gear and zones (to level 50)
 
 Strength (paladin, warrior, enchanter), agility (rogue, hunter) or intellect (wizard, priest, warlock) add damage; intellect adds healing; stamina adds health; luck adds crit chance and crit damage. Gear only adds to what levels give. 70% of drops are made for your class. 17 zones: Forest 1-21, Snowfields 21-42, Goblin Plains 42-50. Monsters stand in packs of about four.
+
+## Playing together
+
+Friends: see [PLAYING.md](PLAYING.md).
+
+The server runs the world and every player's game draws it (`server/server.js`, Node, no packages). It loads the same rules
+files as the browser. The game connects when opened with `?online`; without it you play alone in the browser, as before.
+
+Host: `node server/server.js <data folder>`. The first run writes `config.json` (join password; `port`, default 8777) and
+characters are saved in `accounts.json` beside it. Restart the server after every update: players must be on the same version.
+
+| File | What it does |
+| --- | --- |
+| `server/` | The game server, its WebSocket handling and the loading of the rules. |
+| `net.js`, `netcode.js` | The player's side of the connection, and what both sides share. |
+| `play.ps1`, `Play.bat`, `Play.command` | Start the game on a player's computer. |

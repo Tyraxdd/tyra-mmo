@@ -51,7 +51,7 @@ const TREES = {
     { name: 'Frost', color: '#6fd0f5', deep: true, spells: ['frostbolt', 'barrier', 'frostwave', 'icelance', 'blizzard', 'frostnova', 'orb'], nodes: [
       talent('quickice', 0, 1, '❄️', 'Improved Frostbolt', 5, 'Frostbolt casts 5% faster per rank.', { cast: 5 }, { spells: ['frostbolt'] }),
       talent('piercing', 0, 2, '🗡️', 'Piercing Ice', 5, '+3% frost damage per rank.', { dmg: 3 }, { spells: ['frostbolt', 'frostwave', 'icelance', 'blizzard', 'frostnova', 'orb'] }),
-      talent('iceskin', 1, 0, '🧊', 'Ice Skin', 3, '+10% armor per rank.', { armor: 10 }),
+      talent('iceskin', 1, 0, '🧊', 'Ice Skin', 3, '+10% armor and +3% maximum health per rank.', { armor: 10, hp: 3 }),
       talent('permafrost', 1, 1, '⏳', 'Permafrost', 3, 'Your slows last 1s longer per rank.', { slowdur: 1 }),
       talent('frostbite', 1, 2, '🥶', 'Frostbite', 3, 'Frost spells have a 5% chance per rank to freeze for 3s.', { frostbite: 5 }),
       talent('thickice', 2, 0, '🛡️', 'Thick Ice', 2, 'Ice Barrier absorbs 20% more per rank.', { dmg: 20 }, { spells: ['barrier'] }),

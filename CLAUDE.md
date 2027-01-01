@@ -13,9 +13,42 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 ## How the owner wants it built
 
 - Browser single-player first; the server comes once that works. Later the server owns all data and rules.
-- Keep game rules (`sim.js`, `world.js`, `data.js`, `trees.js`) free of graphics so they can move to the server.
-- The game is being built out to level 50 (zones, classes, stats). Slimes are placeholder monsters.
+- Keep game rules (`sim.js`, `world.js`, `data.js`, `mobs.js`, `zones.js`, `hive.js`, `trees.js`, `quests.js`) free of graphics so they can move to the server.
+- The game is being built out to level 50 (zones, classes, stats). Each zone has its own creatures and a champion (`mobs.js`); jellies remain in the early zones and set the toughness of each step.
+- Every zone has its own gear set, farmed in that zone. `+1 to a spell` rolls only on rings, necklaces and earrings.
+- Quests live in `quests.js` and show in the quest log (L); more will be added.
 - Gear should make you a bit stronger, never be required. About 70% of drops are for your class; drops stay fairly rare.
-- Testing: levels and gear are not saved. Only character name, class and look are remembered.
+- Testing: levels and gear are not saved. Only character name, class, look and bestiary are remembered.
+- The game is about grinding mobs, not quests (2027-01-01). Make hunting itself interesting rather than adding quest chains.
+- Bestiary (`bestiary.js`, J): kills unlock a creature's page and give small permanent damage/health bonuses up to 10,000
+  kills; rare trophies and golden/giant spawns add to it. A new creature needs a lore line, a new champion its own moves in
+  `tactics.js`.
+- Also built on hunting: gear upgrading with scrap (five small steps), the loot wisp (ten creature pages at 100 kills), zone
+  events (`events.js`: hordes and one world boss per zone, a new zone needs its boss) and titles. Rankings only cover your own
+  characters until there is a server. The owner put a new dungeon and the server on hold (2027-01-01).
 - Don't re-time leveling speed after every change; test it in segments now and then.
 - The owner asked for every class to be designed to level 50 (2026-12-31). Wizard first; spells should give a reason to visit the trainer every 5 levels.
+- The bot party *watch* mode is for testing only and must never be in the live game. It lives in `dev/` (loaded only on localhost); leave that folder out of any release.
+- Bots themselves are a game feature (`bots.js`): you can queue for a dungeon and bots fill your group by role (one tank, one support, two damage dealers, four at most). They wear gear of the dungeon's level and must know its mechanics, so teach them every new boss mechanic.
+- This will be an MMORPG: design every feature as if other players are in the same map or world. A shared world is not a party: experience, loot, heals and buffs go to your own group only (see `createSim(character, world, group)`).
+- Everything will be server-side. A player's game loads only their own area (`art.loadArea`) and never deals with what happens in other areas.
+- Dungeons: only bosses drop loot, each from its own themed list with its own look (`BOSS_LOOT` in `data.js`). Give every new dungeon boss items and a skin that fit its theme.
+- Combat screen: you see only your own damage numbers, other players' spell effects can be faded in Settings, and boss warnings are never faded. The damage meter (K) covers your group.
+- Camera: third person behind the character with MMO mouse and keyboard controls (`camera.js`, 2027-01-01). Top down stays as a setting. Design scenery and effects to look good from behind as well as from above.
+- Models (2027-01-01): free CC0 packs only, no paid tiers or AI generators. Keep only the files the game uses in `assets/`,
+  with credits in `assets/CREDITS.md`. Characters are `people.js`, monsters `creatures.js`; boars and beetles have no
+  free CC0 model and are built in `art.js`. A new creature or item look needs a mapping there.
+- Spell effects use the models and Kenney's particle pictures from `assets/` (`EFFECT_PICTURES` in `assets.js`) before anything
+  painted in code.
+- Anything worn must follow the body: head pieces are built in `heads.js` from the measured head, body gear is weighted to the
+  skeleton in `clothes.js`. Do not hang rigid primitive shapes on a character.
+- One outfit, one palette: every armor piece takes its colours from the chest (Hive boss pieces excepted), and held things
+  must sit in a closed hand at a believable size (`handFrame` and `arm` in `people.js`).
+- Art direction (2027-01-01): soft and painterly, inspired by forest adventure games such as Kena but never a copy. No ink outlines, smooth light, slimmer figures, lush undergrowth (`foliage.js`), spell effects made of light (ribbons, petals, soft domes; shared pieces in `spellfx.js`), dark-glass menus. The camera stays behind the character as in WoW, not over the shoulder.
+- Casters (2027-01-01): the staff is worn on the back and spells are cast with bare hands (each caster class has its own gesture);
+  Z draws or puts away the staff. Off-hands hang on the belt, except rogue weapons and the paladin shield.
+- Loading screens (`loading.js`) are pictures made from the game's own models showing that zone's creatures.
+- Parties (`party.js`, P): up to four, invited by player ID or name. Character names are unique. A world boss needs two or more
+  (or ten levels over it), and only one is alive at a time.
+- Next (2027-01-01): a small server on the owner's PC so friends can join and test, testing tools removed for that, code on the
+  private GitHub repo. Plan it with the owner before setting it up.

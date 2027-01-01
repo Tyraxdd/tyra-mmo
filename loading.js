@@ -1,52 +1,163 @@
-// A painted loading screen for each area.
+// A picture for each loading screen, made from the game's own models: the place you are going to,
+// with the creatures that live there scattered about in it.
 'use strict';
 
 const LOADING = {
-  town: { sky: ['#3b2b63', '#f08a5d', '#ffd98a'], tip: 'Your class trainer teaches new spells and higher ranks.' },
-  meadow: { sky: ['#4aa3d8', '#a8e0e8', '#f4f7c4'], tip: 'Pick your pulls. Monsters never give up once they are after you.' },
+  town: { tip: 'Your class trainer teaches new spells and higher ranks.' },
+  meadow: { tip: 'Pick your pulls. Monsters never give up once they are after you.' },
+  hive: { tip: 'Watch the floor. Marked ground is about to hurt.' },
+  belfry: { tip: 'When the cold bites, get to the lit lamp. When the bell tolls, find the gap.' },
 };
 
-function paintLoading(canvas, area) {
-  const g = canvas.getContext('2d');
-  const w = canvas.width = innerWidth, h = canvas.height = innerHeight;
-  const style = LOADING[area] || LOADING.meadow;
-  const sky = g.createLinearGradient(0, 0, 0, h);
-  style.sky.forEach((c, i) => sky.addColorStop(i / (style.sky.length - 1), c));
-  g.fillStyle = sky; g.fillRect(0, 0, w, h);
-  const circle = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
-  const hill = (base, amp, color, shift) => {
-    g.fillStyle = color; g.beginPath(); g.moveTo(0, h);
-    for (let x = 0; x <= w + 20; x += 20) g.lineTo(x, h * base + Math.sin(x / (w / 7) + shift) * h * amp);
-    g.lineTo(w, h); g.fill();
-  };
-  circle(w * 0.78, h * 0.26, h * 0.09, '#fff2c0');
+// sky from the top down, ground, mist, tree crowns
+const SCENES = {
+  town: { sky: ['#5a6fb8', '#f2a878', '#ffe2ae'], ground: 0x8fae58, mist: 0xf6cfa0, crown: 0x4e9246, sun: 0xffe0b0 },
+  forest: { sky: ['#2f7fb0', '#9fd8c8', '#eef2c0'], ground: 0x5f9a44, mist: 0xbfe0b8, crown: 0x3f7a42, sun: 0xfff0c8 },
+  snow: { sky: ['#5a7ab8', '#b8d0ea', '#f2f6ff'], ground: 0xdfe9f8, mist: 0xd8e4f4, crown: 0xd4e8f2, sun: 0xf0f6ff },
+  plains: { sky: ['#5a88b8', '#f0c890', '#ffe8b0'], ground: 0xb09c4c, mist: 0xf0d8a0, crown: 0xb87c2a, sun: 0xffe2a8 },
+  hive: { sky: ['#1c0e04', '#7a4708', '#e8a420'], ground: 0xc8901c, mist: 0xa86c10, crown: 0x8a5512, sun: 0xffd070 },
+  belfry: { sky: ['#050b1e', '#1d3f6e', '#6fa8d0'], ground: 0x7890b4, mist: 0x2c5580, crown: 0x9fd0f0, sun: 0xcfe4ff },
+};
 
-  if (area === 'town') {
-    hill(0.66, 0.04, '#7a4a78', 1);
-    for (let i = 0; i < 9; i++) {
-      const x = i * w / 8.5 - 30, bw = w / 11, bh = h * (0.14 + (i * 37 % 11) / 90), y = h * 0.82 - bh;
-      g.fillStyle = '#4a2e57'; g.fillRect(x, y, bw, bh + h);
-      g.beginPath(); g.moveTo(x - 10, y); g.lineTo(x + bw / 2, y - h * 0.08); g.lineTo(x + bw + 10, y); g.fill();
-      g.fillStyle = '#ffd35a';
-      for (const k of [0.25, 0.62]) g.fillRect(x + bw * k, y + bh * 0.3, bw * 0.13, h * 0.03);
+// Which creatures to show: the zone's three kinds and its champion, or whatever stands in the area.
+function loadingCast(area) {
+  const tile = tiles.find(t => t.id === area), zone = tile && ZONE_MOBS[ZONE_NAMES.indexOf(tile.name)];
+  if (zone) return { kinds: [...new Set(zone.slice(0, 3))], champion: { type: zone[2], name: zone[3] } };
+  const here = [...new Set(SPAWNS.filter(([, , x, z]) => tileAt(x, z)?.id === area).map(s => s[0]))];
+  const boss = here.filter(k => MONSTERS[k].boss).pop();
+  return { kinds: here.filter(k => !MONSTERS[k].boss).slice(0, 4), champion: boss ? { type: boss, name: MONSTERS[boss].name } : null };
+}
+
+let LOADING_PAINTER = null;
+
+function createLoadingPainter(THREE, assets) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const kept = new Map();
+
+  function picture(area, w, h) {
+    const key = `${area}/${w}x${h}`;
+    if (kept.has(key)) return kept.get(key);
+    const tile = tiles.find(t => t.id === area);
+    const kind = area === 'town' ? 'town' : tile?.dungeon ? area : ['forest', 'snow', 'plains'][tile?.biome || 0];
+    const look = SCENES[kind];
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(look.mist, 13, 34);
+    scene.add(new THREE.HemisphereLight(0xeaf2ff, new THREE.Color(look.ground).multiplyScalar(0.6), 1.7));
+    const sun = new THREE.DirectionalLight(look.sun, 1.8);
+    sun.position.set(6, 9, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 });
+    scene.add(sun);
+    const own = scene.children.length;
+    const art = createArt(THREE, scene, assets);
+    scene.children.slice(own).forEach(o => { o.visible = false; });     // the game's own resting effects
+    let seed = [...area].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 2147483647;
+    const rand = (a, b) => a + (b - a) * ((seed = seed * 16807 % 2147483647) / 2147483647);
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshLambertMaterial({ color: look.ground }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // the camera stands a little above, looking into the clearing
+    const camera = new THREE.PerspectiveCamera(34, w / h, 0.1, 100);
+    const back = tile?.dungeon ? 18 : 11.5;        // dungeon bosses are big
+    camera.position.set(0, back * 0.3, back);
+    camera.lookAt(0, tile?.dungeon ? 2.4 : 1.2, 0);
+    const half = Math.tan(17 * Math.PI / 180) * back * w / h;   // half the width of view at the clearing
+
+    const spread = (count, make) => Array.from({ length: count }, make);
+    const snowy = kind === 'snow', cave = kind === 'hive';
+    if (kind === 'belfry') {
+      const ice = new THREE.MeshLambertMaterial({ color: 0x8fc6ee }), stone = new THREE.MeshLambertMaterial({ color: 0x3f567c });
+      for (let i = 0; i < 70; i++) {
+        const h = rand(1.5, 7), spike = new THREE.Mesh(new THREE.ConeGeometry(rand(0.5, 1.3), h, 5), i % 3 ? ice : stone);
+        spike.position.set(rand(-half * 2.2, half * 2.2), h / 2, rand(-20, -7));
+        spike.castShadow = true;
+        scene.add(spike);
+      }
+      for (const side of [-1, 1]) for (const [x, z, s] of [[0.9, -5, 2], [1.35, -9, 2.6]]) {
+        const pillar = assets.portal.pillar_decorated.clone();
+        pillar.position.set(side * half * x, 0, z);
+        pillar.scale.setScalar(s);
+        scene.add(pillar);
+      }
+    } else if (!cave) {
+      // trees stand round the back and sides
+      const names = snowy ? ['Pine_1', 'Pine_2', 'Pine_5'] : ['CommonTree_3', 'CommonTree_4', 'CommonTree_5'];
+      names.forEach(name => art.plant(name, spread(9, () => ({ x: rand(-half * 2.4, half * 2.4), z: snowy ? rand(-26, -11) : rand(-24, -6), s: rand(0.8, 1.4), r: rand(0, 6) })), { tall: snowy ? 4.6 : 6.5, tint: { crown: look.crown } }));
+      if (!snowy) {
+        art.plant('TwistedTree_1', [{ x: -half * 1.08, z: -3, s: 1 }], { tall: 10, tint: { crown: look.crown } });
+        art.plant('TwistedTree_2', [{ x: half * 1.12, z: -4, s: 1.1 }], { tall: 10, tint: { crown: look.crown } });
+        const leaf = { tint: { plant: kind === 'plains' ? 0xf0c060 : 0xffffff } };
+        art.plant('Fern_1', spread(26, () => ({ x: rand(-half * 1.4, half * 1.4), z: rand(-7, 5), s: rand(0.5, 1.1), r: rand(0, 6) })), { wide: 1.8, ...leaf });
+        art.plant('Flower_4_Single', spread(60, () => ({ x: rand(-half, half), z: rand(-5, 6), s: rand(0.6, 1.1) })), { tall: 0.5 });
+        art.plant('Grass_Common_Short', spread(260, () => ({ x: rand(-half * 1.3, half * 1.3), z: rand(-9, 7), s: rand(0.6, 1.3), r: rand(0, 6) })), { tall: 0.45 });
+      }
+      ['Rock_Medium_1', 'Rock_Medium_2'].forEach(name => art.plant(name, spread(5, () => ({ x: rand(-half * 1.3, half * 1.3), z: rand(-9, -2), s: rand(0.4, 1.1), r: rand(0, 6) })), { wide: 1.6, tint: { solid: snowy ? 0xe4eeff : 0xffffff } }));
+    } else {
+      for (let i = 0; i < 46; i++) {
+        const comb = art.makeComb(rand(0.7, 1.4), rand(1, 5));
+        comb.position.set(rand(-half * 2, half * 2), 0, rand(-18, -5));
+        scene.add(comb);
+      }
     }
-    // the fountain crystal
-    g.fillStyle = '#9ff4ff'; g.beginPath();
-    g.moveTo(w / 2, h * 0.5); g.lineTo(w / 2 + h * 0.06, h * 0.64); g.lineTo(w / 2, h * 0.78); g.lineTo(w / 2 - h * 0.06, h * 0.64); g.fill();
-    g.fillStyle = '#d9d0bd'; g.beginPath(); g.ellipse(w / 2, h * 0.82, h * 0.2, h * 0.05, 0, 0, 7); g.fill();
-    hill(0.9, 0.015, '#2e1e3e', 2);
-  } else {
-    hill(0.6, 0.07, '#8cc868', 0.5);
-    hill(0.7, 0.05, '#6fb050', 2.4);
-    for (const x of [0.08, 0.2, 0.86, 0.95]) {
-      g.fillStyle = '#7a5238'; g.fillRect(w * x - 8, h * 0.56, 16, h * 0.2);
-      circle(w * x, h * 0.52, h * 0.09, x === 0.2 ? '#f59ac0' : '#4f9443');
+
+    const place = (view, x, z, turn) => {
+      view.position.set(x, 0, z);
+      view.rotation.y = turn;
+    };
+    if (area === 'town') {
+      // neighbours about the square
+      ['paladin', 'wizard', 'priest', 'rogue', 'hunter', 'warrior'].forEach((id, i) => {
+        const person = art.makeHero(id);
+        const x = (i - 2.5) / 3 * half * 0.9;
+        place(person, x, (i % 2 ? 0.6 : -0.9), -x * 0.06);
+        for (let k = 0; k < 20; k++) art.animateHero(person, k / 20, false, false);
+      });
+    } else {
+      const { kinds, champion } = loadingCast(area);
+      let n = 0;
+      const creature = (type, x, z, turn, name) => {
+        const m = { def: MONSTERS[type], type, id: n++, champion: name, level: 1, ranged: !!MONSTERS[type].ranged };
+        const view = art.makeMonster(m);
+        place(view, x, z, turn);
+        art.animateMonster(view, 0.4 + n * 0.37, false, m);
+      };
+      // two of each kind scattered to the sides, the champion watching from the middle
+      const spots = [[-0.72, 1.6], [0.66, 2.2], [-0.4, -1.4], [0.44, -0.8], [-0.86, -2.6], [0.88, -1.8], [-0.2, 3], [0.22, 3.4]];
+      kinds.forEach((type, i) => [0, 1].forEach(j => {
+        const spot = spots[i * 2 + j];
+        if (spot) creature(type, spot[0] * half + rand(-0.4, 0.4), spot[1] + rand(-0.4, 0.4), -spot[0] * 0.6 + rand(-0.4, 0.4));
+      }));
+      if (champion) creature(champion.type, 0, tile?.dungeon ? -5 : -2.4, 0.1, champion.name);
     }
-    hill(0.82, 0.03, '#579a3e', 4);
-    for (const [x, y, r, color] of [[0.34, 0.83, 0.07, '#6fd07a'], [0.63, 0.86, 0.055, '#5fb4e8'], [0.72, 0.8, 0.04, '#f0785a']]) {
-      const cx = w * x, cy = h * y, s = h * r;
-      g.fillStyle = color; g.beginPath(); g.ellipse(cx, cy, s * 1.15, s * 0.85, 0, 0, 7); g.fill();
-      for (const side of [-0.35, 0.35]) { circle(cx + side * s, cy, s * 0.15, '#2c1a2e'); circle(cx + side * s - s * 0.04, cy - s * 0.05, s * 0.05, '#fff'); }
-    }
+
+    renderer.setSize(w, h, false);
+    renderer.render(scene, camera);
+    const done = document.createElement('canvas');
+    done.width = w; done.height = h;
+    const g = done.getContext('2d');
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.75);
+    look.sky.forEach((c, i) => sky.addColorStop(i / (look.sky.length - 1), c));
+    g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    g.drawImage(renderer.domElement, 0, 0, w, h);
+    // darker at the top and bottom, where the words go
+    const shade = g.createLinearGradient(0, 0, 0, h);
+    for (const [at, a] of [[0, 0.45], [0.28, 0], [0.62, 0], [1, 0.7]]) shade.addColorStop(at, `rgba(8, 10, 20, ${a})`);
+    g.fillStyle = shade; g.fillRect(0, 0, w, h);
+    kept.set(key, done);
+    return done;
   }
+
+  return { picture };
+}
+
+function paintLoading(canvas, area) {
+  const w = canvas.width = Math.min(innerWidth, 1600), h = canvas.height = Math.round(w * innerHeight / innerWidth);
+  const g = canvas.getContext('2d');
+  if (LOADING_PAINTER) g.drawImage(LOADING_PAINTER.picture(area, w, h), 0, 0);
 }

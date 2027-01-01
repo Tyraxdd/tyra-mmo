@@ -1,0 +1,74 @@
+// The hunting grounds themselves, filled with the creatures from mobs.js.
+'use strict';
+
+// The playable zones, to level 50. The first keeps the id 'meadow'.
+const ZONE_NAMES = ['Dewdrop Woods', 'Whisperleaf Forest', 'Mossheart Grove', 'Elderbough Trail', 'Fernfall Hollow', 'Silverroot Glade', 'Thornwild Edge',
+  'Frostgate Pass', 'Snowdrift Vale', 'Rimewood', 'Icebell Lake', 'Howling Shelf', 'Whiteout Barrens', 'Glacier Foot',
+  'Goblin Meadows', 'Tinderfield Steppe', 'Warcamp Rise'];
+const BIOME_LOOK = [
+  { ground: [0x86b552, 0x6ea248, 0x568c48], around: 0x5f9a44 },
+  { ground: [0xdcebf5, 0xcadff0, 0xb8d0e8], around: 0xc4d8ea },
+  { ground: [0xc9b45e, 0xbca452, 0xae9446], around: 0xa89244 },
+];
+const SPAWNS = [];        // [type, level, x, z, extra]
+const RANGED_REACH = 9;   // how far ranged monsters attack from
+let packs = 0;
+const FOREST_TREES = [];  // { x, z }: solid for players
+
+ZONE_NAMES.forEach((name, n) => {
+  const world = WORLD[n], biome = world.q, look = BIOME_LOOK[biome];
+  const lo = world.lo, hi = Math.min(MAX_LEVEL, world.hi);
+  const tile = { id: n ? 'zone' + (n + 1) : 'meadow', name, x: 0, z: -400 * (n + 1), size: 140, mapQ: world.q, mapR: world.r,
+    ground: look.ground[n % 3], around: look.around, biome, levels: `${lo}-${hi}`, loot: lo < 20 ? ['common'] : ['common', 'rare'] };
+  TILES.push(tile);
+
+  // Monsters stand in packs of about four, with loners between them.
+  // Levels rise from the south edge of a zone to the north.
+  const apothem = tile.size * Math.sqrt(3) / 2;
+  let seed = tile.size + Math.abs(tile.z);
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const halfWidth = dz => tile.size - Math.abs(dz) / Math.sqrt(3) - 8;
+  const clear = (x, dz) => !nearLandmark(x, tile.z + dz, 3) && Math.abs(x) > 9 && Math.hypot(x - 8, dz) > 18 && !(Math.abs(x) < 26 && Math.abs(dz) > apothem - 30);
+  const types = ZONE_MOBS[n].slice(0, 3);
+  const mine = [];
+  const add = (x, dz, depth) => {
+    const t = Math.min(0.999, Math.max(0, depth));
+    mine.push([types[Math.floor(t * types.length)], lo + Math.floor(t * (hi - lo + 1)), x, tile.z + dz]);
+  };
+  let row = 0;
+  for (let dz = apothem - 18; dz > -apothem + 12; dz -= 23, row++) {
+    const half = halfWidth(dz), depth = (apothem - dz) / (2 * apothem);
+    for (let x = -half + 10 + (row % 2) * 14; x < half - 6; x += 28) {
+      const cx = x + rand() * 8 - 4, cz = dz + rand() * 8 - 4;
+      if (clear(cx, cz)) {
+        const size = rand() < 0.2 ? 5 : 4;
+        for (let i = 0; i < size; i++) {
+          const a = i / size * Math.PI * 2 + rand(), r = i ? 1.4 + rand() * 1.2 : 0;
+          add(cx + Math.cos(a) * r, cz + Math.sin(a) * r, depth);
+        }
+        // every third pack brings two that fight from range
+        if (packs++ % 3 === 1) for (const spawn of mine.slice(-2)) spawn.push({ ranged: true });
+      }
+      const lx = cx + 14, lz = cz - 5;   // a loner between packs
+      if (rand() < 0.6 && Math.abs(lx) < half && clear(lx, lz)) add(lx, lz, depth);
+    }
+  }
+  for (const spawn of mine) {
+    const def = MONSTERS[spawn[0]];
+    if (def.ranged) spawn[4] = { ranged: true };
+    else if (def.melee) spawn.length = 4;
+  }
+  // one of the last kind, well into the north, is the zone's champion
+  const leaders = mine.filter(s => s[0] === types[2]), chosen = leaders[(leaders.length / 2) | 0];
+  if (chosen) chosen[4] = { ...chosen[4], champion: ZONE_MOBS[n][3] };
+  SPAWNS.push(...mine);
+  const trees = [], wanted = [130, 90, 45][biome];
+  for (let i = 0; i < 900 && trees.length < wanted; i++) {
+    const dz = (rand() * 2 - 1) * (apothem - 8), x = (rand() * 2 - 1) * halfWidth(dz);
+    if (Math.abs(x) < 9 || Math.hypot(x - 8, dz) < 16 || nearLandmark(x, tile.z + dz, 2)) continue;
+    if (mine.some(s => Math.hypot(s[2] - x, s[3] - tile.z - dz) < 6)) continue;
+    if (trees.some(t => Math.hypot(t.x - x, t.z - tile.z - dz) < 4)) continue;
+    trees.push({ x, z: tile.z + dz });
+  }
+  FOREST_TREES.push(...trees);
+});

@@ -4,8 +4,8 @@
 const SETTINGS_KEY = 'emberfall-settings-v1';
 const QUALITY = {
   low:    { scale: 0.7, shadows: 0,    decor: 0,   fog: [65, 110] },
-  medium: { scale: 1,   shadows: 1024, decor: 0.5, fog: [78, 135] },
-  high:   { scale: 2,   shadows: 2048, decor: 1,   fog: [90, 170] },
+  medium: { scale: 1.4, shadows: 2048, decor: 0.75, fog: [78, 135] },
+  high:   { scale: 2,   shadows: 4096, decor: 1,    fog: [90, 170] },
 };
 
 function load(key, fallback, valid) {
@@ -20,10 +20,14 @@ const store = (key, value) => {
 };
 
 (async function main() {
-  let THREE;
+  let THREE, assets;
   try {
-    THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
-  } catch {
+    THREE = await import('three');
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const SkeletonUtils = await import('three/addons/utils/SkeletonUtils.js');
+    assets = await loadAssets(THREE, GLTFLoader, SkeletonUtils);
+  } catch (error) {
+    console.error(error);
     $('picker').innerHTML = '<h1>Could not load the 3D library</h1><p>The first load needs an internet connection.</p>';
     return;
   }
@@ -32,12 +36,19 @@ const store = (key, value) => {
   let sim = null, hero = null, wornKey = null, lastWorn = '{}';
 
   // Rebuild the player's figure whenever what they wear changes.
-  function refreshHero(character = sim.character) {
+  function wornBy(character) {
     const { equip, classId } = character, worn = {};
     for (const slot of ARMOR_SLOTS) if (equip[slot]) worn[slot] = equip[slot].armorType;
-    if (equip.weapon) worn.weapon = CLASSES[classId].weapon;
+    if (equip.weapon) { worn.weapon = CLASSES[classId].weapon; worn.weaponLook = lookOf(equip.weapon); }
     if (worn.weapon && TREES[classId].some(t => t.nodes.some(n => n.fx?.dual && character.ranks[n.id]))) worn.weapon = 'Twin Swords';
     if (equip.cloak) worn.cloak = true;
+    if (equip.offhand) { worn.offhand = true; worn.offhandLook = lookOf(equip.offhand); }
+    // dungeon boss pieces have looks of their own
+    for (const [slot, item] of Object.entries(equip)) if (item.skin) (worn.skin ||= {})[slot] = item.skin;
+    return worn;
+  }
+  function refreshHero(character = sim.character) {
+    const { classId } = character, worn = wornBy(character);
     const key = classId + JSON.stringify(worn) + JSON.stringify(character.look);
     if (key === wornKey) return;
     wornKey = key;
@@ -53,11 +64,22 @@ const store = (key, value) => {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xbfe6e0);
   scene.fog = new THREE.Fog(0xbfe6e0, 48, 95);
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
-  scene.add(new THREE.HemisphereLight(0xfff6e4, 0x7d8a96, 1.55));
-  const sun = new THREE.DirectionalLight(0xffe2ac, 1.45);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 600);
+  scene.add(new THREE.HemisphereLight(0xc4e4e8, 0x33483a, 1.15));  // cool shade, warm sun
+  const sun = new THREE.DirectionalLight(0xffe0a8, 2.5);
   Object.assign(sun.shadow.camera, { left: -58, right: 58, top: 58, bottom: -58, far: 130 });
   scene.add(sun, sun.target);
+
+  const SUN_FROM = new THREE.Vector3(-16, 18, 8);
+  const sunRight = new THREE.Vector3(0, 1, 0).cross(SUN_FROM).normalize();
+  const sunUp = SUN_FROM.clone().normalize().cross(sunRight);
+  function placeSun(focus) {
+    const texel = 116 / sun.shadow.mapSize.x;
+    const at = new THREE.Vector3(focus.x, 0, focus.z);
+    for (const axis of [sunRight, sunUp]) { const d = at.dot(axis); at.addScaledVector(axis, Math.round(d / texel) * texel - d); }
+    sun.target.position.copy(at);
+    sun.position.copy(at).add(SUN_FROM);
+  }
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
@@ -86,13 +108,46 @@ const store = (key, value) => {
   const cone = (r, h, n = 6) => new THREE.ConeGeometry(r, h, n);
 
   // ---- look ----
-  const art = createArt(THREE, scene);
-  art.buildWorld();
+  const art = createArt(THREE, scene, assets);
+  art.loadArea('town');
+  LOADING_PAINTER = createLoadingPainter(THREE, assets);
+  const spellFx = createSpellFx(THREE, scene, assets);
+  const telegraphs = createTelegraphs(THREE, scene);
+  const glow = createBloom(THREE, renderer);
+  const rig = createRig(THREE, renderer.domElement);
+  const sky = createSky(THREE, scene);
+  const behind = () => !!sim && !watch.on && settings.camera !== 'top';
 
+  // ---- other players' spells live on a layer of their own, so they can be faded ----
+  const others = new THREE.Group();
+  scene.add(others);
+  const otherFx = createSpellFx(THREE, others, assets);
+  let stage = scene;                     // where the effect being built right now goes
+  const staged = (on, run) => { const was = stage; stage = on; try { return run(); } finally { stage = was; } };
+  const faded = who => !watch.on && who !== sim;
+  function fadeOthers() {
+    const strength = settings.others ?? 0.4;
+    others.visible = strength > 0;
+    others.traverse(o => {
+      if (!o.material || o.userData.fades) return;
+      o.userData.fades = true;
+      o.onBeforeRender = (renderer, s, c, geometry, material) => {
+        const k = settings.others ?? 0.4, dial = material.uniforms?.strength;
+        if (dial) { material.userData.was = dial.value; dial.value *= k; material.uniformsNeedUpdate = true; return; }
+        if (!material.transparent) { material.transparent = true; material.needsUpdate = true; }
+        material.userData.was = material.opacity;
+        material.opacity *= k;
+      };
+      o.onAfterRender = (renderer, s, c, geometry, material) => {
+        if (material.uniforms?.strength) material.uniforms.strength.value = material.userData.was;
+        else material.opacity = material.userData.was;
+      };
+    });
+  }
   // ---- graphics quality ----
   function applyQuality() {
     const q = QUALITY[settings.quality];
-    renderer.setPixelRatio(q.scale >= 2 ? Math.min(devicePixelRatio, 2) : q.scale);
+    renderer.setPixelRatio(q.scale >= 2 ? Math.min(Math.max(devicePixelRatio, 1.75), 2) : q.scale);
     renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = q.shadows > 0;
     sun.castShadow = q.shadows > 0;
@@ -128,28 +183,686 @@ const store = (key, value) => {
   const effects = [];
   const RARITY_COLOR = { common: 0xe8e2d0, rare: 0x4fa8ff, epic: 0xc86bff };
 
-  const addEffect = (life, update, remove) => effects.push({ t: 0, life, update, remove });
+  // an effect stays on the layer it was started on, whatever it builds later
+  const addEffect = (life, update, remove) => {
+    const on = stage;
+    effects.push({ t: 0, life, update: k => staged(on, () => update(k)), remove: () => staged(on, () => remove?.()) });
+  };
   function flatRing(x, z, inner, outer, color, opacity) {
     const r = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 40),
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }));
+    // the ring is painted light rather than a flat band
+    r.geometry.dispose();
+    r.geometry = new THREE.CircleGeometry(outer * 1.12, 48);
+    r.material.map = spellFx.textures.swirl;
+    r.material.blending = THREE.AdditiveBlending;
     r.rotation.x = -Math.PI / 2;
     r.position.set(x, 0.12, z);
-    scene.add(r);
+    stage.add(r);
     return r;
   }
-  const dispose = o => { scene.remove(o); o.geometry.dispose(); o.material.dispose(); };
+  // (every sprite shares one flat shape, which must be left alone)
+  const dispose = o => { o.removeFromParent(); if (!o.isSprite) o.geometry.dispose(); o.material.dispose(); };
+  // a painted puff of flame or mist, or a glint, that a spell can move about
+  function wisp(color, size, map, opacity = 1) {
+    const tone = {};
+    new THREE.Color(color).getHSL(tone, THREE.SRGBColorSpace);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: map || spellFx.textures.pick(color), color, opacity,
+      transparent: true, depthWrite: false, rotation: Math.random() * 6.3, blending: tone.l > 0.5 ? THREE.AdditiveBlending : THREE.NormalBlending }));
+    s.scale.setScalar(size);
+    s.userData.size = size;
+    s.raycast = () => {};
+    stage.add(s);
+    return s;
+  }
+  // a ball of fire, as a few layers of flame; `place` moves them together and keeps them turning
+  function blaze(size) {
+    const layers = [[0xd81c04, 2.6], [0xff6a10, 2.1], [0xffa72a, 1.6], [0xffe27a, 1]].map(([color, k]) => wisp(color, size * k));
+    layers.push(wisp(0xff6a14, size * 3, spellFx.textures.soft, 0.5));
+    return { layers, place(x, y, z, t) { layers.forEach((s, i) => { s.position.set(x, y, z); s.material.rotation = t * (i % 2 ? 9 : -12) + i; }); } };
+  }
 
-  const zoneViews = new Map();
-  let petView = null, spinT = 0, ghost = false;
+  // models from the free packs, used by falling spells; their shapes are shared, so only the group is removed
+  function model(parts, height, base) {
+    const g = new THREE.Group();
+    for (const o of parts) g.add(o);
+    const box = new THREE.Box3().setFromObject(g);
+    g.scale.setScalar(height / Math.max(0.01, box.max.y - box.min.y));
+    const holder = new THREE.Group();
+    g.position.y = -(base ? box.min.y : (box.min.y + box.max.y) / 2) * g.scale.y;
+    holder.add(g);
+    stage.add(holder);
+    return holder;
+  }
+  const packWeapon = (name, length) => {
+    const copy = upright(THREE, assets.people.weapons[name], length);
+    copy.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ map: o.material.map }); o.raycast = () => {}; } });
+    stage.add(copy);
+    return copy;
+  };
+  const packPlant = (name, height, tint) => model(assets.nature[name].parts.map(part => {
+    const m = new THREE.Mesh(part.geo, new THREE.MeshLambertMaterial({ map: part.map || null, color: tint, emissive: new THREE.Color(tint).multiplyScalar(0.4), emissiveMap: part.map || null, alphaTest: part.map ? 0.5 : 0, side: THREE.DoubleSide }));
+    m.raycast = () => {};
+    return m;
+  }), height, true);
+  // takes a pack model away again
+  const drop = (time, g, update) => addEffect(time, update, () => { g.removeFromParent(); g.traverse(o => o.material?.dispose()); });
+
+  // Every falling spell has its own shape and movement. at = { x, z, radius, time, from, color }
+  function piece(geometry, color, opacity = 1) {
+    const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity,
+      side: THREE.DoubleSide, depthWrite: opacity === 1 }));
+    // see-through shapes become glowing shells, and vivid ones shed light around themselves
+    const tone = {};
+    new THREE.Color(color).getHSL(tone, THREE.SRGBColorSpace);
+    if (opacity < 1) {
+      softRim(m.material);
+      if (tone.l > 0.5) m.material.blending = THREE.AdditiveBlending;
+    } else if (tone.s > 0.6 && tone.l > 0.45) {
+      geometry.computeBoundingSphere();
+      spellFx.halo(color, geometry.boundingSphere.radius * 3.2, m);
+    }
+    stage.add(m);
+    return m;
+  }
+  const animate = (time, meshes, update) => addEffect(time, update, () => meshes.forEach(dispose));
+  const after = (time, run) => addEffect(time, () => {}, run);
+  const spots = (at, count) => Array.from({ length: count }, () => {
+    const angle = Math.random() * Math.PI * 2, far = Math.sqrt(Math.random()) * at.radius;
+    return { x: at.x + Math.cos(angle) * far, z: at.z + Math.sin(angle) * far, angle, delay: Math.random() * 0.4 };
+  });
+  // progress of one piece that starts `delay` of the way through, or -1 while it waits
+  const own = (k, delay) => k < delay ? -1 : (k - delay) / (1 - delay);
+  // bits thrown outwards from where something lands
+  function scatter(x, z, color, count, reach, size = 0.25) {
+    const bits = Array.from({ length: count }, (_, i) => piece(new THREE.TetrahedronGeometry(size), color));
+    animate(0.45, bits, k => bits.forEach((m, i) => {
+      const angle = i / count * Math.PI * 2;
+      m.position.set(x + Math.cos(angle) * reach * k, 0.3 + Math.sin(k * Math.PI) * 1.6, z + Math.sin(angle) * reach * k);
+      m.rotation.set(k * 9, i, k * 7);
+      m.scale.setScalar(1 - k * 0.7);
+    }));
+  }
+
+  // the shadow of something on its way down: small and faint up high, sharp and dark just before it lands
+  function shadowUnder(x, z, size, time) {
+    const dark = ground(new THREE.CircleGeometry(1.3, 28), 0x120a16, 0, 0.17);
+    dark.material.map = spellFx.textures.soft;
+    dark.position.x = x; dark.position.z = z;
+    animate(time, [dark], k => { dark.scale.setScalar(size * (0.25 + 0.75 * k * k)); dark.material.opacity = 0.12 + 0.45 * k * k; });
+  }
+  // and the landing itself: a flash, a ring of dust racing out, rubble thrown up and a cracked scorch left behind
+  function thud(x, z, color, size, debris = color) {
+    const flash = piece(new THREE.SphereGeometry(1, 16, 10), 0xfff3d0, 0.9);
+    flash.position.set(x, 0.3, z);
+    animate(0.16, [flash], k => { flash.scale.set(size * (0.5 + k), size * (0.3 + 0.5 * k), size * (0.5 + k)); flash.material.opacity = 0.9 * (1 - k); });
+    const wave = flatRing(x, z, 0.82, 1, color, 0.95), dust = flatRing(x, z, 0.45, 1, 0xd8c8b0, 0.5);
+    animate(0.45, [wave, dust], k => {
+      const out = 1 - (1 - k) * (1 - k);
+      wave.scale.setScalar(size * (0.4 + 1.5 * out)); wave.material.opacity = 0.95 * (1 - k);
+      dust.scale.setScalar(size * (0.3 + 1.2 * out)); dust.material.opacity = 0.5 * (1 - k);
+    });
+    const count = Math.min(14, Math.round(5 + size * 4));
+    const rubble = Array.from({ length: count }, () => piece(new THREE.DodecahedronGeometry(0.1 + Math.random() * 0.12 * Math.min(2, size)), debris));
+    const flight = rubble.map((_, i) => ({ a: i / count * Math.PI * 2 + Math.random(), far: size * (0.8 + Math.random()), up: 1.2 + Math.random() * 2.2 }));
+    animate(0.6, rubble, k => rubble.forEach((m, i) => {
+      const f = flight[i];
+      m.position.set(x + Math.cos(f.a) * f.far * k, 0.15 + Math.sin(Math.PI * k) * f.up, z + Math.sin(f.a) * f.far * k);
+      m.rotation.set(k * 11, i, k * 8);
+      m.scale.setScalar(1 - k * k * 0.8);
+    }));
+    const scorch = ground(new THREE.CircleGeometry(size * 1.1, 32), 0x1d0f08, 0.55, 0.13);
+    scorch.material.map = spellFx.textures.splat;
+    scorch.position.x = x; scorch.position.z = z;
+    animate(2.2, [scorch], k => { scorch.material.opacity = 0.55 * Math.min(1, (1 - k) * 2); });
+  }
+
+  const SPELL_LOOKS = {    // a huge burning rock with a tail, coming in at a slant, then an explosion
+    meteor(at) {
+      const rock = piece(new THREE.DodecahedronGeometry(1, 1), 0x4a2016), fire = blaze(1.5);
+      const trail = Array.from({ length: 14 }, (_, i) => wisp([0xffa72a, 0xff6a10, 0xd81c04, 0x3a2a30][Math.min(3, i / 3.5 | 0)], 2.6 - i * 0.07));
+      animate(at.time, [rock, ...fire.layers, ...trail], k => {
+        const left = 1 - k * k;
+        const spot = back => [at.x - 6 * (left + back), 0.6 + 12 * (left + back), at.z - 3 * (left + back)];
+        rock.position.set(...spot(0)); rock.rotation.set(k * 5, k * 3, 0);
+        fire.place(...spot(0.015), k * at.time);
+        trail.forEach((m, i) => {
+          const [x, y, z] = spot(0.05 + i * 0.035);
+          m.position.set(x + Math.sin(i * 7 + k * 20) * 0.25, y + Math.cos(i * 5 + k * 17) * 0.2, z);
+          m.material.rotation = i + k * (i % 2 ? 6 : -6);
+          m.material.opacity = 0.9 * (1 - i / 16);
+        });
+      });
+      const cracks = piece(new THREE.DodecahedronGeometry(1.03, 0), 0xffb13a);
+      cracks.material.wireframe = true;
+      animate(at.time, [cracks], () => { cracks.position.copy(rock.position); cracks.rotation.copy(rock.rotation); });
+      shadowUnder(at.x, at.z, at.radius * 0.9, at.time);
+      after(at.time, () => {
+        thud(at.x, at.z, 0xff7a20, at.radius * 0.8, 0x5a2a1a);
+        const flames = Array.from({ length: 16 }, (_, i) => wisp([0xffe27a, 0xffa72a, 0xff6a10, 0xd81c04][i % 4], 2));
+        animate(0.55, flames, k => flames.forEach((m, i) => {
+          const a = i * 2.4, far = at.radius * (0.25 + (i % 5) * 0.17) * Math.sqrt(k);
+          m.position.set(at.x + Math.cos(a) * far, 0.8 + k * (1 + i % 3), at.z + Math.sin(a) * far);
+          m.scale.setScalar(2 + k * 2.2); m.material.rotation = a + k * 3; m.material.opacity = 1 - k * k;
+        }));
+        scatter(at.x, at.z, 0x5a2a1a, 10, at.radius + 1, 0.35);
+      });
+    },
+    // snowflakes drifting and swirling down
+    blizzard(at) {
+      if (at.lingering) {       // one wave of icicles, all landing with its damage
+        for (const s of spots(at, 9)) {
+          const ice = piece(spellFx.shapes.gem.clone(), Math.random() < 0.5 ? 0xe8faff : 0x8fd8ff, 0.95);
+          ice.rotation.x = Math.PI / 2;
+          ice.scale.set(0.24, 0.24, 0.8);
+          const mist = wisp(0x6fc8f8, 1.5, null, 0.6), spark = wisp(0xf2fdff, 0.9, spellFx.textures.star);
+          animate(at.time, [ice, mist, spark], k => {
+            ice.position.set(s.x - 2 * (1 - k), 9 * (1 - k * k) + 0.6, s.z);
+            mist.position.set(ice.position.x - 0.15, ice.position.y + 0.8, s.z);
+            spark.position.set(ice.position.x, ice.position.y - 0.6, s.z);
+          });
+          shadowUnder(s.x, s.z, 0.6, at.time);
+          after(at.time, () => thud(s.x, s.z, 0x9fe4ff, 0.7, 0xdff6ff));
+        }
+        return;
+      }
+      const flakes = spots(at, 30).map((s, i) => ({ ...s, m: i % 3 ? wisp(0xdff6ff, 0.55, spellFx.textures.star) : wisp(0x9fd8f8, 1.4, null, 0.55) }));
+      animate(at.time + 0.5, flakes.map(f => f.m), k => flakes.forEach(f => {
+        const t = own(k, f.delay);
+        f.m.visible = t >= 0;
+        f.m.position.set(f.x + Math.cos(f.angle + k * 7) * 0.8, 6 * (1 - t) + 0.3, f.z + Math.sin(f.angle + k * 7) * 0.8);
+        f.m.material.rotation = f.angle + k * 5;
+      }));
+    },
+    // a whirlwind of flame that closes on the target
+    firestorm(at) {
+      const flames = Array.from({ length: 34 }, (_, i) => wisp([0xd81c04, 0xff6a10, 0xffa72a, 0xffe27a][i % 4], 1.5));
+      animate(at.time + 0.5, flames, k => flames.forEach((m, i) => {
+        const height = i / flames.length, angle = i * 0.9 + k * 14, reach = at.radius * (1.1 - 0.7 * k) * (0.35 + height);
+        m.position.set(at.x + Math.cos(angle) * reach, 0.6 + height * 4.5 * Math.min(1, k * 2), at.z + Math.sin(angle) * reach);
+        m.scale.setScalar(1.1 + height * 1.5); m.material.rotation = angle * (i % 2 ? 1.5 : -1.5);
+        m.material.opacity = k < 0.8 ? 0.95 : (1 - k) * 4.7;
+      }));
+    },
+    // burning embers streaking straight down, each leaving a scorch
+    firerain(at) {
+      for (const s of spots(at, at.lingering ? 4 : 8)) {
+        // a fireball with its flames trailing upwards
+        const fire = blaze(0.55), tail = [0xffa72a, 0xff6a10, 0xd81c04].map((color, i) => wisp(color, 0.9 - i * 0.18, null, 0.85 - i * 0.2));
+        shadowUnder(s.x, s.z, 0.65, at.time);
+        animate(at.time, [...fire.layers, ...tail], k => {
+          const y = 9 * (1 - k) + 0.4;
+          fire.place(s.x, y, s.z, k * at.time);
+          tail.forEach((m, i) => m.position.set(s.x, y + 0.65 * (i + 1), s.z));
+        });
+        after(at.time, () => thud(s.x, s.z, 0xff7a20, 0.8, 0x4a2418));
+      }
+    },
+    // arrows falling at a slant and sticking in the ground
+    volley(at) {
+      for (const s of spots(at, at.lingering ? 7 : 14)) {
+        const arrow = packWeapon('arrow_bow', 1.6);
+        arrow.rotation.z = Math.PI - 0.35;           // point down, slanting
+        drop(at.time + 0.4, arrow, k => {
+          const left = Math.max(0, 1 - k * (at.time + 0.4) / at.time);
+          arrow.position.set(s.x - 3 * left, 8 * left + 0.6, s.z);
+        });
+      }
+    },
+    // arrows flying in flat from all around and meeting on the target
+    multishot(at) {
+      Array.from({ length: 12 }, (_, i) => {
+        const arrow = packWeapon('arrow_bow', 1.6), angle = i / 12 * Math.PI * 2;
+        arrow.rotation.set(0, -angle, Math.PI / 2);
+        drop(at.time, arrow, k => {
+          const reach = at.radius * 2 * (1 - k * k);
+          arrow.position.set(at.x + Math.cos(angle) * reach, 1, at.z + Math.sin(angle) * reach);
+        });
+      });
+    },
+    // shadow bubbles welling up out of the ground
+    darkrain(at) {
+      for (const s of spots(at, at.lingering ? 6 : 14)) {
+        const smoke = wisp(0x2a1640, 1.4), glow = wisp(Math.random() < 0.5 ? 0x9a4aff : 0x7a32c8, 1);
+        animate(at.time + 0.4, [smoke, glow], k => {
+          const t = own(k, s.delay);
+          smoke.visible = glow.visible = t >= 0;
+          for (const [m, size] of [[smoke, 1.5], [glow, 1]]) {
+            m.position.set(s.x, 0.3 + t * 1.8, s.z); m.scale.setScalar(size * (0.5 + t * 1.3));
+            m.material.rotation = s.angle + t * 4; m.material.opacity = 1 - t * t;
+          }
+        });
+      }
+    },
+    // a column of light slams down
+    pillar(at) {
+      const beam = piece(new THREE.CylinderGeometry(1, 1, 14, 24, 1, true), 0xffe27a, 0.4), core = piece(new THREE.CylinderGeometry(1, 1, 14, 12, 1, true), 0xffffff, 0.6);
+      animate(at.time, [beam, core], k => {
+        const wide = at.radius * (at.lingering ? 0.3 : 0.6) * Math.sin(Math.min(1, k * 1.4) * Math.PI / 2);
+        beam.position.set(at.x, 7, at.z); core.position.copy(beam.position);
+        beam.scale.set(wide, 1, wide); core.scale.set(wide * 0.35, 1, wide * 0.35);
+        beam.material.opacity = 0.4 * (1 - k * k * 0.7);
+      });
+    },
+    // thorns stabbing up from below
+    thornburst(at) {
+      for (const s of spots(at, at.lingering ? 7 : 16)) {
+        const thorn = packPlant(Math.random() < 0.5 ? 'Plant_1_Big' : 'Fern_1', 0.8, Math.random() < 0.5 ? 0x8ab04a : 0xc0d060);
+        thorn.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 6.3, (Math.random() - 0.5) * 0.5);
+        drop(at.time + 0.4, thorn, k => {
+          const up = Math.sin(Math.min(1, k * 1.3) * Math.PI);
+          thorn.position.set(s.x, 0, s.z); thorn.scale.set(1, Math.max(0.01, up), 1);
+        });
+      }
+    },
+    // a giant staff drops and strikes the ground
+    skyfall(at) {
+      const staff = packWeapon('staff', 8), shine = wisp(0x4fe0c8, 4, spellFx.textures.star);
+      drop(at.time + 0.8, staff, k => {
+        const left = Math.max(0, 1 - Math.pow(k * (at.time + 0.8) / at.time, 3));
+        staff.position.set(at.x, 4 + 10 * left, at.z); staff.rotation.y = left * 10;
+      });
+      animate(at.time + 0.8, [shine], () => { shine.position.set(at.x, staff.position.y + 3.4, at.z); });
+      shadowUnder(at.x, at.z, at.radius * 0.6, at.time);
+      after(at.time, () => { scatter(at.x, at.z, 0x4fe0c8, 14, at.radius, 0.3); thud(at.x, at.z, 0x4fe0c8, at.radius * 0.7, 0xc99c58); });
+    },
+    // golden hoops drop and tighten around the area
+    shackle(at) {
+      const hoops = [0, 1, 2].map(() => piece(new THREE.TorusGeometry(1, 0.05, 8, 40), 0xffd86b));
+      animate(at.time + 0.6, hoops, k => hoops.forEach((m, i) => {
+        const t = Math.min(1, k * 1.7 - i * 0.15);
+        m.visible = t >= 0;
+        m.position.set(at.x, 0.3 + i * 0.6 + 6 * (1 - t), at.z); m.rotation.x = Math.PI / 2;
+        m.scale.setScalar(at.radius * (1 - 0.45 * t));
+      }));
+    },
+    // a turning rune draws itself in, then pops
+    burst(at) {
+      const rings = [6, 3, 4].map((sides, i) => piece(new THREE.RingGeometry(0.86 - i * 0.2, 1 - i * 0.2, sides), [0x4fe0c8, 0xbff8ee, 0x6fb8e8][i], 0.9));
+      animate(at.time, rings, k => rings.forEach((m, i) => {
+        m.position.set(at.x, 0.3 + i * 0.5 * k, at.z); m.rotation.set(-Math.PI / 2, 0, k * (i % 2 ? -6 : 6));
+        m.scale.setScalar(at.radius * (1.3 - 0.8 * k));
+      }));
+      after(at.time, () => scatter(at.x, at.z, 0xbff8ee, 12, at.radius, 0.3));
+    },
+  };
+  // anything without its own look: a ball of the class colour
+  function plainDrop(at) {
+    const ball = piece(new THREE.IcosahedronGeometry(0.6, 1), at.color);
+    animate(at.time, [ball], k => ball.position.set(at.x, 0.3 + 10 * (1 - k * k), at.z));
+    shadowUnder(at.x, at.z, 0.9, at.time);
+    after(at.time, () => thud(at.x, at.z, at.color, 1.1));
+  }
+
+  // Frozen orbs: a turning ball of ice with blades circling it.
+  const orbViews = new Map();
+  // Ground spells, orbs and minions of everyone being drawn: just you, or the whole watched party.
+  const casters = () => (watch.on ? watch.sims() : [sim, ...(group?.bots.map(b => b.sim) || [])]);
+  function syncOrbs(time) {
+    const orbs = casters().flatMap(s => s.orbs);
+    for (const orb of orbs) {
+      let parts = orbViews.get(orb);
+      if (!parts) {
+        parts = [piece(new THREE.SphereGeometry(0.5, 16, 12), 0xe8fbff), wisp(0x6fd0f5, 2.8, null, 0.8),
+          ...Array.from({ length: 6 }, () => piece(spellFx.shapes.gem.clone(), 0xbfeaff, 0.9))];
+        orbViews.set(orb, parts);
+      }
+      const [core, shell, ...blades] = parts;
+      core.position.set(orb.x, 1.4, orb.z); shell.position.copy(core.position); shell.material.rotation = time * 5;
+      blades.forEach((m, i) => {
+        const angle = time * 9 + i * Math.PI / 3;
+        m.position.set(orb.x + Math.cos(angle) * 1.25, 1.4, orb.z + Math.sin(angle) * 1.25);
+        m.scale.set(0.14, 0.14, 0.42); m.rotation.y = -angle;
+      });
+    }
+    for (const [orb, parts] of orbViews) {
+      if (orbs.includes(orb)) continue;
+      parts.forEach(dispose); orbViews.delete(orb);
+      scatter(orb.x, orb.z, 0xbfeaff, 18, 3, 0.35);   // it shatters
+    }
+  }
+  // One volley: a chunk at each enemy in reach, and a few more flung around.
+  function chunks(ev) {
+    const loose = Array.from({ length: 5 }, () => {
+      const angle = Math.random() * Math.PI * 2;
+      return { x: ev.x + Math.cos(angle) * ev.radius, z: ev.z + Math.sin(angle) * ev.radius };
+    });
+    for (const to of [...ev.targets, ...loose]) {
+      const ice = piece(new THREE.ConeGeometry(0.18, 0.8, 4), 0xcff2ff);
+      ice.rotation.set(0, -Math.atan2(to.z - ev.z, to.x - ev.x), -Math.PI / 2);
+      animate(0.25, [ice], k => ice.position.set(ev.x + (to.x - ev.x) * k, 1.4 - 0.8 * k, ev.z + (to.z - ev.z) * k));
+    }
+  }
+
+  // ---- boss warnings ----
+  const warnViews = new Map();   // a wind-up, pool or fallen comb -> its meshes
+  function ground(geo, color, opacity, y) {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = y;
+    stage.add(m);
+    return m;
+  }
+  // Honey thrown over everywhere one of the Queen's circles lands.
+  function splashHoney(c) {
+    const reach = c.shape === 'rings' || c.shape === 'donut' ? Math.min(c.r, 14) : c.r;
+    const from = c.shape === 'donut' ? c.inner : 0, count = c.shape === 'drop' ? 14 : 70;
+    const blobs = [], marks = [], goals = [];
+    for (let tries = 0; goals.length < count && tries < count * 4; tries++) {
+      const a = Math.random() * Math.PI * 2, d = from + Math.sqrt(Math.random()) * (reach - from);
+      // the rings leave their gaps dry
+      if (c.shape === 'rings' && Array.from({ length: c.gaps }, (_, i) => c.turn + i * Math.PI * 2 / c.gaps)
+        .some(g => Math.abs(((a - g) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI) < c.gap / 2 + 0.08)) continue;
+      goals.push({ x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d, height: 1.5 + Math.random() * 2.5, size: 0.6 + Math.random() * 0.8 });
+    }
+    for (const g of goals) {
+      const blob = piece(new THREE.SphereGeometry(0.28 * g.size, 8, 6), 0xffb312);
+      blobs.push(blob);
+      const mark = piece(new THREE.CircleGeometry(0.75 * g.size, 12), 0xffa200, 0.01);
+      mark.rotation.x = -Math.PI / 2;
+      mark.position.set(g.x, 0.19, g.z);
+      marks.push(mark);
+    }
+    // blobs fly out in the first part, then leave splats that fade
+    animate(1.6, [...blobs, ...marks], k => goals.forEach((g, i) => {
+      const fly = Math.min(1, k / 0.35), blob = blobs[i];
+      blob.visible = fly < 1;
+      blob.position.set(c.x + (g.x - c.x) * fly, 1.2 * (1 - fly) + Math.sin(fly * Math.PI) * g.height, c.z + (g.z - c.z) * fly);
+      marks[i].material.opacity = fly < 1 ? 0.01 : 0.85 * (1 - (k - 0.35) / 0.65);
+    }));
+  }
+  const DANGER = { color: 0xff2f1f, hot: 0xffd98a }, HONEYED = { color: 0xf09a00, hot: 0xfff2a8 };
+  const SHARE = { color: 0x0f9fe8, hot: 0xeaffff }, CARRIED = { color: 0xa832d8, hot: 0xffd2ff };
+  const FROST = { color: 0x3f8fe0, hot: 0xe8faff }, LIGHT = { color: 0xffa51f, hot: 0xfff4c0 };
+  const basic = (color, opacity = 1, glowing = false) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1 || glowing, opacity, depthWrite: opacity >= 1 && !glowing,
+    blending: glowing ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
+  const solid = (geo, material, x = 0, y = 0, z = 0, parent = stage) => {
+    const m = new THREE.Mesh(geo, material);
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  };
+  // The Frozen Belfry's own warnings: safe rings, walls of ice, the sweeping light, chains, the tomb and the anvils.
+  function bellWarning(c) {
+    if (c.shape === 'knell') return [];
+    if (c.shape === 'haven') return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, ...FROST, height: 0.13 }),
+      ...c.safe.map(s => telegraphs.make({ shape: 'circle', x: s.x, z: s.z, r: s.r, ...LIGHT, height: 0.17 }))];
+    if (c.shape === 'crack') return [telegraphs.make({ shape: 'donut', x: c.x, z: c.z, r: c.r, inner: c.inner, ...DANGER })];
+    if (c.shape === 'cone') return [telegraphs.make({ shape: 'cone', x: c.x, z: c.z, r: c.r, angle: c.angle, gap: c.half, ...DANGER })];
+    if (c.shape === 'wall') {
+      const sides = [[c.x - c.half, c.gapX - c.gap / 2 - (c.x - c.half)], [c.gapX + c.gap / 2, c.x + c.half - (c.gapX + c.gap / 2)]];
+      const strips = sides.map(([x, length]) => telegraphs.make({ shape: 'line', x, z: c.z, angle: 0, length, width: 2.6, ...FROST, height: 0.16 }));
+      const ice = new THREE.Group();
+      stage.add(ice);
+      for (const [x, length] of sides) {
+        for (let d = 0.8; d < length; d += 1.5) {
+          const h = 2 + Math.random() * 2.2;
+          solid(new THREE.ConeGeometry(1, h, 5), basic(Math.random() < 0.3 ? 0xe8f8ff : 0x8fd0f5, 0.85), x + d - c.x, h / 2, Math.random() - 0.5, ice);
+        }
+      }
+      ice.position.set(c.x, 0, c.z);
+      return [...strips, ice];
+    }
+    if (c.shape === 'beam') {
+      const strips = [0, 1].map(() => telegraphs.make({ shape: 'line', x: c.x, z: c.z, angle: c.angle, length: c.length, width: c.width, ...LIGHT, height: 0.18 }));
+      const rays = new THREE.Group();
+      stage.add(rays);
+      solid(new THREE.BoxGeometry(c.length * 2, 0.5, 0.5), basic(0xffd27a, 0.75, true), 0, 2.2, 0, rays);
+      solid(new THREE.BoxGeometry(c.length * 2, 2.6, c.width * 0.8), basic(0xff9a2a, 0.14, true), 0, 1.6, 0, rays);
+      rays.position.set(c.x, 0, c.z);
+      return [...strips, rays];
+    }
+    if (c.shape === 'chain') {
+      const links = new THREE.Group();
+      stage.add(links);
+      for (let i = 0; i < 22; i++) solid(new THREE.TorusGeometry(0.34, 0.1, 6, 10), basic(0xcfe6ff), 0, 1, 0, links);
+      return [links];
+    }
+    if (c.shape === 'tomb') return [solid(new THREE.DodecahedronGeometry(1.7), basic(0xbfeaff, 0.5), c.on.p.x, 1.4, c.on.p.z)];
+    if (c.shape === 'soak') {
+      const anvil = new THREE.Group();
+      stage.add(anvil);
+      const iron = basic(0x3a4c6a), rime = basic(0xbfe4ff);
+      solid(new THREE.BoxGeometry(3.4, 1.1, 1.6), iron, 0, 1.9, 0, anvil);
+      solid(new THREE.ConeGeometry(0.7, 1.8, 8), iron, 2.4, 1.9, 0, anvil).rotation.z = -Math.PI / 2;
+      solid(new THREE.BoxGeometry(1.2, 1, 1), iron, 0, 0.9, 0, anvil);
+      solid(new THREE.BoxGeometry(2.4, 0.5, 1.9), iron, 0, 0.25, 0, anvil);
+      solid(new THREE.BoxGeometry(3.4, 0.14, 1.6), rime, 0, 2.5, 0, anvil);
+      anvil.position.set(c.x, 16, c.z);
+      return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, ...SHARE }), anvil];
+    }
+    return null;
+  }
+  // Keeps the Belfry's moving warnings where the fight says they are.
+  function moveBellWarning(c, parts, k) {
+    if (c.shape === 'wall') {
+      parts[0].userData.tele.move(parts[0].position.x, c.z); parts[1].userData.tele.move(parts[1].position.x, c.z);
+      parts[2].position.z = c.z;
+    } else if (c.shape === 'beam') {
+      parts[0].userData.tele.aim(c.angle); parts[1].userData.tele.aim(c.angle + Math.PI);
+      parts[2].rotation.y = -c.angle;
+      parts[2].visible = c.t > c.warn;
+    } else if (c.shape === 'chain') {
+      const a = c.a.p, b = c.b.p, far = Math.hypot(b.x - a.x, b.z - a.z), yaw = Math.atan2(b.x - a.x, b.z - a.z);
+      parts[0].children.forEach((link, i, all) => {
+        const t = (i + 0.5) / all.length;
+        link.position.set(a.x + (b.x - a.x) * t, 1.2 - Math.sin(t * Math.PI) * Math.max(0, 1 - far / c.apart) * 0.8, a.z + (b.z - a.z) * t);
+        link.rotation.set(i % 2 ? Math.PI / 2 : 0, yaw + Math.PI / 2, 0, 'YXZ');
+        link.material.color.setHex(far > c.apart * 0.75 ? 0xfff2a8 : 0xcfe6ff);
+      });
+    } else if (c.shape === 'tomb') parts[0].position.set(c.on.p.x, 1.4, c.on.p.z);
+    else if (c.shape === 'soak') parts[1].position.y = 16 * (1 - k * k * k);
+  }
+  const POOL_TINT = { spore: { color: 0x8a5ac8, hot: 0xd8b0ff }, frost: { color: 0x4fa8e8, hot: 0xe0f6ff }, fire: { color: 0xff5a1f, hot: 0xffd27a } };
+  function makeWarning(c, frost) {
+    if (c.shape === 'doom') return [];
+    const bell = bellWarning(c);
+    if (bell) return bell;
+    const tint = c.shape === 'pool' ? (frost ? FROST : HONEYED) : c.shape === 'stack' ? SHARE : c.shape === 'bomb' ? CARRIED : DANGER;
+    const shape = { rings: 'wedges', stings: 'stings', line: 'line', donut: 'donut' }[c.shape] || 'circle';
+    const main = telegraphs.make({ ...c, ...tint, shape });
+    if (c.shape === 'stack') {
+      // four arrows pointing in at whoever is marked
+      const outline = new THREE.Shape();
+      [[0, 0], [1.1, 1], [0.45, 1], [0.45, 2.1], [-0.45, 2.1], [-0.45, 1], [-1.1, 1]].forEach(([x, y], i) => (i ? outline.lineTo(x, y) : outline.moveTo(x, y)));
+      const arrows = Array.from({ length: 4 }, (_, i) => {
+        const a = ground(new THREE.ShapeGeometry(outline), 0x25c4ff, 0.95, 0.3);
+        a.userData.turn = i * Math.PI / 2;
+        a.rotation.z = -Math.PI / 2 - a.userData.turn;     // the tip faces the middle
+        a.renderOrder = 2;
+        return a;
+      });
+      return [main, ...arrows];
+    }
+    if (c.shape === 'fall' || c.shape === 'drop') {   // the lump of comb on its way down
+      const lump = frost ? solid(new THREE.ConeGeometry(c.r * 0.4, c.r * 1.5, 6), basic(0xbfeaff, 0.9)) : art.makeComb(c.r * 0.55, 1.1);
+      if (frost) lump.rotation.x = Math.PI;
+      lump.position.set(c.x, 12, c.z);
+      const dark = ground(new THREE.CircleGeometry(1, 28), 0x120a16, 0, 0.17);
+      dark.position.x = c.x; dark.position.z = c.z;
+      return [main, lump, dark];
+    }
+    return [main];
+  }
+  // The moment a warned attack lands: the shape flashes and things burst up out of it.
+  function land(cast, mesh) {
+    const frost = cast.frost, tint = frost ? 0x9fdcff : cast.shape === 'bomb' ? 0xd068ff : cast.shape === 'stack' ? 0x6fe0ff : cast.honey || cast.shape === 'pool' ? 0xffb312 : 0xff7a2a;
+    addEffect(0.5, k => mesh.userData.tele.fade(k), () => dispose(mesh));
+    if (cast.shape === 'pool') return;
+    if (cast.shape === 'fall' || cast.shape === 'drop') thud(cast.x, cast.z, tint, Math.min(4, cast.r * 0.8), frost ? 0xbfeaff : 0xe8a020);
+    if (cast.shape === 'wall' || cast.shape === 'beam') return;
+    const big = cast.shape === 'line' || cast.shape === 'stings' || cast.r > 6;
+    const places = telegraphs.inside(cast, big ? 40 : 14);
+    const shards = places.map(() => piece(new THREE.ConeGeometry(0.16, 1.2, 5), Math.random() < 0.35 ? 0xfff0b0 : tint));
+    const rise = places.map(() => 0.7 + Math.random() * 0.9);
+    animate(0.45, shards, k => shards.forEach((m, i) => {
+      const up = Math.sin(Math.min(1, k * 1.25) * Math.PI);
+      m.position.set(places[i].x, up * rise[i] - 0.3, places[i].z);
+      m.scale.set(1 - k * 0.6, 0.2 + up * rise[i], 1 - k * 0.6);
+    }));
+  }
+  // The Queen's shockwave: a glowing wall with a burning band under it and a fading one behind.
+  function drawShock(s, show) {
+    const [wall, edge, band, wake] = show(s, () => {
+      const glow = (geo, color, opacity) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false,
+          side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+        scene.add(m);
+        return m;
+      };
+      const parts = [glow(new THREE.CylinderGeometry(1, 1, 2.6, 96, 1, true), 0xff5a1f, 0.55),
+        ground(new THREE.BufferGeometry(), 0xfff2c0, 0.95, 0.24), ground(new THREE.BufferGeometry(), 0xff3b14, 0.75, 0.22),
+        ground(new THREE.BufferGeometry(), 0xff9a1f, 0.3, 0.2)];
+      parts[0].position.set(s.x, 1.3, s.z);
+      for (const m of parts.slice(1)) { m.position.x = s.x; m.position.z = s.z; }
+      return parts;
+    });
+    const d = Math.max(0.5, s.d);
+    wall.scale.set(d, 1, d);
+    for (const [mesh, inner, outer] of [[edge, d - 0.45, d], [band, d - 1.8, d - 0.45], [wake, d - 6, d - 1.8]]) {
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.RingGeometry(Math.max(0.01, inner), Math.max(0.02, outer), 96);
+    }
+  }
+  // The bell's rings: a wall of cold light rolling out, with one way through.
+  function drawToll(s, show) {
+    const [wall, edge] = show(s, () => {
+      const from = Math.PI / 2 - s.gapAt + s.gap / 2;
+      const a = solid(new THREE.CylinderGeometry(1, 1, 1.7, 96, 1, true, from, Math.PI * 2 - s.gap), basic(0x4f7fe0, 0.4), s.x, 0.9, s.z, scene);
+      const b = solid(new THREE.BufferGeometry(), basic(0xbfe0ff, 0.85), s.x, 0.24, s.z, scene);
+      b.rotation.x = -Math.PI / 2;
+      return [a, b];
+    });
+    const d = Math.max(0.8, s.d);
+    wall.scale.set(d, 1, d);
+    edge.geometry.dispose();
+    edge.geometry = new THREE.RingGeometry(d - 0.7, d, 96, 1, -s.gapAt + s.gap / 2, Math.PI * 2 - s.gap);
+  }
+  // Doors of ice across the Belfry's halls.
+  const iceDoors = new Map();
+  function drawIceDoors(gates) {
+    const wanted = new Map(gates.map(g => [g.join(), g]));
+    for (const [key, group] of iceDoors) if (!wanted.has(key)) { scene.remove(group); iceDoors.delete(key); }
+    for (const [key, [x1, z, x2]] of wanted) {
+      if (iceDoors.has(key)) continue;
+      const group = new THREE.Group();
+      scene.add(group);
+      iceDoors.set(key, group);
+      for (let x = x1 + 0.7; x < x2; x += 1.4) {
+        const h = 1.6 + Math.random() * 1.4;
+        solid(new THREE.ConeGeometry(1.1, h, 5), basic(Math.random() < 0.3 ? 0xdff4ff : 0x74bdee, 0.8), x, h / 2, z, group);
+      }
+    }
+  }
+  const doors = [];
+  function drawDoors() {
+    const shut = sealedBy(sim.monsters), sealed = art.area() === 'hive' ? shut.hive : 0;
+    drawIceDoors(art.area() === 'belfry' ? shut.gates : []);
+    if (art.area() === 'belfry') {
+      const fights = {};
+      for (const m of sim.monsters) if (m.area === 'belfry' && m.fight && m.deadT <= 0) fights[m.def.boss] = m.fight;
+      art.setBelfry({ lamp: fights.keeper ? (fights.keeper.casts.some(c => c.shape === 'haven') ? -1 : fights.keeper.lamp) : undefined,
+        tolling: !!(fights.wraith?.tolls.length || fights.wraith?.casts.some(c => c.shape === 'knell')),
+        collapsed: !!fights.wraith && fights.wraith.edge < BELL_ROOMS.wraith.r });
+    }
+    [GATE, ENTRY_GATE].forEach(([x1, z1, x2], i) => {
+      if (i >= sealed) { if (doors[i]) { doors[i].forEach(g => scene.remove(g)); doors[i] = null; } return; }
+      doors[i] ||= Array.from({ length: 10 }, (_, n) => {
+        const lump = art.makeComb(1.2, 2);
+        lump.position.set(x1 + (x2 - x1) * n / 9, 0, z1);
+        return lump;
+      });
+    });
+  }
+  function syncWarnings() {
+    drawDoors();
+    const seen = new Set();
+    const show = (key, make) => {
+      seen.add(key);
+      let parts = warnViews.get(key);
+      if (!parts) warnViews.set(key, parts = make());
+      return parts;
+    };
+    for (const m of sim.monsters) {
+      const f = m.fight;
+      if (!f || m.area !== art.area()) continue;
+      for (const c of f.casts) {
+        c.frost = m.area === 'belfry' || !!m.def.chill;
+        const parts = show(c, () => makeWarning(c, c.frost)), k = Math.max(0, Math.min(1, c.t / c.total));
+        if (!parts.length) continue;
+        moveBellWarning(c, parts, k);
+        const tele = parts[0].userData.tele;
+        if (!tele) continue;
+        if (c.shape === 'haven') for (const p of parts.slice(1)) p.userData.tele.set(k, time);
+        tele.set(c.shape === 'bomb' || c.shape === 'stack' ? k : Math.min(0.995, k), time);
+        if (c.shape === 'bomb' || c.shape === 'stack') tele.move(c.x, c.z);
+        if (c.shape === 'stack') {
+          const reach = c.r + 0.3 + Math.abs(Math.sin(c.t * 5)) * 0.9;
+          for (const p of parts.slice(1)) p.position.set(c.x + Math.cos(p.userData.turn) * reach, 0.3, c.z + Math.sin(p.userData.turn) * reach);
+        }
+        if (c.shape === 'fall' || c.shape === 'drop') {
+          parts[1].position.y = 12 * (1 - k * k); parts[1].rotation.y = k * 4;
+          parts[2].scale.setScalar(c.r * (0.2 + 0.6 * k * k)); parts[2].material.opacity = 0.15 + 0.45 * k * k;
+        }
+      }
+      if (f.shield) {   // a bubble while the helpers hold her up
+        const [bubble] = show(f, () => {
+          const mesh = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 16), new THREE.MeshBasicMaterial({ color: 0x9fe4ff, transparent: true, opacity: 0.28, depthWrite: false }));
+          scene.add(mesh);
+          return [mesh];
+        });
+        bubble.position.set(m.x, 1.8, m.z);
+      }
+      if (f.shock) drawShock(f.shock, show);
+      for (const s of f.tolls || []) drawToll(s, show);
+      for (const s of f.stings) {
+        const [dart] = show(s, () => {
+          const mesh = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.7, 10), new THREE.MeshBasicMaterial({ color: 0x3a2418 }));
+          mesh.rotation.set(0, -s.angle, -Math.PI / 2, 'YXZ');
+          scene.add(mesh);
+          return [mesh];
+        });
+        const out = s.loose ? 0 : s.d;
+        dart.position.set(s.x + Math.cos(s.angle) * out, 1.1, s.z + Math.sin(s.angle) * out);
+        dart.rotation.y = -s.angle;
+      }
+      for (const pool of f.pools) show(pool, () => [telegraphs.make({ shape: 'puddle', x: pool.x, z: pool.z, r: pool.r, ...(POOL_TINT[pool.tint] || (m.area === 'belfry' ? FROST : HONEYED)), height: 0.12 })])[0].userData.tele.set(0, time);
+      for (const rock of f.rocks) show(rock, () => { const g = art.makeComb(rock.r, 2.4); g.position.set(rock.x, 0, rock.z); return [g]; });
+    }
+    for (const h of sim.hazards) show(h, () => [telegraphs.make({ shape: 'puddle', x: h.x, z: h.z, r: h.r, ...POOL_TINT.spore, strength: 0.6, height: 0.12 })])[0].userData.tele.set(0, time);
+    for (const [key, parts] of warnViews) {
+      if (seen.has(key)) continue;
+      // an attack that ran its course lands; one that was called off just vanishes
+      const landed = key.shape && key.t >= key.total && parts[0]?.userData.tele;
+      if (landed) land(key, parts[0]);
+      if (key.honey && key.t >= key.total) splashHoney(key);
+      for (const p of parts.slice(landed ? 1 : 0)) {
+        scene.remove(p);
+        p.traverse(o => o.geometry?.dispose());
+        if (p.userData.tele) p.material.dispose();
+      }
+      warnViews.delete(key);
+    }
+  }
+
+  let rushing = null;
+  const zoneViews = new Map();  let petView = null, spinT = 0, ghost = false;
   function syncEffects(time, dt) {
-    for (const zone of sim.zones) {
+    syncOrbs(time);
+    const zones = casters().flatMap(s => s.zones);
+    for (const s of casters()) for (const zone of s.zones) {
       if (zoneViews.has(zone)) continue;
-      const disc = flatRing(zone.x, zone.z, zone.trap ? 0.5 : 0.05, zone.trap ? 1.1 : zone.r, zone.color, zone.trap ? 0.9 : 0.35);
-      zoneViews.set(zone, disc);
+      staged(faded(s) ? others : scene, () => {
+        const disc = zone.trap ? flatRing(zone.x, zone.z, 0.5, 1.1, zone.color, 0.9)
+          : telegraphs.make({ shape: 'circle', x: zone.x, z: zone.z, r: zone.r, color: zone.color, hot: 0xffffff, strength: 0.6, height: 0.13 });
+        stage.add(disc);
+        zoneViews.set(zone, disc);
+      });
     }
     for (const [zone, disc] of zoneViews) {
-      if (!sim.zones.includes(zone)) { dispose(disc); zoneViews.delete(zone); continue; }
-      if (!zone.trap) disc.material.opacity = 0.28 + 0.12 * Math.sin(time * 6);
+      if (!zones.includes(zone)) { dispose(disc); zoneViews.delete(zone); continue; }
+      if (!zone.trap) { disc.userData.tele.set(0, time); disc.userData.tele.move(zone.x, zone.z); }
+      else { disc.position.x = zone.x; disc.position.z = zone.z; }
     }
     const pet = sim.player.pet;
     if (petView && petView.userData.type !== pet?.type) { scene.remove(petView); petView = null; }
@@ -157,6 +870,7 @@ const store = (key, value) => {
       if (!petView) { petView = art.makePet(pet.type); petView.userData.type = pet.type; }
       petView.position.set(pet.x, Math.abs(Math.sin(time * 5)) * 0.08, pet.z);
       petView.rotation.y = pet.face;
+      art.animatePet(petView, time);
     }
     if (!hero) return;
     if (spinT > 0) { spinT = Math.max(0, spinT - dt); hero.rotation.y += spinT / 0.5 * Math.PI * 4; }
@@ -172,7 +886,7 @@ const store = (key, value) => {
   }
 
   function syncLoot(time) {
-    const near = sim.nearestDrop();
+    const near = watch.on ? null : sim.nearestDrop(), from = watch.on ? watch.focus : sim.player;
     const live = new Set();
     for (const d of sim.drops) {
       live.add(d.id);
@@ -191,7 +905,7 @@ const store = (key, value) => {
       v.model.children[0].position.y = Math.sin(time * 3 + d.id) * 0.12 + 0.1;
       v.model.children[0].rotation.y = time * 1.5;
       const s = project(d.x, 1.1, d.z);
-      v.label.style.display = s.visible && Math.hypot(d.x - sim.player.x, d.z - sim.player.z) < 42 ? '' : 'none';
+      v.label.style.display = s.visible && Math.hypot(d.x - from.x, d.z - from.z) < 42 ? '' : 'none';
       v.label.textContent = (d === near ? '[F] ' : '') + d.item.name;
       v.label.classList.toggle('near', d === near);
       place(v.label, s);
@@ -218,7 +932,7 @@ const store = (key, value) => {
   const dollLight = new THREE.DirectionalLight(0xffe2ac, 1.4);
   dollLight.position.set(3, 6, 6);
   dollScene.add(dollLight);
-  const dollArt = createArt(THREE, dollScene);
+  const dollArt = createArt(THREE, dollScene, assets);
   const dollCamera = new THREE.PerspectiveCamera(30, 200 / 360, 0.1, 50);
   dollCamera.position.set(0, 2.4, 9);
   dollCamera.lookAt(0, 1.6, 0);
@@ -234,16 +948,57 @@ const store = (key, value) => {
     dollRenderer.render(dollScene, dollCamera);
   }
 
+  // A creature's likeness for the bestiary: the same model as in the world, photographed once.
+  const shots = new Map(), studio = new THREE.Scene();
+  let studioRenderer = null;
+  studio.add(new THREE.HemisphereLight(0xfff2dc, 0x40584a, 1.8));
+  const studioSun = new THREE.DirectionalLight(0xffe2ac, 1.8);
+  studioSun.position.set(3, 6, 6);
+  studio.add(studioSun);
+  const studioCamera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
+  function shot(page) {
+    if (shots.has(page.id)) return shots.get(page.id);
+    studioRenderer ||= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    studioRenderer.setSize(256, 256);
+    const def = MONSTERS[page.type], model = dollArt.makeMonster({ id: 6, type: page.type, def, champion: page.champion, ranged: def.ranged });
+    studio.add(model);
+    model.rotation.y = 0.5;
+    dollArt.animateMonster(model, 0.4, false, {});
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    model.traverse(o => { if (o.isMesh && o.visible) { if (o.isSkinnedMesh) { o.computeBoundingBox(); box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld)); } else box.expandByObject(o); } });
+    const size = box.getSize(new THREE.Vector3()), middle = box.getCenter(new THREE.Vector3());
+    const far = Math.max(size.x, size.y, size.z * 0.8) * 2.05;
+    studioCamera.position.set(middle.x, middle.y + far * 0.22, middle.z + far);
+    studioCamera.lookAt(middle);
+    studioRenderer.render(studio, studioCamera);
+    studio.remove(model);
+    shots.set(page.id, studioRenderer.domElement.toDataURL());
+    return shots.get(page.id);
+  }
+
   const hud = createHud({
+    party: () => sim && (mirror ? mirror.party() : localParty()),
     portrait,
+    shot,
+    picture: () => art.picture(),
     getSim: () => sim,
     settings,
-    onSettings: applyQuality,
+    onSettings: () => { applyQuality(); sound.level(); },
     onChangeClass: () => showSelect(),
   });
 
-  function handleEvent(ev) {
-    if (ev.type === 'float') {
+  const sound = createSound(settings);
+
+  function handleEvent(ev, ally) {
+    if (ally && watch.on && watch.handle(ev, ally)) return;
+    sound.event(ev, sim.player, !!ally && !watch.on);
+    const dim = !!ally && !watch.on;
+    // you only see your own numbers; what others give you lands on your own spot and still shows
+    if (dim && ev.type === 'float' && !(ev.x === sim.player.x && ev.z === sim.player.z)) return;
+    staged(dim ? others : scene, () => react(ev, ally, dim ? otherFx : spellFx));
+  }
+  function react(ev, ally, fx) {    if (ev.type === 'float') {
       const e = element('float');
       e.textContent = ev.text;
       e.style.color = ev.color;
@@ -258,76 +1013,282 @@ const store = (key, value) => {
       addEffect(0.5, k => { r.scale.setScalar(ev.radius * (0.3 + 0.7 * k)); r.material.opacity = 0.9 * (1 - k); },
         () => dispose(r));
     } else if (ev.type === 'spin') {
-      spinT = 0.5;
+      if (!ally) spinT = 0.5;
+    } else if (ev.type === 'swing') {
+      fx.swipe(ev);
     } else if (ev.type === 'bolt') {
-      const b = new THREE.Mesh(ball(0.22, 0), new THREE.MeshBasicMaterial({ color: ev.color }));
-      scene.add(b);
-      addEffect(0.18, k => b.position.set(
-        ev.from.x + (ev.to.x - ev.from.x) * k, 1.1, ev.from.z + (ev.to.z - ev.from.z) * k), () => dispose(b));
+      fx.bolt(ev);
+    } else if (ev.type === 'land') {
+      fx.land(ev);
+    } else if (ev.type === 'cast') {
+      fx.cast(ev);
+      if (ev.hop && !ally) rushing = { from: ev.from, start: time, height: ev.hop };
+    } else if (ev.type === 'hit') {
+      const view = views[sim.monsters.findIndex(m => m.id === ev.id)];
+      if (view) { view.userData.hitAt = time; view.userData.hitSize = ev.crit ? 1.7 : 1; }
+    } else if (ev.type === 'fall') {
+      // a ring on the ground shows where it will hit
+      const mark = telegraphs.make({ shape: 'circle', x: ev.x, z: ev.z, r: ev.radius, color: ev.color, hot: 0xffffff, strength: 0.75 });
+      stage.add(mark);
+      const drop = { ...ev, from: ev.from || { x: (ally?.bot.sim || sim).player.x, z: (ally?.bot.sim || sim).player.z } };
+      const placed = { x: mark.position.x, z: mark.position.z };
+      addEffect(ev.time, k => {
+        mark.userData.tele.set(k, time);
+        if (!ev.aim || ev.aim.deadT > 0) return;        // what it is aimed at has moved: so does the blow
+        drop.x = ev.aim.x; drop.z = ev.aim.z;
+        mark.position.x = placed.x + drop.x - ev.x; mark.position.z = placed.z + drop.z - ev.z;
+      }, () => addEffect(0.4, k => mark.userData.tele.fade(k), () => dispose(mark)));
+      (SPELL_LOOKS[ev.id] || plainDrop)(drop);
+    } else if (ev.type === 'wave') {
+      // one tick of a ground spell: whatever falls, lands as the damage does
+      if (ev.time) SPELL_LOOKS[ev.id]?.({ ...ev, lingering: true });
+      after(ev.time, () => fx.tick(ev));
+    } else if (ev.type === 'chunks') {
+      chunks(ev);
     } else if (ev.type === 'open') {
-      hud.openNpc(ev.npc);
+      hud.openNpc(ev.npc, ev.talk);
     } else if (ev.type === 'travel') {
       keys.clear();
-      holding = false;
       hud.closeAll();
       hud.loading(ev.to);
       const travelling = sim;
-      setTimeout(() => { if (sim === travelling) { sim.arrive(); hud.loaded(); } }, 1900);
+      const landed = () => {
+        if (sim !== travelling) return;
+        if (sim.online && sim.player.travel) return void setTimeout(landed, 100);      // the server has not moved you yet
+        sim.arrive(); rig.yaw = sim.player.face; showArea(sim.area()); regroup(); prepare();
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(hud.loaded)));
+      };
+      setTimeout(landed, 1900);
+    } else if (ev.type === 'queue') {
+      wantsBots = ev.bots;
     } else if (ev.type === 'msg') {
       hud.message(ev.text, ev.rarity);
     } else if (ev.type === 'banner') {
-      art.levelUp(sim.player, addEffect);
-      hud.banner(ev.text, ev.detail);
+      if (!ev.quest) spellFx.levelUp(sim.player);
+      hud.banner(ev.text, ev.detail, !ev.quest);
     } else if (ev.type === 'saved') {
       hud.refresh();
+      keepSoon();
     }
   }
 
+  // Hunting is saved a moment after it happens, and again as the page closes.
+  let keeping = 0;
+  const keepSoon = () => { keeping ||= setTimeout(() => { keeping = 0; Account.keep(); }, 2000); };
+  addEventListener('beforeunload', () => Account.keep());
+
+  // ---- weight in the way people move: leaning into a run, banking into turns, dust underfoot ----
+  const puffGeo = new THREE.IcosahedronGeometry(1, 1);
+  function puff(x, z, size) {
+    const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xf2ead8, transparent: true, opacity: 0.5, depthWrite: false }));
+    scene.add(m);
+    const dx = (Math.random() - 0.5) * 0.6, dz = (Math.random() - 0.5) * 0.6;
+    addEffect(0.45, k => {
+      m.position.set(x + dx * k, 0.08 + k * 0.35, z + dz * k);
+      m.scale.setScalar(size * (0.5 + k));
+      m.material.opacity = 0.5 * (1 - k);
+    }, () => { scene.remove(m); m.material.dispose(); });
+  }
+  function weigh(figure, p, moving, dt) {
+    const w = figure.userData.weight ||= { lean: 0, bank: 0, face: figure.rotation.y, dust: 0, dashing: false };
+    const ease = 1 - Math.exp(-10 * dt), dead = p.deadT > 0, turned = Math.atan2(Math.sin(figure.rotation.y - w.face), Math.cos(figure.rotation.y - w.face));
+    w.face = figure.rotation.y;
+    w.lean += ((p.dash ? 0.65 : moving ? 0.15 : 0) - w.lean) * ease;
+    w.bank += ((moving ? clamp(-turned / Math.max(dt, 0.001) * 0.035, -0.22, 0.22) : 0) - w.bank) * ease;
+    figure.rotation.order = 'YXZ';          // lean and bank are the figure's own, whichever way it faces
+    figure.rotation.x = dead ? 0 : w.lean;
+    figure.rotation.z = dead ? Math.PI / 2 : w.bank;
+    // the shade on the ground stays flat however the figure leans, or its square edges show
+    w.shade ??= figure.children.find(o => o.userData.shade);
+    w.shade?.quaternion.copy(figure.quaternion).invert();
+    if (p.dash && !w.dashing) for (let i = 0; i < 5; i++) puff(p.x, p.z, 0.28);
+    w.dashing = !!p.dash;
+    if (moving && !dead && (w.dust -= dt) <= 0) { w.dust = 0.2; puff(p.x - Math.sin(p.face) * 0.35, p.z - Math.cos(p.face) * 0.35, 0.09); }
+  }
+
+  // ---- your group ----
+  // Bots that joined through the dungeon queue. They leave when you leave the dungeon.
+  let group = null, book = null, wantsBots = false, world = null;
+  const allyViews = new Map();
+  let mirror = null;      // your copy of a server's world, when playing online
+  // the party screen, when the party lives in this game
+  function localParty() {
+    if (!group || !book) return null;
+    const full = group.bots.length + book.pending.length >= PARTY_SIZE - 1;
+    return {
+      myId: Account.id(),
+      members: group.bots.map(b => ({ name: b.name, classId: b.classId, note: b.queued ? 'from the dungeon queue' : 'bot', kick: () => book.kick(b.name) })),
+      pending: book.pending.map(p => p.who.name),
+      online: ADVENTURERS.filter(a => !group.bots.some(b => b.name === a.name) && !book.pending.some(p => p.who === a))
+        .map(a => ({ name: a.name, classId: a.classId, note: `${a.id} · bot`, invite: () => book.invite(a.id) })),
+      full, invite: who => book.invite(who), invitation: null, leave: null, frames: group.bots,
+    };
+  }
+  // After every journey: the party comes along, and a dungeon queue fills its empty places.
+  let dungeonNow = null;
+  function regroup() {
+    if (!group || mirror) return;
+    const dungeon = DUNGEONS[sim.area()] || null;
+    if (dungeon !== dungeonNow) {
+      // those the queue found go their own way; friends gear up again for where you are now
+      const staying = group.bots.filter(b => !b.queued);
+      for (const bot of [...group.bots]) group.remove(bot);
+      group.setDungeon(dungeonNow = dungeon);
+      for (const bot of staying) group.add(bot.classId, bot.name);
+    }
+    if (dungeon && wantsBots) {
+      wantsBots = false;
+      group.fill();
+      if (group.bots.length) hud.message(`Your group: ${group.bots.map(b => `${b.name} the ${CLASSES[b.classId].name}`).join(', ')}.`);
+    }
+    group.regroupAt();
+  }
+  function disband() {
+    group?.leave();
+    group = null; book = null; dungeonNow = null; mirror = null;
+    dropAllyViews(() => true);
+  }
+  function dropAllyViews(gone) {
+    for (const [bot, v] of allyViews) {
+      if (!gone(bot)) continue;
+      scene.remove(v.model); v.plate.remove();
+      allyViews.delete(bot);
+    }
+  }
+  function updateGroup(dt) {
+    if (!group) return;
+    book?.update(dt);
+    group.update(dt);
+    for (const bot of group.bots) {
+      for (const ev of bot.sim.events.splice(0)) if (!['msg', 'saved', 'open', 'travel', 'banner', 'queue'].includes(ev.type)) handleEvent(ev, { bot });
+    }
+  }
+  function drawGroup() {
+    const there = new Set(group?.bots);
+    dropAllyViews(bot => !there.has(bot));
+    for (const bot of group?.bots || []) {
+      const p = bot.sim.player;
+      let v = allyViews.get(bot);
+      // new gear, new figure
+      const wears = bot.classId + JSON.stringify(Object.values(bot.sim.character.equip).map(i => i.id + ':' + i.name));
+      if (v && v.wears !== wears) { scene.remove(v.model); v.plate.remove(); v = null; }
+      if (!v) {
+        v = { model: art.makeHero(bot.classId, wornBy(bot.sim.character), bot.sim.character.look), plate: element('plate'), x: p.x, z: p.z, wears };
+        v.plate.innerHTML = '<span></span><div><b style="background:#5ad06a"></b></div>';
+        v.plate.firstChild.textContent = bot.name;
+        v.plate.firstChild.style.color = bot.mate === false ? '#fff' : '#9fe8ff';
+        allyViews.set(bot, v);
+      }
+      const moving = Math.hypot(p.x - v.x, p.z - v.z) > 0.01;
+      v.x = p.x; v.z = p.z;
+      v.model.position.set(p.x, 0, p.z);
+      v.model.rotation.y = art.turn(v.model, p.face);
+      weigh(v.model, p, moving, frameTime);
+      art.animateHero(v.model, time, moving, !!p.casting, p);
+      const s = project(p.x, 2.5, p.z);
+      v.plate.style.display = s.visible ? '' : 'none';
+      place(v.plate, s);
+      v.plate.querySelector('b').style.width = 100 * Math.max(0, p.hp) / bot.sim.stats().maxHp + '%';
+    }
+  }
+
+  // ---- name plates over townsfolk: who gives quests, and which trainer is yours ----
+  const townPlates = NPCS.map(npc => {
+    const plate = element('plate npc');
+    plate.style.display = 'none';
+    return { npc, plate, text: null };
+  });
+  let trainerRing = null;
+  function drawTownPlates() {
+    const inTown = sim && !watch.on && sim.area() === 'town', mine = sim && myTrainer(sim.character.classId);
+    if (inTown && !trainerRing) { trainerRing = flatRing(0, 0, 0.82, 1, 0xffd34a, 0.85); trainerRing.scale.setScalar(1.6); }
+    if (trainerRing) {
+      trainerRing.visible = !!inTown;
+      if (inTown) { trainerRing.position.x = mine.x; trainerRing.position.z = mine.z; trainerRing.scale.setScalar(1.6 + Math.sin(time * 3) * 0.12); }
+    }
+    for (const entry of townPlates) {
+      const { npc, plate } = entry;
+      const mark = inTown ? sim.log.mark(npc.id) : null, own = npc === mine;
+      const text = !inTown ? '' : (mark ? `<em>${mark}</em>` : '') + (own ? `<span class="own">\u2605 ${npc.name}<small>Your trainer</small></span>`
+        : `<span>${npc.name}<small>${npc.title}</small></span>`);
+      if (text !== entry.text) plate.innerHTML = entry.text = text;
+      const s = inTown && project(npc.x, 2.7, npc.z);
+      const near = inTown && (mark || own || dist(sim.player, npc) < 14);
+      plate.style.display = s && s.visible && near ? '' : 'none';
+      if (s && s.visible && near) place(plate, s);
+    }
+  }
+  // ---- testing tools ----
+  // dev/watch.js (only loaded on your own computer, never part of the live game) can take over the screen.
+  const watch = window.createWatch?.({
+    THREE, scene, art, spellFx, element, place, project, addEffect, wornBy, handleEvent, dispose,
+    time: () => time,
+    enter(lead) {
+      clearViews();
+      if (hero) scene.remove(hero);
+      hero = null; wornKey = null; shown = null; draft = null; sim = lead;
+      $('picker').hidden = true;
+      $('hud').hidden = true;
+    },
+    leave() {
+      for (const [, disc] of zoneViews) dispose(disc);
+      for (const [, parts] of orbViews) parts.forEach(dispose);
+      zoneViews.clear(); orbViews.clear();
+    },
+    exit: () => showSelect(),
+  }) || { on: false, stop() {} };
   // ---- input ----
   // Camera distance: 1 is the default, the mouse wheel moves it closer or farther.
   let zoom = 1;
   addEventListener('wheel', e => {
-    if (sim && e.target === renderer.domElement) zoom = clamp(zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), 0.65, 1.3);
+    if (behind() && e.target === renderer.domElement) return rig.zoom(e.deltaY);
+    if (sim && e.target === renderer.domElement) zoom = clamp(zoom * (e.deltaY > 0 ? 1.08 : 1 / 1.08), watch.on ? 0.45 : 0.65, 1.3);
   }, { passive: true });
   const keys = new Set();
   const ray = new THREE.Raycaster();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  let holding = false, mouse = { x: 0, y: 0 };
+  let mouse = { x: 0, y: 0 };
 
   function pointerRay() {
     ray.setFromCamera({ x: mouse.x / innerWidth * 2 - 1, y: -mouse.y / innerHeight * 2 + 1 }, camera);
   }
-  function walkToPointer() {
-    pointerRay();
-    const hit = ray.ray.intersectPlane(groundPlane, new THREE.Vector3());
-    if (hit) sim.moveTo(hit.x, hit.z);
-  }
-  renderer.domElement.addEventListener('pointerdown', e => {
-    if (!sim || e.button !== 0) return;
+  // Clicking picks a monster or talks to someone close by. Moving is on the keyboard only.
+  // A press that turns into a drag moves the camera instead.
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!sim || watch.on || e.button > (behind() ? 2 : 0) || rig.dragged) return;
     mouse = { x: e.clientX, y: e.clientY };
     pointerRay();
-    const alive = views.filter((v, i) => v && v.visible && sim.monsters[i].deadT <= 0);
+    const alive = views.filter((v, i) => v && v?.visible && sim.monsters[i].deadT <= 0);
     const hit = ray.intersectObjects(alive, true)[0];
     const person = ray.intersectObjects(art.npcViews(), true)[0];
     const npc = person && NPCS.find(n => n.id === person.object.userData.npcId);
     if (hit) sim.setTarget(sim.monsters[hit.object.userData.monsterId]);
     else if (npc && dist(sim.player, npc) <= INTERACT_RANGE) sim.interact(npc);
-    else { holding = true; walkToPointer(); }
+    else sim.setTarget(null);
   });
-  addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY }; });
-  addEventListener('pointerup', () => { holding = false; });
-  addEventListener('blur', () => { holding = false; keys.clear(); });
+  addEventListener('blur', () => keys.clear());
   addEventListener('keydown', e => {
     if (!sim || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    if (watch.on) return watch.key(k);
     // One press, one cast: holding the key down does not repeat it.
-    if (k >= '1' && k <= String(BAR_SLOTS)) { if (!e.repeat) sim.cast(+k - 1); }
+    if (k >= '1' && k <= String(BAR_SLOTS)) { if (!e.repeat) sim.cast(+k - 1, true); }
     else if (k === 'f') { if (sim.nearestDrop()) sim.pickup(); else sim.interact(); }
     else if (k === 'q') sim.usePotion('health');
+    else if (k === 'z') { if (!e.repeat) sim.player.drawn = !sim.player.drawn; }     // draw or put away the staff
+    else if (k === ' ') {
+      e.preventDefault();   // or a focused button would be pressed
+      document.activeElement?.blur();
+      if (!e.repeat) { sim.setDir(direction()); sim.dodge(); }
+    }
     else if (k === 'e') sim.usePotion('mana');
     else if (k === 't') hud.toggle('talents');
     else if (k === 'i' || k === 'b') hud.toggle('bag');
     else if (k === 'm') hud.toggle('map');
+    else if (k === 'l') hud.toggle('quests');
+    else if (k === 'j') hud.toggle('bestiary');
+    else if (k === 'k') hud.toggleMeter();
+    else if (k === 'p') hud.toggle('party');
     else if (k === 'escape') {
       if (hud.openPanel()) hud.closeAll();
       else if (sim.player.target) sim.setTarget(null);
@@ -337,49 +1298,124 @@ const store = (key, value) => {
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
-  function direction() {
+  function direction(dt = 0) {
+    if (behind()) return rig.steer(keys, dt);
     const x = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const z = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
     return x || z ? { x: x / Math.hypot(x, z), z: z / Math.hypot(x, z) } : null;
   }
 
   // ---- start / class select ----
+  // Your screen holds one area: its scenery and its monsters.
+  function showArea(id) {
+    if (art.area() === id) return;
+    art.loadArea(id);
+    views.forEach((v, i) => {
+      if (!v) return;
+      scene.remove(v); v.userData.plate.remove();
+      delete views[i];
+    });
+  }
   function clearViews() {
+    if (lootWisp) { scene.remove(lootWisp); lootWisp = null; }
+    myTitle?.remove(); myTitle = null;
     for (const v of views) if (v) { scene.remove(v); v.userData.plate.remove(); }
     views.length = 0;
     for (const [id, v] of lootViews) removeLoot(id, v);
   }
 
+  // The loot wisp at your heels, and the title over your head.
+  let lootWisp = null, myTitle = null;
+  function syncFollowers(time) {
+    const p = sim.player, at = !watch.on && p.loot;
+    if (at) {
+      if (!lootWisp) {
+        lootWisp = art.makeMonster({ id: 6, type: 'glimmer', def: { ...MONSTERS.glimmer, size: 0.5, color: 0xffd766 }, ranged: true });
+        lootWisp.traverse(o => { o.raycast = () => {}; });
+      }
+      lootWisp.position.set(at.x, 0.5 + Math.sin(time * 3) * 0.12, at.z);
+      lootWisp.rotation.y = at.face || 0;
+      art.animateMonster(lootWisp, time, false, {});
+    }
+    if (lootWisp) lootWisp.visible = !!at;
+    const name = watch.on ? '' : titleName(sim.character);
+    if (name && !myTitle) { myTitle = element('plate'); myTitle.classList.add('mine'); }
+    if (!myTitle) return;
+    const s = project(p.x, 2.9, p.z);
+    myTitle.style.display = name && s.visible && p.deadT <= 0 ? '' : 'none';
+    if (!name) return;
+    if (myTitle.dataset.title !== name) {
+      myTitle.dataset.title = name;
+      myTitle.innerHTML = '<span></span><em></em>';
+      myTitle.firstChild.textContent = sim.character.name || '';
+      myTitle.lastChild.textContent = name;
+    }
+    place(myTitle, s);
+  }
+
   function monsterView(m) {
     const v = art.makeMonster(m);
+    v.userData.rare = m.rare || null;
     const plate = element('plate');
-    plate.innerHTML = `<span>${m.def.name} <small>${m.level}</small></span><div><b></b></div>`;
+    plate.classList.add('monster');
+    if (m.champion) plate.classList.add('champion');
+    if (m.rare) plate.classList.add(m.rare);
+    plate.innerHTML = `<span><small>${m.level}</small>${m.champion || (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : (m.rare ? RARES[m.rare].label + ' ' : '') + m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
     v.userData.plate = plate;
     return v;
   }
 
-  function start(character) {
-    sim = createSim(character);
+  // Behind the loading screen: the creatures waiting nearby are made and the graphics card is made ready,
+  // so nothing stalls once you can see.
+  function prepare() {
+    sim.monsters.forEach((m, i) => {
+      if (views[i] || m.deadT === Infinity || m.area !== art.area() || Math.abs(m.x - sim.player.x) > 70 || Math.abs(m.z - sim.player.z) > 70) return;
+      views[i] = monsterView(m);
+      views[i].position.set(m.x, 0, m.z);
+      views[i].userData.plate.style.display = 'none';
+    });
+    renderer.compile(scene, camera);
+  }
+
+  let joining = false;
+  async function start(character) {
+    if (joining) return;
+    disband();
+    wantsBots = false;
+    if (ONLINE) {
+      joining = true;
+      const joined = await Account.play(chosen);
+      joining = false;
+      ({ sim, group } = mirror = joined);
+    } else {
+      world = { members: [], drops: [], nextDropId: 1 };
+      sim = createSim(character, world, 'party');
+      group = createDungeonParty(sim, world, 'party', null, null, true);
+      book = createPartyBook(group, text => hud.message(text));
+    }
     wornKey = null;
     refreshHero();
+    rig.yaw = sim.player.face; rig.pitch = 0.4;
     clearViews();
     $('picker').hidden = true;
     $('hud').hidden = false;
     hud.start();
-    hud.message('Welcome to Tyra MMO. The north gate leads to the meadow.');
+    if (!ONLINE) hud.message('Welcome to Tyra MMO. The north gate leads to the meadow.');
   }
 
   // ---- character select: five slots, with the chosen character standing in town ----
   let chosen = 0, shown = null, draft = null;
 
   async function showSelect() {
+    watch.stop();
+    disband();
     draft = null;
     sim = null;
     keys.clear();
-    holding = false;
     clearViews();
     $('hud').hidden = true;
     $('loading').hidden = true;
+    if (ONLINE) await Account.leave();
     const slots = await Account.list();
     shown = slots[chosen];
     wornKey = null;
@@ -389,7 +1425,7 @@ const store = (key, value) => {
     const el = $('picker');
     el.hidden = false;
     el.className = '';
-    el.innerHTML = '<h1>Tyra MMO</h1><p class="note">Testing build: names and looks are remembered; levels and gear reset on refresh.</p>' +
+    el.innerHTML = `<h1>Tyra MMO</h1><p class="note">${ONLINE ? 'Online. Your characters are saved on the server.' : 'Testing build: names, looks and bestiaries are remembered; levels and gear reset on refresh.'}</p>` +
       '<div class="choose"></div><div class="actions"></div><div class="slots"></div>';
     const make = (parent, text, className, onClick) => {
       const b = document.createElement('button');
@@ -413,18 +1449,30 @@ const store = (key, value) => {
     } else {
       make('.actions', 'Create character', 'enter', () => startCreator({ look: defaultLook(), name: '', step: 'look' }));
       // testing shortcut: a random look and name, straight to the class
-      make('.actions', 'Quick create', 'remove', () => startCreator({ look: randomLook(),
-        name: TEST_NAMES[Math.floor(Math.random() * TEST_NAMES.length)], step: 'class' }));
+      if (!ONLINE) make('.actions', 'Quick create', 'remove', () => startCreator({ look: randomLook(),
+        name: testName(), step: 'class' }));
+    }
+    if (watch.start) {
+      make('.actions', 'Watch a bot party', 'remove', () => watch.start());
+      make('.actions', 'Watch a Hive run', 'remove', () => watch.start('hive'));
+      make('.actions', 'Watch a Belfry run', 'remove', () => watch.start('belfry'));
+      make('.actions', 'Watch a bot level to 20', 'remove', () => watch.start('level:wizard:20'));
     }
     slots.forEach((character, i) => {
       const b = make('.slots', '', 'charslot' + (i === chosen ? ' chosen' : ''), () => { chosen = i; showSelect(); });
       if (character) {
         const cls = CLASSES[character.classId];
-        b.innerHTML = `<span>${ICONS[cls.skills[0].id]}</span><b></b><small>${cls.name} · ${character.level}</small>`;
+        b.innerHTML = `<span>${classIcon(character.classId)}</span><b></b><small>${cls.name} · ${character.level}</small>`;
         b.querySelector('b').textContent = character.name;
         b.ondblclick = () => start(character);
       } else b.innerHTML = '<span>+</span><small>New character</small>';
     });
+  }
+
+  // a testing name nobody has yet
+  function testName() {
+    const free = TEST_NAMES.filter(n => !Account.nameProblem(n));
+    return free[Math.floor(Math.random() * free.length)] || 'Tester ' + 'abcdefghij'[Math.floor(Math.random() * 10)];
   }
 
   function startCreator(details) {
@@ -442,34 +1490,62 @@ const store = (key, value) => {
   const targetRing = flatRing(0, 0, 0.85, 1, 0xffd34d, 0.95);
 
   // ---- loop ----
-  let last = performance.now(), time = 0, prev = { x: 0, z: 0 };
+  let last = performance.now(), time = 0, prev = { x: 0, z: 0 }, frameTime = 0.016;
+  const eye = { x: 0, z: 0 };            // where the camera is looking: it follows you with a little give
   function frame(now) {
-    const dt = Math.min((now - last) / 1000, 0.05);
+    // never negative: after a long build the first frame is stamped earlier than the clock, and time ran backwards
+    const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
     last = now;
     time += dt;
+    frameTime = dt;
     requestAnimationFrame(frame);
 
     let focus = { x: 0, z: 2 };
-    if (sim) {
+    if (watch.on) {
+      watch.frame(dt);
+      focus = watch.focus;
+    } else if (sim) {
       const p = sim.player;
-      sim.setDir(direction());
-      if (holding && p.deadT <= 0 && !p.target) walkToPointer();
+      const dir = direction(dt);
+      sim.setDir(dir);
+      // turning on the spot turns you with the camera
+      if (behind() && !dir && rig.turning && !p.casting && p.deadT <= 0) p.face = rig.yaw;
       sim.update(dt);
-      sim.events.splice(0).forEach(handleEvent);
+      sim.events.splice(0).forEach(ev => handleEvent(ev));
+      updateGroup(dt);
       focus = p;
 
       const moving = Math.hypot(p.x - prev.x, p.z - prev.z) > 0.01;
       prev = { x: p.x, z: p.z };
       refreshHero();
-      hero.position.set(p.x, moving ? Math.abs(Math.sin(time * 12)) * 0.12 : 0, p.z);
-      hero.rotation.y = p.face;
-      hero.rotation.z = p.deadT > 0 ? Math.PI / 2 : 0;
-      art.animateHero(hero, time, moving, !!p.casting);
+      hero.position.set(p.x, 0, p.z);
+      // gap closers: draw the run or jump from where it began
+      if (rushing) {
+        const k = (time - rushing.start) / 0.22;
+        if (k >= 1) rushing = null;
+        else hero.position.set(rushing.from.x + (p.x - rushing.from.x) * k, Math.sin(k * Math.PI) * rushing.height, rushing.from.z + (p.z - rushing.from.z) * k);
+      }
+      // walking backwards, you keep facing the way you were looking
+      hero.rotation.y = art.turn(hero, behind() && rig.backing && moving && !p.casting ? p.face + Math.PI : p.face);
+      hero.scale.y = hero.userData.height ??= hero.scale.y;
+      if (p.dash) hero.scale.y *= 0.6;   // tucked in while dodging
+      weigh(hero, p, moving, dt);
+      art.animateHero(hero, time, moving, !!p.casting, p);
     }
 
     if (sim) {
-      camera.position.set(focus.x, 28 * zoom, focus.z + 25 * zoom);
-      camera.lookAt(focus.x, 0.8, focus.z - 0.8);
+      if (Math.hypot(focus.x - eye.x, focus.z - eye.z) > 12) Object.assign(eye, { x: focus.x, z: focus.z });   // arrived somewhere else
+      const follow = 1 - Math.exp(-9 * dt);
+      eye.x += (focus.x - eye.x) * follow; eye.z += (focus.z - eye.z) * follow;
+      if (behind()) rig.place(camera, eye, dt, sim.area() === 'hive' ? 0.72 : 0);
+      else {
+        camera.position.set(eye.x, 28 * zoom, eye.z + 25 * zoom);
+        camera.lookAt(eye.x, 0.8, eye.z - 0.8);
+      }
+      // big hits rattle the view
+      drawTownPlates();
+      const rattle = spellFx.shake;
+      if (rattle) { camera.position.x += (Math.random() - 0.5) * rattle; camera.position.y += (Math.random() - 0.5) * rattle; }
     } else {
       // character select: a close view of the chosen character in front of the fountain
       // while creating, move closer and leave room for the panel on the right
@@ -479,54 +1555,121 @@ const store = (key, value) => {
         refreshHero(shown);
         hero.position.set(0, 0, 11);
         hero.rotation.set(0, Math.sin(time * 0.6) * 0.35, 0);
+        hero.userData.weight = null;
         art.animateHero(hero, time, false, false);
       }
     }
+    showArea(watch.on ? watch.zone : sim ? sim.area() : 'town');
+    if (sim && !art.picture()) art.snapshot(renderer);     // the minimap's view of this area, taken once
+    if (sim && !watch.on) sound.frame(sim, dt, TILES.find(t => t.id === sim.area()) || {});
+    else sound.place('birds');
+    const third = behind(), lens = third ? 55 : 38, quality = QUALITY[settings.quality];
+    if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
+    if (third) {
+      const haze = sky.show(camera, TILES.find(t => t.id === art.area()) || {}, time);
+      scene.fog.color.setHex(haze); scene.background.setHex(haze);
+      scene.fog.near = quality.fog[1] * 0.14; scene.fog.far = quality.fog[1] * 1.15;
+    } else {
+      sky.hide();
+      scene.fog.color.setHex(0xbfe6e0); scene.background.setHex(0xbfe6e0);
+      [scene.fog.near, scene.fog.far] = quality.fog;
+    }
     camera.updateMatrixWorld();
-    sun.position.set(focus.x - 12, 24, focus.z + 10);
-    sun.target.position.set(focus.x, 0, focus.z);
+    // shadows are kept for the ground you are looking at
+    placeSun(third ? { x: focus.x + Math.sin(rig.yaw) * 22, z: focus.z + Math.cos(rig.yaw) * 22 } : focus);
 
-    targetRing.visible = !!(sim && sim.player.target);
+    targetRing.visible = !!(sim && !watch.on && sim.player.target);
     if (sim) {
+      let toMake = 3;       // new creatures a frame: a whole pack at once would stutter
+      const labels = [];
       sim.monsters.forEach((m, i) => {
-        const close = Math.abs(m.x - sim.player.x) < 80 && Math.abs(m.z - sim.player.z) < 80;
+        const close = m.area === art.area() && Math.abs(m.x - focus.x) < 70 && Math.abs(m.z - focus.z) < 70;
+        // it came back as something rarer (or stopped being it): made anew
+        if (views[i] && m.deadT <= 0 && views[i].userData.rare !== (m.rare || null)) { scene.remove(views[i]); views[i].userData.plate.remove(); delete views[i]; }
         if (!views[i]) {
-          if (!close) return;
+          if (!close || !toMake || m.deadT === Infinity) return;
+          toMake--;
           views[i] = monsterView(m);
         }
         const v = views[i], plate = v.userData.plate;
-        v.visible = close && m.deadT <= 0;
-        if (!v.visible) { plate.style.display = 'none'; return; }
+        // a fallen creature stays long enough to be seen going down
+        const down = m.deadT > 0;
+        if (down !== !!v.userData.down) {
+          v.userData.down = down;
+          v.userData.gone = down && v.visible && v.userData.model ? time + 0.9 : 0;
+          if (down) art.fallMonster(v); else art.riseMonster(v);
+        }
+        v.visible = close && (!down || time < v.userData.gone);
+        if (!v.visible || down) plate.style.display = 'none';
+        if (!v.visible) return;
+        if (down) { art.dyingMonster(v, time); return; }
         v.position.set(m.x, 0, m.z);
-        art.animateMonster(v, time, m.angry);
-        v.rotation.y = m.face;
-        const s = project(m.x, 2.2 * m.def.size + 0.2, m.z);
-        const near = v.visible && s.visible && dist(sim.player, m) < 48;
+        art.animateMonster(v, time, m.angry, m);
+        art.posture(v, m, time);
+        v.rotation.y = art.turn(v, m.face);
+        const s = project(m.x, 2.2 * m.def.size * (m.champion ? CHAMPION.size : 1) * (m.event === 'boss' ? 1.75 : 1) + 0.2, m.z);
+        const near = v.visible && s.visible && dist(focus, m) < (third ? 30 : 48);
         plate.style.display = near ? '' : 'none';
         if (near) {
           place(plate, s);
           plate.classList.toggle('angry', m.angry);
+          const picked = m === sim.player.target;
+          plate.classList.toggle('targeted', picked);
+          plate.classList.toggle('full', !m.angry && !picked && !m.def.boss && m.hp >= m.maxHp);
+          labels.push({ plate, x: s.x, y: s.y, rank: (picked ? 0 : m.def.boss || m.champion ? 1 : m.angry ? 2 : 3) * 1000 + dist(focus, m) });
           plate.querySelector('b').style.width = 100 * m.hp / m.maxHp + '%';
+          if (m.def.boss || m.champion) {      // what it is winding up, filling to the moment it lands
+            const bar = plate.lastElementChild, cast = m.fight?.casts.find(c => !['pool', 'fall', 'drop'].includes(c.shape));
+            bar.hidden = !cast;
+            if (cast) bar.firstElementChild.style.width = 100 * Math.min(1, cast.t / cast.total) + '%';
+          }
         }
       });
-      const t = sim.player.target;
+      // where labels would pile up, the ones behind step back
+      const clear = [];
+      for (const a of labels.sort((a, b) => a.rank - b.rank)) {
+        const covered = clear.some(b => Math.abs(a.x - b.x) < 66 && Math.abs(a.y - b.y) < 20);
+        a.plate.classList.toggle('behind', covered);
+        if (!covered) clear.push(a);
+      }
+      const t = watch.on ? null : sim.player.target;
       if (t) { targetRing.position.set(t.x, 0.1, t.z); targetRing.scale.setScalar(t.def.size); }
       syncLoot(time);
+      syncFollowers(time);
       syncEffects(time, dt);
-      hud.update();
-      if (hud.openPanel() === 'bag') drawPortrait(time);
+      syncWarnings();
+      drawGroup();
+      if (watch.on) watch.labels();
+      else {
+        hud.update();
+        if (hud.openPanel() === 'bag') drawPortrait(time);
+      }
     }
 
+    spellFx.update(dt);
+    otherFx.update(dt);
+    if (sim) for (const s of casters()) {
+      const fx = faded(s) ? otherFx : spellFx;
+      for (const zone of s.zones) fx.zone(zone, time);
+      fx.charge(s.player, time);
+    }
     for (let i = effects.length - 1; i >= 0; i--) {
       const fx = effects[i];
       fx.t += dt;
       if (fx.t >= fx.life) { fx.remove(); effects.splice(i, 1); }
       else fx.update(fx.t / fx.life);
     }
-    art.animateWorld(time);
+    art.animateWorld(time, sim?.player);
+    // grass is thickest a little ahead of you, where you are looking
+    art.growGrass(focus.x + (behind() ? Math.sin(rig.yaw) * 14 : 0), focus.z + (behind() ? Math.cos(rig.yaw) * 14 : 0), time);
+    const bots = (watch.on ? watch.bots() : group?.mates || group?.bots || []).map(b => ({ name: b.name, classId: b.classId, player: b.sim.player }));
+    const you = !watch.on && sim && $('picker').hidden ? [{ name: sim.character.name || 'You', classId: sim.character.classId, player: sim.player }] : [];
+    hud.meter(watch.on || you.length ? [...you, ...bots] : []);
+    fadeOthers();
     renderer.render(scene, camera);
+    if (settings.quality !== 'low') glow();
   }
 
-  showSelect();
+  showSelect().then(() => { const asked = new URLSearchParams(location.search); if (asked.has('watch')) watch.start?.(asked.get('watch')); });
   requestAnimationFrame(frame);
 })();
