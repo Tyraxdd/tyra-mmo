@@ -4,6 +4,8 @@
 const HIVE = { id: 'hive', name: 'The Hive', x: 3000, z: 0, size: 100, levels: null, dungeon: true, biome: 0, ground: 0xd99a2b, around: 0x3a2410 };
 TILES.push(HIVE);
 const HIVE_LEVEL = 25, HIVE_PLAYERS = 4;
+// Bots are helpers, not carries: in the first dungeon they hit, heal and hold out for this much of what a player would.
+const BOT_SOFT = { power: 0.65, healing: 0.65, health: 0.8 };
 
 // ---- the maze ----
 // Square cells laid over the hexagon. Rows run north (0) to south (8), columns west (0) to east (8).
@@ -126,6 +128,8 @@ for (const boss of ['charger', 'queen']) {
   for (const dx of [-7, 0, 7]) SPAWNS.push(['workerbee', HIVE_LEVEL, HIVE.x + dx, BOSS_ROOMS[boss].z - 8, { summon: boss, deadT: Infinity }]);
 }
 const inRoom = (boss, e) => { const room = BOSS_ROOMS[boss]; if (room.r) return inBell(boss, e); return Math.abs(e.x - room.x) < room.half && e.z < room.south && e.z > room.north; };
+// Well clear of the way in: the doors only shut once everyone is this far.
+const pastDoor = (boss, e) => { const room = BOSS_ROOMS[boss]; return inRoom(boss, e) && e.z < (room.r ? doorZ(room, 1) : room.south) - 1.5; };
 
 // The swarms. Those with `path` stand on the way to a boss, in order; the others guard side passages.
 // `from` is where a group waits before taking them on.
@@ -230,8 +234,8 @@ function bossTick(m, inside, dt, group, adds = []) {
   const f = m.fight;
   m.freezeT = 0; m.slowT = 0;          // bosses cannot be stunned or slowed
   if (kind === 'charger' && !f.shut && (f.age = (f.age || 0) + dt) >= DOORS_SHUT_AFTER) {
-    f.shut = true;
-    for (const a of inside) a.say('The doors seal behind you!');
+    if (m.allIn) { f.shut = true; for (const a of inside) a.say('The doors seal behind you!'); }
+    else if (!f.waiting) { f.waiting = true; for (const a of inside) a.say('The doors wait for the rest of your group.'); }
   }
   const say = text => { for (const a of inside) a.say(text); };
   const hit = (test, damage, opts) => { for (const a of inside) if (test(a.p)) a.blast(damage, opts); };

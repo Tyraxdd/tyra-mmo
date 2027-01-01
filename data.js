@@ -16,15 +16,20 @@ const SLOT_ICONS = {
   ring: '\u{1F48D}', earring: '\u{1F48E}', trinket: '\u{1F52E}',
 };
 const SKILL_MAX = 5;
-const SUB_RANK = 3;   // skill rank needed to pick a sub-talent
-const SUB_LEVEL = 5;  // character level needed to pick a sub-talent
+// A spell's level is its trained rank plus what your gear adds. One sub-talent from level 2, two from 4, three from 6.
+const gearRanksOf = (c, id) => Object.values(c.equip).reduce((sum, item) => sum + (item.skill?.id === id ? item.skill.n : 0), 0);
+const spellRank = (c, id) => c.ranks[id] ? c.ranks[id] + gearRanksOf(c, id) : 0;
+const subSlots = rank => Math.min(3, Math.floor(rank / 2));
+
 // Levels 1 to 5 are meant to take a new player about 6 minutes.
 // XP needed for each level from 1 to 49, tuned so levels take an evenly rising time:
 // quick up to 5, then about 2.4 to 2.7 minutes each.
 const XP_TABLE = [160, 290, 420, 545, 675, 850, 955, 1075, 1095, 1190, 1435, 1590, 1735, 1900, 1920, 2165, 2380, 2515, 2630, 2710, 2925,
   3070, 3245, 3275, 3420, 3610, 3750, 3960, 4165, 4185, 4340, 4580, 4840, 4945, 5065, 5260, 5360, 5480, 5675, 5785, 5910, 5930, 6120,
   6380, 6400, 6575, 6825, 6845, 7025];
-const xpToNext = level => XP_TABLE[Math.min(level, XP_TABLE.length) - 1];
+// From level 30 the area spells are in and hunting goes far faster, so those levels ask for 40% more (2027-01-01).
+const SLOW_FROM = 30, SLOW_BY = 1.4;
+const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1));
 
 // kind: damage | aoe | heal | groupheal | taunt | shield
 // Area attacks unlock at levels 24-30: the early game is about killing one monster at a time.
@@ -327,6 +332,14 @@ const UPGRADE_MAX = 5;
 const DROP_CHANCE = 0.18;      // per kill; kept low so good gear is worth trading
 const ARMOR_SLOTS = Object.keys(ARMOR_TYPES.cloth.names);
 
+// What gear is called. Below NAMED_LEVEL it has a plain name (a finer rarity says so); from there on weapons, off-hands
+// and armour carry the name of the finer set that arrives with them (the look changes at the same level, people.js).
+const NAMED_LEVEL = 30;
+const PLAIN_GRADES = { common: '', rare: 'Fine', epic: 'Superior' };
+// weapons and off-hands are made for one class; armour goes by its weight, since anyone who can wear it may
+const CLASS_SETS = { paladin: 'Dawnwarden', wizard: 'Starweaver', priest: 'Lightsworn', warrior: 'Ironblood', rogue: 'Nightstalker', warlock: 'Voidbound', enchanter: 'Jadewind', hunter: 'Wildwood' };
+const WEIGHT_SETS = { cloth: 'Moonweave', leather: 'Wildstalker', mail: 'Stormlink', plate: 'Wardforged' };
+const CLOAK_SET = "Wayfarer's";
 const PREFIXES = {
   common: ['Worn', 'Plain', 'Sturdy'], rare: ['Gleaming', 'Runed', 'Keen'], epic: ['Starfall', 'Elder', 'Sunforged'],
 };
@@ -337,15 +350,16 @@ const ZONE_LEANS = ['stamina', 'luck', 'haste', 'speed', 'armor', 'main'];
 const JEWELLERY = ['necklace', 'ring', 'earring'];     // the only places "+1 to a spell" can turn up
 const SPELL_PLUS_CHANCE = { common: 0.3, rare: 1, epic: 1 };
 // Dungeon creatures drop nothing; each boss drops one of its own pieces, which look the part.
-// `{weapon}` becomes the looter's kind of weapon.
+// `{weapon}` and `{offhand}` become the looter's kinds. A `personal` boss drops for every player in the group, each made for
+// their class, and only they can see or pick up their own. An `always` piece drops on every kill, on top of one of the others.
 const BOSS_LOOT = {
-  charger: { rarity: 'rare', skin: 'brood', items: [
-    { slot: 'weapon', name: "Broodguard's Stinger {weapon}" },
+  charger: { rarity: 'rare', skin: 'brood', personal: true, items: [
+    { slot: 'offhand', name: "Broodguard's Honeycomb {offhand}", always: true },
     { slot: 'shoulders', name: "Broodguard's Pincers" },
     { slot: 'chest', name: "Broodguard's Carapace" },
   ] },
-  queen: { rarity: 'epic', skin: 'queen', items: [
-    { slot: 'weapon', name: "The Queen's Royal {weapon}" },
+  queen: { rarity: 'epic', skin: 'queen', personal: true, items: [
+    { slot: 'weapon', name: "The Queen's Royal {weapon}", always: true },
     { slot: 'helmet', name: 'Crown of the Hive Queen' },
     { slot: 'cloak', name: "The Queen's Wings" },
   ] },

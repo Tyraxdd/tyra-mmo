@@ -75,6 +75,7 @@ function createNetAccount() {
         if (m.t === 'refused' && m.what === 'version') { clearTimeout(giveUp); ws.onclose = null; ws.close(); updateGame(build); }
         else if (m.t === 'refused') { clearTimeout(giveUp); ws.onclose = null; fail(m.why, m.what); ws.close(); }
         else if (m.t === 'welcome') id = m.id;
+        else if (m.t === 'tune') applyTuning(m.data);     // hotfixed spell numbers
         else if (m.t === 'slots') {
           data = m;
           clearTimeout(giveUp);
@@ -271,7 +272,7 @@ function createMirror({ pid, character }, send) {
     if (target.fresh) { target.x = fields.x; target.z = fields.z; target.fresh = false; }
   }
 
-  let event = null, party = { leader: true, members: [], online: [], invite: null };
+  let event = null, trade = null, asked = null, party = { leader: true, members: [], online: [], invite: null };
   let holdFace = 0, shownFace = p.face, before = performance.now();
   p.fresh = true;
 
@@ -337,6 +338,8 @@ function createMirror({ pid, character }, send) {
     shownFace = p.face;
     Object.assign(sim.potionCds, s.cds);
     if (s.party !== undefined) party = s.party;
+    if (s.trade !== undefined) trade = s.trade;
+    if (s.asked !== undefined) asked = s.asked;
     for (const e of s.ev) if (e.now) show(e);
     queue.push(s);
     drain();
@@ -347,7 +350,7 @@ function createMirror({ pid, character }, send) {
     if (s.who) {
       for (const w of s.who) {
         const o = ally(w.pid);
-        Object.assign(o, { name: w.name, classId: w.classId, mate: w.mate, shown: true });
+        Object.assign(o, { pid: w.pid, name: w.name, classId: w.classId, mate: w.mate, shown: true });
         Object.assign(o.sim.character, { name: w.name, classId: w.classId, equip: w.equip, look: w.look });
       }
     }
@@ -385,8 +388,8 @@ function createMirror({ pid, character }, send) {
   // ---- what you press goes to the server ----
   const cmd = (n, ...a) => { sendPos(true); send({ t: 'cmd', n, a }); };     // the server should know where you stand first
   for (const name of ['cast', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'train', 'chooseSub',
-    'resetTalents', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
-    'togglePet', 'setTitle', 'teleport']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < 2));
+    'resetTalents', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'arrange', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
+    'togglePet', 'setTitle', 'teleport', 'exitDungeon']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < (name === 'cast' ? 4 : 2)));
   sim.interact = () => cmd('interact');
   sim.log.answer = talk => cmd('answer', talk);
   sim.moveTo = (x, z) => cmd('moveTo', x, z);
@@ -456,6 +459,16 @@ function createMirror({ pid, character }, send) {
       invitation: party.invite ? { from: party.invite, answer: yes => { party.invite = null; send({ t: 'answer', yes }); } } : null,
       leave: party.members.some(m => !m.bot) ? () => send({ t: 'leave' }) : null,
       frames: group.mates,
+      trade: {
+        state: trade, asked,
+        ask: pid => send({ t: 'trade', do: 'ask', pid }),
+        answer: yes => { asked = null; send({ t: 'trade', do: 'answer', yes }); },
+        item: id => send({ t: 'trade', do: 'item', id }),
+        coins: amount => send({ t: 'trade', do: 'coins', amount }),
+        accept: () => send({ t: 'trade', do: 'accept' }),
+        confirm: () => send({ t: 'trade', do: 'confirm' }),
+        cancel: () => { trade = null; send({ t: 'trade', do: 'cancel' }); },
+      },
     };
   }
 

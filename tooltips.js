@@ -25,8 +25,9 @@ function createTooltips(getSim) {
     box.hidden = false;
     const at = owner.getBoundingClientRect(), own = box.getBoundingClientRect();
     const left = at.left - own.width - 8 >= 0 && at.left > innerWidth / 2 ? at.left - own.width - 8 : Math.min(innerWidth - own.width - 4, at.right + 8);
-    box.style.left = Math.max(4, left) + 'px';
-    box.style.top = Math.max(4, Math.min(innerHeight - own.height - 4, at.top)) + 'px';
+    const zoom = +getComputedStyle(document.documentElement).getPropertyValue('--hud') || 1;     // the box is scaled with the HUD
+    box.style.left = Math.max(4, left) / zoom + 'px';
+    box.style.top = Math.max(4, Math.min(innerHeight - own.height - 4, at.top)) / zoom + 'px';
   }
   function attach(el, html) {
     el.removeAttribute('title');
@@ -82,8 +83,7 @@ function createTooltips(getSim) {
     if (sk.kind === 'blink') html += line(sk.rush ? `Rushes to a target within ${sk.base}m, or ${sk.base}m ahead` : sk.behind ? `Moves you behind a target within ${sk.base}m` : `Moves you ${sk.base}m`);
     if (sk.kind === 'reset') html += line(`Resets: ${sk.reset.map(other => sim.findSkill(other).name).join(', ')}`);
     if (v.petDamage) html += line(`Minion: ${span(v.petDamage)} damage every 2s, ${v.petHealth} health`, 'num');
-    const chosen = sk.subs.find(s => s.id === sim.character.subs[id]);
-    if (chosen) html += line(`${chosen.name}: ${chosen.desc}`, 'subline');
+    for (const s of pickedSubs(sim.character, sk)) html += line(`${s.name}: ${s.desc}`, 'subline');
     if (nextRank && v.rank && v.rank < SKILL_MAX) {
       const next = headline(sim.preview(id, v.rank + 1));
       if (next) html += line(`Next rank: ${next}`, 'next');

@@ -585,18 +585,21 @@ function createArt(THREE, scene, assets) {
     view.scale.y = view.scale.x * view.userData.low;
     if (view.userData.shine) view.userData.shine.material.opacity = 0.45 + Math.sin(time * 5) * 0.25;
   }
-  // Golden ones are gilded and lit; giants are simply enormous.
+  // Golden ones are gilded and lit; giants are simply enormous. A pack leader wears the colour of its trait.
+  const RARE_LOOK = { golden: [0xffc82e, 0.85, 0x4a3200, 0xffd34a, 1.18], raging: [0xff3018, 0.8, 0x801000, 0xff5030, 1.4],
+    mending: [0x5fe07a, 0.55, 0x0c3a12, 0x7dff8a, 1.4], stoneskin: [0x8a8078, 0.9, 0x4a4844, 0xcfd8e6, 1.45], bursting: [0xc050ff, 0.75, 0x52128a, 0xd07aff, 1.4] };
   function makeRare(g, rare, height) {
     if (rare === 'giant') return g.scale.multiplyScalar(1.65);
-    g.scale.multiplyScalar(1.18);
-    const gold = new THREE.Color(0xffc82e);
+    const [tint, mix, ember, halo, grown] = RARE_LOOK[rare] || RARE_LOOK.golden;
+    g.scale.multiplyScalar(grown);
+    const gold = new THREE.Color(tint);
     g.traverse(o => {
       if (!o.isMesh || !o.material?.color) return;
       o.material = o.material.clone();
-      o.material.color.lerp(gold, 0.85);
-      if (o.material.emissive) o.material.emissive.setHex(0x4a3200);
+      o.material.color.lerp(gold, mix);
+      if (o.material.emissive) o.material.emissive.setHex(ember);
     });
-    g.userData.shine = glow(g, 0xffd34a, Math.max(2, height * 2), 0, height * 0.6, 0, 0.6);
+    g.userData.shine = glow(g, halo, Math.max(2, height * 2), 0, height * 0.6, 0, 0.6);
   }
   function animateMonster(view, time, angry, m) {
     if (view.userData.model) return creatures.animate(view, time, angry, m);

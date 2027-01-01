@@ -1,6 +1,6 @@
 # Models and pictures in this folder
 
-Everything here is free. The packs are licensed CC0 (public domain), so credit is not required and given anyway.
+Everything here is free to share. The packs are licensed CC0 (public domain), so credit is not required and given anyway.
 The one exception is the icons, which **must** be credited.
 
 | Folder | Pack | Made by |
@@ -9,9 +9,10 @@ The one exception is the icons, which **must** be credited.
 | `monsters/` | Ultimate Monsters | Quaternius, quaternius.com |
 | `monsters/Wolf.gltf` | Ultimate Animated Animal Pack | Quaternius, quaternius.com |
 | `monsters/Tree01`, `Tree02` | Free Treant Pack | Tennessippi, tennessippistudios.itch.io |
-| `people/` | Universal Base Characters, Universal Animation Library, Modular Character Outfits - Fantasy (all Standard) | Quaternius, quaternius.com |
+| `people/` | Universal Base Characters, Universal Animation Library, Modular Character Outfits - Fantasy (Standard; the Knight, Noble and Wizard parts and the black Ranger painting from the paid Source version) | Quaternius, quaternius.com |
 | `weapons/` | KayKit Adventurers 2.0 (Free) | Kay Lousberg, kaylousberg.com |
 | `weapons/` (also) | Fantasy Weapons Bits 1.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `weapons/bee_*` | Made for this game in Blender; the weapons are reshaped from the two packs above (CC0) | - |
 | `sounds/` (`footstep_`, `impact`) | Impact Sounds | Kenney, kenney.nl |
 | `sounds/` (`knife`, `handle`, `cloth`) | RPG Audio | Kenney, kenney.nl |
 | `sounds/` (`click_`, `open_`) | Interface Sounds | Kenney, kenney.nl |

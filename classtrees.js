@@ -164,7 +164,7 @@ for (const [classId, id, name, kind, level, cd, range, base, perRank, icon, mana
   ['enchanter', 'skyfall', 'Skyfall Staff', 'aoe', 22, 14, 10, 1.8, 0.34, '🌩️', 35, 0, 'Your staff grows and crashes down.', { radius: 4.5, atTarget: true, freeze: 2 }],
   ['enchanter', 'lotus', 'Lotus Circle', 'aoe', 22, 18, 0, 0.4, 0.08, '🪷', 35, 0, 'A circle that hurts foes and heals you.', { radius: 4.5, zone: 8, selfHeal: 2, color: 0xff9ad0 }],
   ['enchanter', 'runestorm', 'Rune Field', 'aoe', 22, 16, 0, 0.5, 0.1, '🔯', 35, 0, 'Runes on the ground burn for 8s.', { radius: 5, zone: 8, color: 0x6fb8e8 }],
-  ['hunter', 'piercer', 'Piercing Arrow', 'damage', 12, 9, 13, 2.8, 0.5, '📌', 22, 0, 'An instant arrow that punches through.'],
+  ['hunter', 'piercer', 'Piercing Arrow', 'damage', 12, 9, 13, 2.8, 0.5, '📌', 22, 0, 'An instant arrow that flies its full range, through everything in its way.', { pierce: true }],
   ['hunter', 'spiketrap', 'Spike Trap', 'aoe', 22, 14, 0, 1.6, 0.3, '🦔', 25, 0, 'A trap of spikes that poisons.', { radius: 4, trap: true, poison: 0.3, color: 0x8a8a8a }],
   ['hunter', 'thornburst', 'Bramble Patch', 'aoe', 22, 16, 12, 0.5, 0.1, '🌵', 30, 0, 'Brambles slow and cut for 8s.', { radius: 4.5, atTarget: true, zone: 8, slow: 2, color: 0x5a8a3a }],
 ]) {

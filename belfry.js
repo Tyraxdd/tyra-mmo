@@ -147,7 +147,10 @@ function belfryTick(m, inside, dt, group, adds = []) {
   }
   const f = m.fight, say = text => { for (const a of inside) a.say(text); };
   m.freezeT = 0; m.slowT = 0;
-  if (!f.shut && (f.age = (f.age || 0) + dt) >= DOORS_SHUT_AFTER) { f.shut = true; say('The doors freeze shut behind you!'); }
+  if (!f.shut && (f.age = (f.age || 0) + dt) >= DOORS_SHUT_AFTER) {
+    if (m.allIn) { f.shut = true; say('The doors freeze shut behind you!'); }
+    else if (!f.waiting) { f.waiting = true; say('The doors wait for the rest of your group.'); }
+  }
   const hit = (test, damage, opts) => { for (const a of inside) if (test(a.p)) a.blast(damage, opts); };
   const near = (a, c, r) => Math.hypot(a.p.x - c.x, a.p.z - c.z) < r;
   const others = inside.filter(a => !a.tank), anyone = others.length ? others : inside;

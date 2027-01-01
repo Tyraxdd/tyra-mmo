@@ -8,9 +8,14 @@ const DOLL_LEFT = ['helmet', 'shoulders', 'chest', 'cloak', 'necklace', 'ring1',
 const DOLL_RIGHT = ['gloves', 'pants', 'boots', 'ring2', 'earring2', 'trinket1', 'trinket2'];
 const DOLL_HANDS = ['weapon', 'belt', 'offhand'];   // under the character
 
+let pressSlot = null;       // set by view.js: what a click on a hotbar slot does
 function createHud({ getSim, settings, onSettings, onChangeClass, portrait, picture, shot, party }) {
   const bestiary = createBestiaryUi({ getSim, shot });
-  const PANELS = ['talents', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party'];
+  const PANELS = ['talents', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
+  // five sizes for everything drawn over the game; the middle one is what it was designed at
+  const HUD_SIZES = [['Smallest', 0.75], ['Small', 0.87], ['Normal', 1], ['Large', 1.15], ['Largest', 1.3]];
+  const sizeHud = () => document.documentElement.style.setProperty('--hud', (HUD_SIZES[settings.hud ?? 2] || HUD_SIZES[2])[1]);
+  sizeHud();
   const tips = createTooltips(getSim);
   const statText = item => Object.entries(item.stats).map(([k, v]) => k === 'damage' ? `${item.range[0]}–${item.range[1]} weapon damage` : `+${v} ${STAT_NAMES[k]}`).join(', ') + (item.skill ? `, +${item.skill.n} to ${item.skill.name}` : '');
   let slots = [];
@@ -90,7 +95,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const node = sim.trees.flatMap(t => t.nodes).find(n => n.id === talent);
     const sk = sim.findSkill(talent);
     if (!node && !sk) {
-      info.innerHTML = `<span class="dim">Square talents unlock an extra spell; your trainer then raises its rank. Round ones are passive bonuses. Click one of your spells to pick its sub-talent.</span>`;
+      info.innerHTML = `<span class="dim">Square talents unlock an extra spell; your trainer then raises its rank. Round ones are passive bonuses. Click one of your spells to pick sub-talents: one at spell level 2, two at 4, three at 6.</span>`;
       return;
     }
     if (node) {
@@ -101,11 +106,16 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       if (!sk) return;
     } else info.innerHTML = tips.spell(sk.id);
     if (sk && c.ranks[sk.id]) {
-      const subs = element('subs', info);
+      const subs = element('subs', info), picked = chosenSubs(c, sk).map(s => s.id);
+      const level = spellRank(c, sk.id), slots = subSlots(level);
+      element('dim', subs).textContent = `Spell level ${level}. ` + (slots
+        ? `Choose up to ${slots} (${Math.min(picked.length, slots)}/${slots}). Click a chosen one to drop it.` : 'Sub-talents open at spell level 2.')
+        + (slots === 1 ? ' A second opens at level 4.' : slots === 2 ? ' A third opens at level 6.' : '');
       for (const s of sk.subs) {
-        const b = button(subs, `${s.name}: ${s.desc}`, () => sim.chooseSub(sk.id, s.id),
-          (c.ranks[sk.id] || 0) < SUB_RANK || c.level < SUB_LEVEL);
-        if (c.subs[sk.id] === s.id) b.className = 'chosen';
+        const resting = picked.indexOf(s.id) >= slots;      // chosen, but the spell's level no longer covers it
+        const b = button(subs, `${s.name}: ${s.desc}${resting ? ' (needs a higher spell level)' : ''}`, () => sim.chooseSub(sk.id, s.id),
+          !picked.includes(s.id) && picked.length >= slots);
+        if (picked.includes(s.id)) b.className = 'chosen';
       }
     }
   }
@@ -140,22 +150,23 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   }
   function renderStash() {
     const sim = getSim(), c = sim.character, el = panel('stash', 'Stash');
-    element('dim', el).textContent = 'Click an item to move it between your bag and the stash.';
-    const grid = (title, items, size, onClick) => {
+    element('dim', el).textContent = 'Click or drag an item to move it between your bag and the stash.';
+    const grid = (title, items, size, onClick, from, take) => {
       element('section', el).textContent = `${title} ${items.length}/${size}`;
       const g = element('grid', el);
       for (let i = 0; i < size; i++) {
         const item = items[i];
-        const b = button(g, '', () => onClick(item.id), !item);
-        b.className = 'cell' + (item ? ' has ' + item.rarity : '');
-        if (item) { b.innerHTML = `<span>${iconFor(item.slot, item)}</span>`; tips.attach(b, () => tips.item(item)); }
+        const b = button(g, '', () => { if (item) onClick(item.id); });
+        b.className = 'cell' + (item ? ' has ' + item.rarity : ' empty');
+        if (item) { b.innerHTML = `<span>${iconFor(item.slot, item)}</span>`; tips.attach(b, () => tips.item(item)); draggable(b, from, item); }
+        dropZone(b, d => { if (d.from === from) sim.arrange(d.id, i); else take(d); });
       }
     };
-    grid('Bag', c.bag, BAG_SIZE, id => sim.deposit(id));
-    grid('Stash', c.stash, STASH_SIZE, id => sim.withdraw(id));
+    grid('Bag', c.bag, BAG_SIZE, id => sim.deposit(id), 'bag', d => { if (d.from === 'stash') sim.withdraw(d.id); });
+    grid('Stash', c.stash, STASH_SIZE, id => sim.withdraw(id), 'stash', d => { if (d.from === 'bag') sim.deposit(d.id); });
   }
   // the quest log, and a conversation with someone who has a quest for you
-  const rewardText = q => `Reward: ${Math.round(q.xp * 100)}% of a level and ${q.coins} coins`;
+  const rewardText = q => !q.xp && !q.coins ? '' : `Reward: ${Math.round(q.xp * 100)}% of a level and ${q.coins} coins`;
   function renderQuests() {
     const sim = getSim(), el = panel('quests', 'Quest Log'), rows = sim.log.entries(), tracked = trackedQuest();
     if (!rows.length) element('dim', el).textContent = 'Nothing on your list. Explore further, or level up.';
@@ -215,6 +226,27 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
   }
   let selected = null;   // item id shown in the details box
+  // ---- dragging items about ----
+  let held = null;       // the item under the mouse: where it was picked up ('bag', 'equip', 'stash', 'offer'), and its id
+  addEventListener('dragstart', () => { held = null; }, true);
+  function draggable(el, from, item, place) {
+    el.draggable = true;
+    el.ondragstart = e => { held = { from, id: item.id, place }; e.dataTransfer.setData('text/plain', 'item:' + item.id); tips.hide(); };
+    el.ondragend = () => { held = null; };
+  }
+  // `take` answers to an item let go here
+  function dropZone(el, take) {
+    el.ondragover = e => { if (held) { e.preventDefault(); e.stopPropagation(); } };
+    el.ondrop = e => {
+      if (!held) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dropped = held;
+      held = null;
+      take(dropped);
+    };
+  }
+
   function renderBag() {
     const sim = getSim(), c = sim.character, s = sim.stats();
     const scroll = $('bag').scrollTop;
@@ -228,32 +260,44 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       b.innerHTML = item ? `<span>${iconFor(item.slot, item)}</span>` : type ? `<span>${iconFor(type)}</span><small>${type}</small>` : '';
       if (item) tips.attach(b, () => tips.item(item));
       else b.title = type || 'Empty bag slot';
-      b.disabled = !item;
+      if (!item) b.classList.add('empty');
       if (item) b.ondblclick = () => place ? sim.unequip(place) : sim.equip(item.id);
+      if (item) draggable(b, place ? 'equip' : 'bag', item, place);
+      return b;
     };
 
     element('section', el).textContent = 'Equipped';
     const doll = element('doll', el);
+    const wornCell = (parent, id) => dropZone(cell(parent, c.equip[id], EQUIP_SLOTS.find(x => x.id === id).type, id),
+      d => { if (d.from === 'bag' || d.from === 'equip') sim.equip(d.id, id); });
     const column = ids => {
       const col = element('dollcol', doll);
-      for (const id of ids) cell(col, c.equip[id], EQUIP_SLOTS.find(x => x.id === id).type, id);
+      for (const id of ids) wornCell(col, id);
     };
     column(DOLL_LEFT);
     const middle = element('dollmid', doll);
     element('portrait', middle).appendChild(portrait);
     const hands = element('dollhands', middle);
-    for (const id of DOLL_HANDS) cell(hands, c.equip[id], EQUIP_SLOTS.find(x => x.id === id).type, id);
+    for (const id of DOLL_HANDS) wornCell(hands, id);
+    dropZone(middle, d => { if (d.from === 'bag') sim.equip(d.id); });     // onto your own figure: wear it
     column(DOLL_RIGHT);
 
     element('section', el).textContent = `Bag ${c.bag.length}/${BAG_SIZE}  ·  ${c.coins} coins  ·  ${c.scrap} scrap`;
     const bag = element('grid', el);
-    for (let i = 0; i < BAG_SIZE; i++) cell(bag, c.bag[i], null, null);
+    for (let i = 0; i < BAG_SIZE; i++) dropZone(cell(bag, c.bag[i], null, null), d => {
+      if (d.from === 'bag') sim.arrange(d.id, i);
+      // dropped on another of its kind: trade places with it
+      else if (d.from === 'equip') {
+        if (c.bag[i] && c.bag[i].slot === c.equip[d.place]?.slot && sim.canWear(c.bag[i])) sim.equip(c.bag[i].id, d.place);
+        else sim.unequip(d.place);
+      }
+    });
 
     const info = element('details', el);
     const place = EQUIP_SLOTS.find(x => c.equip[x.id]?.id === selected)?.id;
     const item = place ? c.equip[place] : c.bag.find(it => it.id === selected);
     if (!item) {
-      info.innerHTML = '<span class="dim">Click an item to see it. Double-click to equip or remove.</span>';
+      info.innerHTML = '<span class="dim">Click an item to see it. Drag it, or double-click, to equip or remove.</span>';
     } else {
       info.innerHTML = `<b class="${item.rarity}">${item.name}${item.up ? ' +' + item.up : ''}</b> <span class="dim">${item.slot}${item.armorType ? ' · ' + item.armorType + (getSim().canWear(item) ? '' : ' (too heavy for you)') : ''}</span><br>${statText(item)}<br>`;
       if (place) button(info, 'Remove', () => sim.unequip(place));
@@ -285,6 +329,12 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       if (settings.quality === q) b.className = 'chosen';
     }
     element('dim', el).textContent = 'Low turns off shadows and small scenery and renders at a lower resolution.';
+    element('section', el).textContent = 'Interface size';
+    const sizes = element('row sizes', el);
+    HUD_SIZES.forEach(([name], i) => {
+      const b = button(sizes, name, () => { settings.hud = i; sizeHud(); onSettings(); renderSettings(); });
+      if ((settings.hud ?? 2) === i) b.className = 'chosen';
+    });
     element('section', el).textContent = 'Sound';
     for (const [key, name, usual] of [['sound', 'Effects', 0.6], ['ambience', 'Background', 0.4]]) {
       const line = element('row', el), text = element('', line), bar = document.createElement('input');
@@ -543,7 +593,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   let partySeen = '';
   function partyFrames() {
     const pt = party(), mates = pt?.frames || [], asked = pt?.invitation;
-    const key = JSON.stringify([mates.map(b => b.name), pt?.pending, pt?.members.map(m => m.name), pt?.online.map(o => o.name), asked?.from, pt?.full]);
+    const key = JSON.stringify([mates.map(b => b.name), pt?.trade?.asked, pt?.pending, pt?.members.map(m => m.name), pt?.online.map(o => o.name), asked?.from, pt?.full]);
     const box = $('allies');
     if (key !== partySeen) {
       partySeen = key;
@@ -552,6 +602,19 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
         const frame = element('frame ally', box);
         frame.innerHTML = `${classIcon(b.classId)}<div><span></span><i><b></b></i></div>`;
         frame.querySelector('span').textContent = b.name;
+        // clicking a portrait asks that player to trade
+        frame.title = `Trade with ${b.name}`;
+        frame.onclick = () => {
+          const trade = party()?.trade;
+          if (trade) trade.ask(b.pid);
+          else getSim().events.push({ type: 'msg', text: 'Bots do not trade.' });
+        };
+      }
+      if (pt?.trade?.asked) {
+        const ask = element('frame asked', box);
+        element('', ask).textContent = `${pt.trade.asked} wants to trade. Hold Alt to answer.`;
+        button(ask, 'Trade', () => party().trade?.answer(true));
+        button(ask, 'No', () => party().trade?.answer(false));
       }
       if (asked) {
         const ask = element('frame asked', box);
@@ -561,11 +624,88 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       }
       if (!$('party').hidden) renderParty();
     }
+    leaveButton(box);
+    tradeWindow(pt?.trade);
     mates.forEach((b, i) => {
       const frame = box.children[i], hp = b.sim.player.hp / b.sim.stats().maxHp;
       frame.querySelector('b').style.width = 100 * Math.max(0, Math.min(1, hp)) + '%';
       frame.classList.toggle('down', b.sim.player.deadT > 0);
     });
+  }
+
+  // In a dungeon, a way out beside the party frames. Pressed twice, so a stray click costs nothing.
+  let sureUntil = 0;
+  function leaveButton(frames) {
+    const b = $('leavedungeon'), sim = getSim(), sure = performance.now() < sureUntil;
+    b.hidden = !DUNGEONS[sim.area()] || !!sim.player.travel;
+    if (b.hidden) sureUntil = 0;
+    b.classList.toggle('beside', frames.children.length > 0);
+    b.classList.toggle('sure', sure);
+    const label = sure ? 'Click again to leave' : 'Leave dungeon';
+    if (b.textContent !== label) b.textContent = label;
+    b.onclick = () => {
+      if (performance.now() >= sureUntil) { sureUntil = performance.now() + 3000; return; }
+      sureUntil = 0;
+      getSim().exitDungeon();
+      b.blur();
+    };
+  }
+
+  // ---- trading ----
+  // Both put things up and accept; then the offers are locked and both confirm them.
+  let tradeSeen = null;       // what the open window shows
+  function tradeWindow(trade) {
+    const el = $('trade'), t = trade?.state;
+    if (!t) { if (tradeSeen !== null) { tradeSeen = null; el.hidden = true; tips.hide(); } return; }
+    // shut with the cross, Esc or another window: that calls the trade off
+    if (tradeSeen !== null && el.hidden) { tradeSeen = null; trade.cancel(); return; }
+    const c = getSim().character, key = JSON.stringify([t, c.bag.map(it => it.id), c.coins]);
+    if (tradeSeen === null) { closeAll(); el.hidden = false; }
+    if (key === tradeSeen) return;
+    tradeSeen = key;
+    const typing = document.activeElement?.id === 'tradecoins';
+    panel('trade', `Trade with ${t.them.name}`);
+    tips.hide();
+    const cell = (grid, item, onClick) => {
+      const b = button(grid, '', onClick || (() => {}));
+      b.className = 'cell' + (item ? ' has ' + item.rarity : ' empty');
+      if (!item) return b;
+      b.innerHTML = `<span>${iconFor(item.slot, item)}</span>`;
+      tips.attach(b, () => tips.item(item));
+      return b;
+    };
+    const sides = element('tradesides', el);
+    for (const [side, mine] of [[t.you, true], [t.them, false]]) {
+      const col = element('tradeside' + (side.sure ? ' sure' : side.ready ? ' ready' : ''), sides);
+      if (mine) dropZone(col, d => { if (d.from === 'bag') trade.item(d.id); });
+      element('section', col).textContent = mine ? 'You give' : `${side.name} gives`;
+      const grid = element('grid', col);
+      for (let i = 0; i < TRADE_ITEMS; i++) {
+        const item = side.items[i];
+        const b = cell(grid, item, mine && item ? () => trade.item(item.id) : null);
+        if (mine && item) draggable(b, 'offer', item);
+      }
+      const coins = element('tradecoinrow', col);
+      if (mine) {
+        const input = document.createElement('input');
+        Object.assign(input, { id: 'tradecoins', type: 'number', min: 0, max: c.coins || 0, value: side.coins });
+        input.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') input.blur(); };
+        input.onchange = () => trade.coins(Math.max(0, Math.floor(+input.value || 0)));
+        coins.append('Coins ', input, ` of ${c.coins || 0}`);
+        if (typing) input.focus();
+      } else coins.textContent = `Coins ${side.coins}`;
+      element('dim', col).textContent = side.sure ? 'Confirmed' : side.ready ? 'Accepted' : 'Still choosing';
+    }
+    element('section', el).textContent = 'Your bag (click or drag to offer)';
+    const bag = element('grid', el), offered = new Set(t.you.items.map(it => it.id));
+    for (const item of c.bag) if (!offered.has(item.id)) draggable(cell(bag, item, () => trade.item(item.id)), 'bag', item);
+    dropZone(el, d => { if (d.from === 'offer') trade.item(d.id); });      // dragged out of your offer: taken back
+    const foot = element('tradefoot', el);
+    element('dim', foot).textContent = t.locked ? 'Check both sides, then confirm. Changing either offer starts over.'
+      : 'Step 1 of 2: accept when both offers look right.';
+    if (!t.locked) button(foot, t.you.ready ? 'Waiting for them...' : 'Accept', () => trade.accept(), t.you.ready);
+    else button(foot, t.you.sure ? 'Waiting for them...' : t.open ? 'Confirm trade' : 'Look it over...', () => trade.confirm(), t.you.sure || !t.open);
+    button(foot, 'Cancel', closeAll);
   }
 
   // ---- hotbar ----
@@ -576,7 +716,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     bar.innerHTML = '';
     tips.hide();
     slots = sim.character.bar.map((id, i) => {
-      const b = button(bar, '', () => getSim().cast(i, true));
+      const b = button(bar, '', () => (pressSlot || (n => getSim().cast(n, true)))(i));
       b.innerHTML = `<small>${i + 1}</small>` + (id ? `<span>${ICONS[id]}</span><i></i><em></em>` : '');
       b.className = id ? 'slot' : 'slot empty';
       b.draggable = !!id;
@@ -715,6 +855,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       $('tName').textContent = t.champion || t.def.name;
       $('tLevel').textContent = t.level;
       $('tHp').style.width = 100 * t.hp / t.maxHp + '%';
+      showDebuffs($('tDebuffs'), t);
       $('tHpText').textContent = `${Math.ceil(t.hp)} / ${t.maxHp}`;
     }
     if (c.bar.join() !== builtBar) buildHotbar();   // e.g. after a talent reset
@@ -743,7 +884,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
     const goal = sim.quest(), followed = trackedQuest();
     tracker.hidden = !goal && !followed;
-    const text = followed ? `<b>${followed.name}</b>${followed.task}<small>${rewardText(followed)} · L: quest log</small>`
+    const text = followed ? `<b>${followed.name}</b>${followed.task}<small>${rewardText(followed) ? rewardText(followed) + ' · ' : ''}L: quest log</small>`
       : goal ? `<b>Travel</b>Head to ${goal.name}<small>Levels ${goal.levels}</small>` : '';
     if (tracker.dataset.text !== text) tracker.innerHTML = tracker.dataset.text = text;
     tips.refresh();

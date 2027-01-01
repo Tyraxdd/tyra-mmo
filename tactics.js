@@ -202,6 +202,11 @@ function settle(m) { m.fight = null; m.dash = null; m.shell = 0; m.fled = false;
 const RARES = {
   golden: { chance: 1 / 300, hp: 4, xp: 5, kills: 25, trophy: 0.25, label: 'Golden' },
   giant: { chance: 1 / 180, hp: 6, xp: 6, kills: 10, trophy: 0.1, label: 'Giant' },
+  // pack leaders never just turn up: they gather a pack of their own (formPack below)
+  raging: { chance: 0, hp: 3.5, xp: 4, kills: 5, trophy: 0.08, label: 'Raging', lead: 'Its pack hits far harder while it lives.' },
+  mending: { chance: 0, hp: 3.5, xp: 4, kills: 5, trophy: 0.08, label: 'Mending', lead: 'It heals its pack. Bring it down first.' },
+  stoneskin: { chance: 0, hp: 2.5, xp: 4, kills: 5, trophy: 0.08, label: 'Stoneskin', lead: 'Nearly unhurt while its pack stands.' },
+  bursting: { chance: 0, hp: 3.5, xp: 4, kills: 5, trophy: 0.08, label: 'Bursting', lead: 'Each of its pack bursts as it falls. Step away.' },
 };
 function rollRare(m, force) {
   let roll = Math.random();
@@ -210,4 +215,42 @@ function rollRare(m, force) {
   m.maxHp = Math.round(m.fullHp * (m.rare ? RARES[m.rare].hp : 1));
   if (m.maxHp !== was) m.hp = m.maxHp;
   return m.rare;
+}
+
+// ---- special packs ----
+// Every so often a leader calls three of its neighbours together somewhere in the hunting ground.
+// `first`, `next`: seconds until one gathers. `stays`: how long it waits to be found.
+const PACK_TIMES = { first: [60, 120], next: [150, 260], stays: 300 };
+const PACK_BURST = { time: 1.4, radius: 3.5, share: 0.14 };
+const LEADS = Object.keys(RARES).filter(k => RARES[k].lead);
+const ordinary = m => !m.champion && !m.event && !m.summon && !m.def.boss && !m.def.still && !m.rare && m.pack === undefined && m.deadT <= 0 && !m.angry;
+
+// Gathers a pack in `zone`, a walk away from `near`. Returns its members, the leader first, or null.
+function formPack(monsters, zone, near, trait = LEADS[Math.random() * LEADS.length | 0]) {
+  const free = monsters.filter(m => m.area === zone && ordinary(m));
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const leaders = free.filter(m => apart(m, near) > 25 && apart(m, near) < 70);
+  const leader = leaders[Math.random() * leaders.length | 0];
+  if (!leader) return null;
+  const crew = free.filter(m => m !== leader && apart(m, leader) < 60).sort((a, b) => apart(a, leader) - apart(b, leader)).slice(0, 3);
+  if (crew.length < 3) return null;
+  const pack = [leader, ...crew];
+  pack.forEach((m, i) => {
+    m.was = { homeX: m.homeX, homeZ: m.homeZ, dmg: m.dmg };
+    if (i) {
+      const a = i * Math.PI * 2 / 3, at = clampToWorld(leader.x + Math.cos(a) * 3, leader.z + Math.sin(a) * 3);
+      Object.assign(m, { ...at, homeX: at.x, homeZ: at.z, stroll: null, lead: leader.id });
+    }
+    m.pack = 'lead-' + leader.id;
+    m.dmg *= i ? (trait === 'raging' ? 1.6 : 1) : 1.3;
+    m.burst = trait === 'bursting';
+  });
+  rollRare(leader, trait);
+  leader.hp = leader.maxHp;
+  return pack;
+}
+// A member goes back to being an ordinary creature of its own spot.
+function leavePack(m) {
+  if (!m.was) return;
+  Object.assign(m, m.was, { was: null, pack: undefined, lead: null, burst: false });
 }

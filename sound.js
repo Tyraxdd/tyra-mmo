@@ -23,6 +23,13 @@ const SOUNDS = (() => {
     pickup: [['handleSmallLeather'], 0.7],                      dodge: [['cloth1', 'cloth2'], 0.8],
     step_grass: [many('footstep_grass_00', [0, 1, 2, 3]), 0.22], step_stone: [many('footstep_concrete_00', [0, 1, 2, 3]), 0.16],
     step_snow: [many('footstep_snow_00', [0, 1, 2, 3]), 0.25],
+    // the great spells: heavier layers, mostly the same recordings pitched well down
+    draw: [['cloth1', 'cloth2'], 0.9, 0.55],                    string: [['blade_01', 'blade_02'], 0.75, 0.75],
+    thud: [many('impactSoft_heavy_00', [0, 1]), 0.9, 0.5],      rumble: [['stones_01', 'stones_02'], 0.8, 0.5],
+    roar: [['spell_fire_06'], 0.8, 0.5],                        deep: [['spell_01', 'spell_02'], 0.75, 0.45],
+    crack: [many('impactGlass_medium_00', [0, 2]), 0.6, 0.55],  toll: [['impactBell_heavy_000'], 0.6, 0.7],
+    chime: [['magic4'], 0.6, 0.7],                              gather: [['magic7'], 0.4, 0.45],
+    slash: [['knifeSlice', 'knifeSlice2'], 0.75, 0.65],
     click: [['click_002'], 0.4],                                open: [['open_001'], 0.35],
   };
 })();
@@ -93,10 +100,29 @@ function createSound(settings) {
   const look = id => (typeof SPELL_FX !== 'undefined' && SPELL_FX[id]) || ['fire', 'fireball'];
   const BLOWS = ['slash', 'bigslash', 'twin', 'execute', 'punch'];
 
+  // The weight behind a great spell, by its stance: [sound, seconds after it goes off].
+  // The leaping ones land a fifth of a second late, with the figure on screen.
+  const GREAT = {
+    snipe: [['string', 0], ['thud', 0.02]],            skyshot: [['string', 0], ['chime', 0.05], ['thud', 0.05]],
+    overhead: [['roar', 0.2], ['thud', 0.22]],         thrust: [['deep', 0], ['crack', 0.03]],
+    rise: [['toll', 0], ['chime', 0.12]],              slam: [['slash', 0.1], ['rumble', 0.22], ['thud', 0.22]],
+    pounce: [['slash', 0.14], ['thud', 0.22]],         spin: [['slash', 0], ['slash', 0.15], ['slash', 0.3]],
+  };
+  function great(ev, loud) {
+    const pose = typeof BIG_SPELLS !== 'undefined' && BIG_SPELLS[ev.id];
+    if (!pose) return;
+    const [theme] = look(ev.id), fiery = SCHOOL[theme] === 'fire';
+    // those cast from overhead were gathered there already: they are thrown at once
+    for (const [name, delay] of GREAT[pose]) play(name, loud, pose === 'overhead' && CAST_TIME[ev.id] ? delay - 0.2 : delay);
+    // and what arrives, when the shot or bolt gets there
+    if (ev.type === 'bolt' && ev.time > 0.05) play(fiery ? 'roar' : 'thud', loud * 0.8, ev.time + 0.05);
+  }
+
   // Something the rules reported. `other` is another player's: heard more faintly, like their spell effects.
   function event(ev, player, other) {
     const share = other ? (settings.others ?? 0.4) * 0.7 : 1;
     const from = at => share * (at && at.x !== undefined ? near(at, player) : 1);
+    if (ev.type === 'bolt' || ev.type === 'land' || ev.type === 'cast') great(ev, from(ev.from && ev.type === 'bolt' ? ev.from : ev));
     if (ev.type === 'bolt') {
       if (ev.id === 'spit') return play('spit', from(ev.from));
       const [theme, kind] = look(ev.id), school = SCHOOL[theme];
@@ -127,7 +153,12 @@ function createSound(settings) {
       seen.walked = 0;
       play(sim.area() === 'town' || tile.dungeon ? 'step_stone' : tile.biome === 1 ? 'step_snow' : 'step_grass');
     }
-    if (p.casting && p.casting !== seen.casting) play('charge');
+    if (p.casting && p.casting !== seen.casting) {
+      const pose = typeof BIG_SPELLS !== 'undefined' && BIG_SPELLS[p.casting.id];
+      play('charge');
+      if (pose === 'snipe' || pose === 'skyshot') play('draw');       // the string going back
+      else if (pose) play('gather', 1, 0.1);
+    }
     if (p.swings !== seen.swings) play('swing', 0.7);
     if (p.dash && !seen.dash) play('dodge');
     if (p.hp < seen.hp - sim.stats().maxHp * 0.02) play('hurt');

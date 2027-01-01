@@ -46,6 +46,36 @@ const playing = () => [...clients].filter(c => c.sim);
 const tell = (client, data) => client.conn.send(JSON.stringify(data));
 const note = (client, text) => client.sim && client.sim.events.push({ type: 'msg', text });
 
+// ---- hotfixes ----
+// Spell numbers from tuning.json, applied while everyone plays. Pushing that file to GitHub is enough: it is read
+// from there (config.tuning: another address, or "local" to read this copy's own file), with no restart.
+const TUNING_URL = 'https://raw.githubusercontent.com/Tyraxdd/tyra-mmo/main/tuning.json';
+const localTuning = path.join(__dirname, '..', 'tuning.json');
+let tuning = { spells: {} }, tuningText = '';
+function useTuning(text) {
+  const data = JSON.parse(text.replace(/^\uFEFF/, '')), spells = data.spells || {}, now = JSON.stringify(spells);
+  const first = !tuningText;
+  if (now === tuningText) return;
+  const changed = game.applyTuning(data);
+  tuningText = now; tuning = { spells };
+  if (changed.length || !first) console.log(`Hotfix: ${changed.join(', ') || 'back to the shipped numbers'}`);
+  for (const client of online()) {
+    tell(client, { t: 'tune', data: tuning });
+    if (!first) note(client, 'The spells have been adjusted.');
+  }
+}
+let fetched = false;
+async function readTuning() {
+  try {
+    if (config.tuning !== 'local') {
+      const answer = await fetch(config.tuning || TUNING_URL, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      if (answer.ok) { useTuning(await answer.text()); fetched = true; return; }
+    }
+  } catch (e) { if (!(e instanceof TypeError || e.name === 'TimeoutError')) console.error('Hotfix file not used:', e.message); }
+  // GitHub cannot be reached: this copy's own file, unless a newer one has already been taken from there
+  if (!fetched) try { useTuning(fs.readFileSync(localTuning, 'utf8')); } catch (e) { console.error('Hotfix file not used:', e.message); }
+}
+
 // ---- parties ----
 const newParty = leader => ({ leader, humans: [leader], crew: null });
 const size = party => party.humans.length + (party.crew?.bots.length || 0);
@@ -141,6 +171,60 @@ function kick(client, name) {
   if (other) { note(other, 'You were removed from the party.'); leaveParty(other, true); }
 }
 
+// ---- trading ----
+// Only between two players of one party who stand together. The rules are in trade.js.
+const near = (a, b, reach) => {
+  const p = a.sim.player, q = b.sim.player;
+  return a.party === b.party && p.deadT <= 0 && q.deadT <= 0 && !p.travel && !q.travel && a.sim.area() === b.sim.area() && Math.hypot(p.x - q.x, p.z - q.z) <= reach;
+};
+function endTrade(client, why) {
+  const trade = client.trade;
+  if (!trade) return;
+  for (const side of [trade.a, trade.b]) { side.trade = null; if (why) note(side, why); }
+}
+function trading(client, m) {
+  const trade = client.trade, now = Date.now(), name = client.sim.character.name;
+  if (m.do === 'ask') {
+    const other = playing().find(o => o !== client && o.pid === m.pid);
+    if (!other) return note(client, 'Bots do not trade.');
+    const who = other.sim.character.name;
+    if (other.party !== client.party) return note(client, `Invite ${who} to your party first.`);
+    if (trade || other.trade) return note(client, `${trade ? 'You are' : who + ' is'} already trading.`);
+    if (!near(client, other, game.TRADE_REACH)) return note(client, `Stand closer to ${who} to trade.`);
+    other.tradeAsk = { from: client, until: now + 30000 };
+    return note(client, `Trade request sent to ${who}.`);
+  }
+  if (m.do === 'answer') {
+    const ask = client.tradeAsk;
+    client.tradeAsk = null;
+    if (!ask || ask.until < now || !ask.from.sim || trade || ask.from.trade) return;
+    if (m.yes !== true) return note(ask.from, `${name} does not want to trade.`);
+    if (!near(client, ask.from, game.TRADE_REACH)) return note(client, 'You are too far apart to trade.');
+    client.trade = ask.from.trade = { a: ask.from, b: client, rules: game.createTrade([ask.from.sim, client.sim]) };
+    return;
+  }
+  if (!trade) return;
+  const n = trade.a === client ? 0 : 1, rules = trade.rules;
+  if (m.do === 'cancel') return endTrade(client, `${name} cancelled the trade.`);
+  if (m.do === 'item' && int(m.id, 0, 1e9)) rules.item(n, m.id);
+  else if (m.do === 'coins') rules.coins(n, m.amount);
+  else if (m.do === 'accept') rules.accept(n, now);
+  else if (m.do === 'confirm') {
+    const result = rules.confirm(n, now);
+    if (result === 'done') { endTrade(client); save(); }
+    else if (result) for (const side of [trade.a, trade.b]) note(side, result);
+  }
+}
+// walking off, falling, travelling or leaving the party ends it
+function watchTrades() {
+  for (const client of playing()) {
+    const trade = client.trade;
+    if (!trade || trade.a !== client) continue;
+    if (!near(trade.a, trade.b, game.TRADE_REACH + 4)) endTrade(client, 'Trade cancelled: you are no longer together.');
+    else trade.rules.check();
+  }
+}
+
 // ---- joining and leaving the world ----
 function enter(client, slot) {
   const saved = client.account.slots[slot];
@@ -152,12 +236,14 @@ function enter(client, slot) {
   client.sim.remoteControl();
   Object.assign(client, { epoch: 1, allow: 1, at: { x: client.sim.player.x, z: client.sim.player.z }, said: [] });
   writer.players.set(client.sim.player, client.pid);
-  Object.assign(client, { seen: new Map(), sent: {}, ticks: 0, travelT: 0, wantsBots: false, invite: null });
+  Object.assign(client, { seen: new Map(), sent: {}, ticks: 0, travelT: 0, wantsBots: false, invite: null, trade: null, tradeAsk: null });
   tell(client, { t: 'joined', pid: client.pid, character: client.sim.character });
   note(client, 'Welcome to Tyra MMO. The north gate leads to the meadow.');
 }
 function exit(client) {
   if (!client.sim) return;
+  endTrade(client, `${client.sim.character.name} left: trade cancelled.`);
+  client.tradeAsk = null;
   keep(client);
   leaveParty(client, true);
   disbandCrew(client.party);
@@ -190,12 +276,13 @@ const KINDS = {
   slot: v => int(v, 0, BAR_SLOTS - 1), id: v => int(v, 0, 1e9), word, flag: v => typeof v === 'boolean',
   maybe: v => v === undefined || v === null || word(v), number: v => Number.isFinite(v) && Math.abs(v) < 1e5,
   early: v => v === undefined || v === null || typeof v === 'boolean',
+  spot: v => v === undefined || v === null || (Number.isFinite(v) && Math.abs(v) < 1e5),
 };
 const COMMANDS = {
-  cast: ['slot', 'early'], moveTo: ['number', 'number'], dodge: [], nextTarget: [], interact: [], enterDungeon: ['flag'],
+  cast: ['slot', 'early', 'spot', 'spot'], moveTo: ['number', 'number'], dodge: [], nextTarget: [], interact: [], enterDungeon: ['flag'],
   usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'],
-  swapSlots: ['slot', 'slot'], placeSkill: ['slot', 'word'], clearSlot: ['slot'], equip: ['id', 'maybe'], unequip: ['word'], discard: ['id'],
-  salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setTitle: ['maybe'], teleport: ['word'],
+  swapSlots: ['slot', 'slot'], placeSkill: ['slot', 'word'], clearSlot: ['slot'], equip: ['id', 'maybe'], arrange: ['id', 'number'], unequip: ['word'], discard: ['id'],
+  salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setTitle: ['maybe'], teleport: ['word'], exitDungeon: [],
 };
 function command(client, name, args) {
   const sim = client.sim, p = sim.player;
@@ -243,6 +330,7 @@ function signIn(client, m) {
   if (online().length >= MOST_PLAYERS) return refuse(client, 'The server is full.');
   client.account = account;
   tell(client, { t: 'welcome', id: account.id });
+  tell(client, { t: 'tune', data: tuning });
   sendSlots(client);
 }
 
@@ -307,6 +395,7 @@ function receive(client, text) {
   else if (m.t === 'answer') answer(client, !!m.yes);
   else if (m.t === 'kick') kick(client, String(m.who).slice(0, 24));
   else if (m.t === 'leave') leaveParty(client);
+  else if (m.t === 'trade' && client.sim) trading(client, m);
 }
 
 const strikes = new Map();      // failed sign-ins by address
@@ -405,7 +494,7 @@ function snapshot(client, events) {
   ].filter(o => o.party === party || o.sim.area() === area);
   const data = {
     t: 's', at: stamp, wait: shared(), mv: client.epoch, p: writer.fields(p), cds: sim.potionCds, m, gone,
-    d: writer.write(sim.drops.filter(d => (d.owner === undefined || d.owner === party) && Math.abs(d.x - p.x) < SIGHT && Math.abs(d.z - p.z) < SIGHT).map(d => ({ id: d.id, x: d.x, z: d.z, item: d.item }))),
+    d: writer.write(sim.drops.filter(d => (d.owner === undefined || d.owner === party) && (d.only === undefined || d.only === sim.character.name) && Math.abs(d.x - p.x) < SIGHT && Math.abs(d.z - p.z) < SIGHT).map(d => ({ id: d.id, x: d.x, z: d.z, item: d.item }))),
     z: writer.write(sim.zones), o: writer.write(sim.orbs), h: writer.write(sim.hazards),
     ev: events,
     others: others.map(o => ({ pid: o.pid, p: placed(o, writer.fields(o.sim.player)), maxHp: o.sim.stats().maxHp, z: writer.write(o.sim.zones), o: writer.write(o.sim.orbs) })),
@@ -421,6 +510,8 @@ function snapshot(client, events) {
       invite: client.invite && client.invite.until > Date.now() ? client.invite.from.sim?.character.name : null,
       online: playing().filter(o => o !== client && o.party !== party).map(o => ({ name: o.sim.character.name, classId: o.sim.character.classId, id: o.account.id })),
     }),
+    trade: fresh(client, 'trade', client.trade ? client.trade.rules.view(client.trade.a === client ? 0 : 1, Date.now()) : null),
+    asked: fresh(client, 'asked', client.tradeAsk && client.tradeAsk.until > Date.now() ? client.tradeAsk.from.sim?.character.name ?? null : null),
   };
   if (client.ticks++ % 4 === 0 || events.some(e => e.e.type === 'saved')) data.c = fresh(client, 'c', sim.character);
   return data;
@@ -430,6 +521,7 @@ let last = Date.now(), owed = 0, stamp = Date.now();
 // How far behind the server everybody draws the world: the same for all, so that all see the same moment.
 const shared = () => Math.round(Math.min(300, Math.max(120, ...playing().map(c => (c.rtt || 0) / 2 + 80))));
 function step(dt) {
+  watchTrades();
   for (const client of playing()) client.sim.update(dt);
   for (const client of playing()) if (client.party.leader === client) client.party.crew?.update(dt);
   for (const client of playing()) {
@@ -466,6 +558,8 @@ setInterval(save, 5000);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => { save(); console.log('Saved. Closing.'); process.exit(0); });
 process.on('uncaughtException', e => { console.error(e); save(); process.exit(1); });
 
+readTuning();
+setInterval(readTuning, config.tuning === 'local' ? 5000 : 60000);
 server.listen(PORT, () => {
   console.log(`Tyra MMO server, version ${BUILD}`);
   console.log(`Listening on port ${PORT}. Invite code for new accounts: ${config.password}`);

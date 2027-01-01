@@ -63,10 +63,25 @@ function createQuestLog(c, emit, gainXp) {
   }
   function progress(q) {
     const got = c.quests[q.id];
-    if (++got.n < need(q)) return;
+    if (++got.n < need(q)) { emit('msg', { text: `: ${got.n}/${need(q)}` }); return; }
     if (!q.to) return finish(q);
     got.state = 'ready';
     emit('msg', { text: `${q.name}: done. Return to ${NPCS.find(n => n.id === q.to).name}.` });
+  }
+
+  // Nothing under way: say what comes next. Either a zone with quests you have not set foot in, or the level you need.
+  function ahead() {
+    const open = list.filter(q => !state(q) && !stale(q));
+    const zoneName = id => TILES.find(t => t.id === id).name;
+    const row = (id, name, task, area) => ({ id, name, task, area, level: c.level, coins: 0, xp: 0, npc: null, champion: null, rank: 2 });
+    const waiting = open.filter(q => q.zone && q.level <= c.level).sort((a, b) => b.level - a.level)[0];
+    if (waiting) return row('onward', 'Onward', `Travel to ${zoneName(waiting.zone)}: there is work waiting (M).`, waiting.zone);
+    const next = Math.min(...open.filter(q => q.level > c.level).map(q => q.level));
+    // past the last quest there is still the top level to reach
+    const goal = Number.isFinite(next) ? next : MAX_LEVEL;
+    if (goal <= c.level) return null;
+    const grounds = TILES.filter(t => t.levels && Number(t.levels.split('-')[0]) <= c.level).pop() || TILES.find(t => t.levels);
+    return row('grow', 'Grow Stronger', `Reach level ${goal}${Number.isFinite(next) ? ' for your next quest' : ''} (you are ${c.level}). Hunt in ${grounds.name}.`, grounds.id);
   }
 
   return {
@@ -120,6 +135,7 @@ function createQuestLog(c, emit, gainXp) {
           area: target ? 'town' : q.zone || q.goal.kill || (q.goal.boss ? (q.goal.boss === 'wraith' ? 'belfry' : 'hive') : null), champion: q.goal.champion ? q.goal.name : null,
           rank: (q.id === 'welcome' ? 0 : got?.state === 'ready' ? 1 : q.id === 'mentor' || q.goal.boss ? 2 : 3) });
       }
+      if (!rows.length) { const next = ahead(); if (next) rows.push(next); }
       return rows.sort((a, b) => a.rank - b.rank || b.level - a.level);
     },
     done: () => list.filter(q => state(q) === 'done').map(q => q.name),

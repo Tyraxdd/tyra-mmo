@@ -4,6 +4,9 @@
 
 const EVENT_TIMES = { first: [150, 240], next: [420, 600], stays: 240 };
 const HORDE_SIZE = 18;
+// The first grounds are for levelling in peace: no hordes or world bosses march into them.
+const PEACEFUL_ZONES = 5;
+const peaceful = zone => ZONE_NAMES.indexOf(TILES.find(t => t.id === zone)?.name) < PEACEFUL_ZONES;
 // A world boss is a fight for two or more. Alone, you barely scratch it, unless you are far stronger than it.
 const BOSS_PARTY = 2, BOSS_OVERLEVEL = 10, BOSS_ALONE = 0.1;
 // One world boss for each ground: its name, the creature it is an enormous one of, and its third move.

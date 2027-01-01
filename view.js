@@ -39,6 +39,9 @@ const store = (key, value) => {
   function wornBy(character) {
     const { equip, classId } = character, worn = {};
     for (const slot of ARMOR_SLOTS) if (equip[slot]) worn[slot] = equip[slot].armorType;
+    // higher gear is finer armor; `dye` is where a player's own colours will come from
+    for (const slot of [...ARMOR_SLOTS, 'cloak']) if (equip[slot]?.level >= HIGH_LEVEL) (worn.high ||= {})[slot] = true;
+    if (character.look?.dye) worn.dye = character.look.dye;
     if (equip.weapon) { worn.weapon = CLASSES[classId].weapon; worn.weaponLook = lookOf(equip.weapon); }
     if (worn.weapon && TREES[classId].some(t => t.nodes.some(n => n.fx?.dual && character.ranks[n.id]))) worn.weapon = 'Twin Swords';
     if (equip.cloak) worn.cloak = true;
@@ -1292,6 +1295,12 @@ const store = (key, value) => {
     // the click that locked the mouse does nothing else
     if (locked ? wasFree || rig.combo || e.button !== 0 : rig.dragged) return;
     mouse = locked ? aim() : { x: e.clientX, y: e.clientY };
+    if (aiming !== null) {
+      const slot = aiming, spot = e.button === 0 && aimSpot(sim.skillInfo(sim.character.bar[slot]).sk.range);
+      stopAiming();
+      if (spot) sim.cast(slot, true, spot.x, spot.z);
+      return;
+    }
     pointerRay();
     const alive = views.filter((v, i) => v && v?.visible && sim.monsters[i].deadT <= 0);
     let hit = ray.intersectObjects(alive, true)[0];
@@ -1302,13 +1311,59 @@ const store = (key, value) => {
     else if (npc && dist(sim.player, npc) <= INTERACT_RANGE) sim.interact(npc);
     else sim.setTarget(null);
   });
+  // ---- aiming area spells, top down ----
+  // The spell's circle follows the mouse; a click casts it there. Esc, a right click or the same key puts it away.
+  let aiming = null;        // the hotbar slot being aimed
+  const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const ringOf = (inner, opacity) => {
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, 1, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.renderOrder = 5;
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  };
+  const aimRing = ringOf(0.93, 0.95), aimFill = ringOf(0, 0.2), reachRing = ringOf(0.992, 0.35);
+  function stopAiming() { aiming = null; }
+  // where the mouse points on the ground, brought back within the spell's reach
+  function aimSpot(range) {
+    pointerRay();
+    const at = ray.ray.intersectPlane(aimPlane, new THREE.Vector3());
+    if (!at) return null;
+    const p = sim.player, far = Math.hypot(at.x - p.x, at.z - p.z), k = far > range ? range / far : 1;
+    return { x: p.x + (at.x - p.x) * k, z: p.z + (at.z - p.z) * k };
+  }
+  function slotPressed(slot) {
+    const id = sim.character.bar[slot];
+    if (!id) return;
+    const info = sim.skillInfo(id);
+    if (behind() || !info.sk.atTarget || !info.rank) { stopAiming(); return sim.cast(slot, true); }
+    aiming = aiming === slot ? null : slot;
+  }
+  pressSlot = slot => slotPressed(slot);
+  function syncAim() {
+    const id = aiming !== null && sim ? sim.character.bar[aiming] : null;
+    if (aiming !== null && (!id || behind() || watch.on || sim.player.deadT > 0 || sim.player.travel || hud.openPanel())) stopAiming();
+    const info = aiming === null ? null : sim.skillInfo(id), spot = info && aimSpot(info.sk.range);
+    for (const mesh of [aimRing, aimFill, reachRing]) mesh.visible = !!spot;
+    renderer.domElement.style.cursor = spot ? 'crosshair' : '';
+    if (!spot) return;
+    const color = CLASSES[sim.character.classId].color;
+    for (const mesh of [aimRing, aimFill, reachRing]) mesh.material.color.setHex(color).lerp(new THREE.Color(0xffffff), 0.45);
+    for (const mesh of [aimRing, aimFill]) { mesh.position.set(spot.x, 0.12, spot.z); mesh.scale.setScalar(info.radius); }
+    reachRing.position.set(sim.player.x, 0.1, sim.player.z);
+    reachRing.scale.setScalar(info.sk.range);
+  }
+  addEventListener('pointermove', e => { if (!behind()) mouse = { x: e.clientX, y: e.clientY }; });
+  renderer.domElement.addEventListener('contextmenu', e => { if (aiming !== null) { e.preventDefault(); stopAiming(); } });
+
   addEventListener('blur', () => keys.clear());
   addEventListener('keydown', e => {
     if (!sim || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (watch.on) return watch.key(k);
     // One press, one cast: holding the key down does not repeat it.
-    if (k >= '1' && k <= String(BAR_SLOTS)) { if (!e.repeat) sim.cast(+k - 1, true); }
+    if (k >= '1' && k <= String(BAR_SLOTS)) { if (!e.repeat) slotPressed(+k - 1); }
     else if (k === 'f') { if (sim.nearestDrop()) sim.pickup(); else sim.interact(); }
     else if (k === 'q') sim.usePotion('health');
     else if (k === 'z') { if (!e.repeat) sim.player.drawn = !sim.player.drawn; }     // draw or put away the staff
@@ -1326,7 +1381,8 @@ const store = (key, value) => {
     else if (k === 'k') hud.toggleMeter();
     else if (k === 'p') hud.toggle('party');
     else if (k === 'escape') {
-      if (hud.openPanel()) hud.closeAll();
+      if (aiming !== null) stopAiming();
+      else if (hud.openPanel()) hud.closeAll();
       else if (sim.player.target) sim.setTarget(null);
       else hud.toggle('settings');
     } else if (k === 'tab') { e.preventDefault(); sim.nextTarget(); }
@@ -1377,7 +1433,8 @@ const store = (key, value) => {
     const name = watch.on ? '' : titleName(sim.character);
     if (name && !myTitle) { myTitle = element('plate'); myTitle.classList.add('mine'); }
     if (!myTitle) return;
-    const s = project(p.x, 2.9, p.z);
+    // top down your bars sit there, so the title moves up
+    const s = project(p.x, settings.camera === 'top' ? 3.9 : 2.9, p.z);
     myTitle.style.display = name && s.visible && p.deadT <= 0 ? '' : 'none';
     if (!name) return;
     if (myTitle.dataset.title !== name) {
@@ -1389,6 +1446,31 @@ const store = (key, value) => {
     place(myTitle, s);
   }
 
+  // Top down: your health, mana and stamina just over your head, where your eyes are.
+  let selfBars = null;
+  function drawSelfBars() {
+    const show = !watch.on && settings.camera === 'top' && sim.player.deadT <= 0 && $('picker').hidden;
+    if (!selfBars) {
+      if (!show) return;
+      selfBars = element('selfbars');
+      selfBars.innerHTML = '<div class="hp"><b></b><u></u></div><div class="mana"><b></b></div><div class="stamina"></div>';
+    }
+    selfBars.style.display = show ? '' : 'none';
+    if (!show) return;
+    const p = sim.player, s = sim.stats(), [hp, mana, stamina] = selfBars.children, most = sim.maxDodges();
+    hp.firstChild.style.width = 100 * Math.max(0, p.hp) / s.maxHp + '%';
+    hp.lastChild.style.width = Math.min(100, 100 * (p.shield || 0) / s.maxHp) + '%';
+    hp.classList.toggle('low', p.hp < s.maxHp * 0.3);
+    mana.firstChild.style.width = 100 * p.mana / manaMax(sim.character.level) + '%';
+    while (stamina.children.length < most) stamina.appendChild(document.createElement('i')).appendChild(document.createElement('b'));
+    while (stamina.children.length > most) stamina.lastChild.remove();
+    [...stamina.children].forEach((pip, i) => {
+      pip.classList.toggle('full', i < p.dodges);
+      pip.firstChild.style.width = i < p.dodges ? '100%' : i === p.dodges ? 100 * p.dodgeT / DODGE_RECHARGE + '%' : '0';
+    });
+    place(selfBars, project(p.x, 2.55, p.z));
+  }
+
   function monsterView(m) {
     const v = art.makeMonster(m);
     v.userData.rare = m.rare || null;
@@ -1396,7 +1478,7 @@ const store = (key, value) => {
     plate.classList.add('monster');
     if (m.champion) plate.classList.add('champion');
     if (m.rare) plate.classList.add(m.rare);
-    plate.innerHTML = `<span><small>${m.level}</small>${m.champion || (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : (m.rare ? RARES[m.rare].label + ' ' : '') + m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
+    plate.innerHTML = `<i class="debuffs"></i><span><small>${m.level}</small>${m.champion || (m.rare ? RARES[m.rare].label + ' ' : '') + (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
     v.userData.plate = plate;
     return v;
   }
@@ -1655,6 +1737,7 @@ const store = (key, value) => {
           plate.classList.toggle('full', !m.angry && !picked && !m.def.boss && m.hp >= m.maxHp);
           labels.push({ plate, x: s.x, y: s.y, rank: (picked ? 0 : m.def.boss || m.champion ? 1 : m.angry ? 2 : 3) * 1000 + dist(focus, m) });
           plate.querySelector('b').style.width = 100 * m.hp / m.maxHp + '%';
+          showDebuffs(plate.firstElementChild, m);
           if (m.def.boss || m.champion) {      // what it is winding up, filling to the moment it lands
             const bar = plate.lastElementChild, cast = m.fight?.casts.find(c => !['pool', 'fall', 'drop'].includes(c.shape));
             bar.hidden = !cast;
@@ -1672,6 +1755,8 @@ const store = (key, value) => {
       const t = watch.on ? null : sim.player.target;
       if (t) { targetRing.position.set(t.x, 0.1, t.z); targetRing.scale.setScalar(t.def.size); }
       syncLoot(time);
+      drawSelfBars();
+      syncAim();
       syncFollowers(time);
       syncEffects(time, dt);
       syncWarnings();
@@ -1707,6 +1792,8 @@ const store = (key, value) => {
     if (settings.quality !== 'low') glow();
   }
 
+  // playing on your own, hotfixed spell numbers come with the files; online the server sends them
+  if (!new URLSearchParams(location.search).has('online')) fetch('tuning.json', { cache: 'no-store' }).then(r => r.json()).then(applyTuning).catch(() => {});
   showSelect().then(() => { const asked = new URLSearchParams(location.search); if (asked.has('watch')) watch.start?.(asked.get('watch')); });
   requestAnimationFrame(frame);
 })();

@@ -35,6 +35,9 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - This will be an MMORPG: design every feature as if other players are in the same map or world. A shared world is not a party: experience, loot, heals and buffs go to your own group only (see `createSim(character, world, group)`).
 - Everything will be server-side. A player's game loads only their own area (`art.loadArea`) and never deals with what happens in other areas.
 - Dungeons: only bosses drop loot, each from its own themed list with its own look (`BOSS_LOOT` in `data.js`). Give every new dungeon boss items and a skin that fit its theme.
+- The Hive bosses are `personal`: every player in the group gets their own drop, made for their class, that only they see and
+  take. Every kill the Broodguard drops each the bee off-hand (`BEE_OFFHANDS`) and the Queen the bee weapon (`BEE_WEAPONS`), each plus one other piece of theirs. Their
+  `bee_*` models (`people.js`) were made in Blender (`C:\Users\user\Tools\Blender-5.2`, run headless).
 - Combat screen: you see only your own damage numbers, other players' spell effects can be faded in Settings, and boss warnings are never faded. The damage meter (K) covers your group.
 - Camera: third person behind the character with MMO mouse and keyboard controls (`camera.js`, 2027-01-01). Behind the character the mouse is locked to the game (mouse look with a crosshair; Alt, Esc, chat or an open window frees it; new windows go in `PANELS` in `hud.js` so they free it too). Top down stays as a setting. Design scenery and effects to look good from behind as well as from above.
 - Models (2027-01-01): free CC0 packs only, no paid tiers or AI generators. Keep only the files the game uses in `assets/`,
@@ -42,6 +45,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   free CC0 model and are built in `art.js`. A new creature or item look needs a mapping there.
 - Spell effects use the models and Kenney's particle pictures from `assets/` (`EFFECT_PICTURES` in `assets.js`) before anything
   painted in code.
+- Gear of level 30 and up wears the finer outfits (`HIGH_ARMOR` in `people.js`: one design and painting per class).
+  Players are to be able to colour their own armor later: `character.look.dye = { cloth, metal }` already recolours it.
 - Anything worn must follow the body: head pieces are built in `heads.js` from the measured head, body gear is weighted to the
   skeleton in `clothes.js`. Do not hang rigid primitive shapes on a character.
 - One outfit, one palette: every armor piece takes its colours from the chest (Hive boss pieces excepted), and held things
@@ -66,3 +71,26 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Online movement: the player's game walks its own character (`sim.walk`), the server checks it (`walked` in `server.js`);
   the rest of the world is drawn on one shared clock behind the server's. New movement rules must work in both.
 - Great spells (`BIG_SPELLS` in `data.js`) have a stance of their own (`poseBig` in `people.js`) and heavier effects (`spellfx.js`); give a new big spell an entry. Cast animations follow the cast's progress, so talents and haste must keep speeding them up.
+- Special packs (`formPack` in `tactics.js`, `updatePacks` in `sim.js`): now and then a leader with one trait (`RARES` with
+  `lead`: raging, mending, stoneskin, bursting) gathers three neighbours in a hunting ground, and always leaves gear.
+- Hotfixes: spell numbers go in `tuning.json` (rules in `tuning.js`). The running server reads it from GitHub `main` every minute
+  (`config.tuning`: `"local"` for testing) and sends it to players: no restart, no download. Numbers only; anything else needs
+  a normal update. When a hotfix is folded into the shipped numbers, take it out of `tuning.json`.
+- The first five zones are peaceful (`PEACEFUL_ZONES` in `events.js`): no hordes or world bosses. Special packs still gather there.
+- Dungeon walls and shut doors block sight: a new way of reaching a monster or ally must go through `sight` in `sim.js`.
+  Boss doors shut only once every living player in the dungeon is inside (`pastDoor`).
+- A spell with `pierce: true` flies its full range towards the target and hits everything in its path.
+- Bots are deliberately weak in the Hive (`BOT_SOFT` in `hive.js`). Dungeons have a Leave dungeon button (`exitDungeon`).
+- Sub-talents (`twists.js`): every spell has five and takes up to three; all change behaviour and must stack, so a spell's five
+  use five different effects. A new spell needs its five there. Area spells you farm with wait 0.7s (`QUICK_CD`).
+- Trading (`trade.js`, online only): from a party member's portrait; both accept, then confirm.
+- Enemy debuffs show on name plates and the target frame (`debuffs.js`). Top down, your bars sit over your head and ground
+  spells are aimed with the mouse (`cast(slot, early, x, z)`).
+- Items are dragged between bag, worn slots, stash and trade. Interface size has five steps (`--hud`).
+- Sub-talents (2027-01-01): every spell has five with behaviour of their own (`classsubs.js`, `classsubs2.js`, hooks
+  explained at the top of the first; `subkit.js` is what a hook may do). `bounce` is only for things that fly. A new spell
+  needs five there, and any three must work together. Enchanter mantra, sweep, skyfall and lotus still use `twists.js`.
+- Each class has its own casting look (`SIGILS` and `gathering` in `spellfx.js`): runes are the wizard's only.
+- Paladin, warrior, rogue, enchanter and hunter start with a simple weapon. Gear below level 30 has plain names; from 30 on
+  the set names (`CLASS_SETS`, `WEIGHT_SETS` in `data.js`). Levels 30-50 ask for 40% more XP (`SLOW_BY`).
+- Sub-talent picks follow the spell's level (trained rank plus gear): one at 2, two at 4, three at 6 (`subSlots`). Descriptions state exact numbers.

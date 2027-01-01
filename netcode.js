@@ -9,7 +9,9 @@ const buildFiles = index => ['index.html', 'style.css',
   ...[...index.matchAll(/<script src="([^"]+\.js)"/g)].map(m => m[1]).filter(f => !f.startsWith('dev/'))];
 
 // Bookkeeping that only the server needs.
-const NET_HIDDEN = new Set(['def', 'threat', 'heroes', 'tauntBy', 'burnBy', 'poisonBy', 'by', 'stroll', 'strollT', 'habitT', 'mendT', 'homeX', 'homeZ']);
+const NET_HIDDEN = new Set(['def', 'threat', 'heroes', 'tauntBy', 'burnBy', 'poisonBy', 'by', 'stroll', 'strollT', 'habitT', 'mendT', 'homeX', 'homeZ', 'was', 'allIn',
+  // what sub-talents keep about a cast: the server's business
+  'ctx', 'hooks', 'patchZone', 'shareWith', 'wards', 'petMods', 'ambush', 'deaths']);
 
 // The world as plain data. `ids` remembers a number for each object, so the other side can keep the
 // same object from one message to the next. Monsters and players are sent as references.

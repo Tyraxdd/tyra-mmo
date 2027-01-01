@@ -4,10 +4,39 @@
 
 const PEOPLE_PARTS = ['Peasant_Arms', 'Peasant_Body', 'Peasant_Feet', 'Peasant_Legs', 'Ranger_Acc_Pauldron', 'Ranger_Arms',
   'Ranger_Arms_Bracer', 'Ranger_Body', 'Ranger_Body_Belts', 'Ranger_Feet_Boots', 'Ranger_Feet_Kneepads', 'Ranger_Head_Hood', 'Ranger_Legs'];
+// The finer armor, worn from HIGH_LEVEL gear on (the paid "Source" outfits of the same pack). One design and one
+// painting per class, so the pieces always match. `cloth` and `metal` say which hues of the painting a player's own
+// colour would replace (character.look.dye), so armor can be recoloured without new pictures.
+const HIGH_LEVEL = 30;
+const HIGH_PARTS = {
+  Knight: ['Acc_Pauldrons_Round', 'Acc_Pauldrons_Spike', 'Acc_Scarf', 'Arms', 'Body_Armor', 'Body_Cloth', 'Feet_Armor', 'Head_Armet', 'Head_Horns', 'Legs_Armor'],
+  Noble: ['Acc_Gorget', 'Acc_Pauldron', 'Arms', 'Body', 'Feet', 'Head_Crown', 'Legs'],
+  Wizard: ['Arms', 'Body', 'Body_Belt', 'Feet', 'Legs'],
+};
+const knight = { set: 'Knight', arms: ['Arms'], legs: ['Legs_Armor'], feet: ['Feet_Armor'] };
+const noble = { set: 'Noble', body: ['Body', 'Acc_Gorget'], arms: ['Arms'], legs: ['Legs'], feet: ['Feet'], head: 'Head_Crown', crown: true, shoulders: 'Acc_Pauldron' };
+// the ranger set is the free one already in the game, in its own paintings
+const ranger = { set: 'Ranger', body: ['Body', 'Body_Belts'], arms: ['Arms', 'Arms_Bracer'], legs: ['Legs'], feet: ['Feet_Boots', 'Feet_Kneepads'], head: 'Head_Hood', shoulders: 'Acc_Pauldron' };
+const HIGH_ARMOR = {
+  rogue: { ...ranger, paint: 'Ranger_2', match: [0x2e2a30, 0x4a3426], cape: [0x26232a, 0x5c5a66], dark: true },
+  hunter: { ...ranger, paint: 'Ranger', match: [0x3f7a2c, 0x7a5230], cape: [0x356a28, 0xb08a44], cloth: [0.2, 0.45] },
+  paladin: { ...knight, paint: 'Knight_2', match: [0xb07f2c, 0x2f4f8a], cape: [0x2f4f8a, 0xc79a3a], body: ['Body_Cloth'], head: 'Head_Horns', shoulders: 'Acc_Pauldrons_Spike', cloth: [0.52, 0.7], metal: [0.06, 0.17] },
+  warrior: { ...knight, paint: 'Knight', match: [0xa9b0b6, 0x8a2a24], cape: [0x9c2f28, 0xb9bfc4], body: ['Body_Armor', 'Acc_Scarf'], head: 'Head_Armet', shoulders: 'Acc_Pauldrons_Round', cloth: [0.93, 0.03] },
+  wizard: { ...noble, paint: 'Noble_2', match: [0x2c4a6e, 0x6b4a2e], cape: [0x2c4a6e, 0xd9c9a0], cloth: [0.52, 0.7], metal: [0.09, 0.16] },
+  priest: { ...noble, paint: 'Noble_3', match: [0x3c6230, 0x6b4a2e], cape: [0x3c6230, 0xd9c9a0], cloth: [0.2, 0.45], metal: [0.09, 0.16] },
+  warlock: { ...noble, paint: 'Noble', match: [0x7a2a2c, 0x4a2a22], cape: [0x7a2a2c, 0xc79a3a], cloth: [0.95, 0.03], metal: [0.09, 0.16] },
+  enchanter: { set: 'Wizard', paint: 'Wizard_2', match: [0x552660, 0x9a7426], cape: [0x552660, 0xc79a3a], body: ['Body', 'Body_Belt'], arms: ['Arms'], legs: ['Legs'], feet: ['Feet'], hood: [0x5c2a66, 0x9a7426], cloth: [0.72, 0.93], metal: [0.08, 0.16] },
+};
 const PEOPLE_WEAPONS = ['sword_1handed', 'sword_2handed', 'dagger', 'axe_2handed', 'bow_withString', 'staff', 'wand',
   'shield_badge', 'shield_round', 'shield_square', 'spellbook_closed', 'spellbook_open', 'quiver', 'arrow_bow',
   'sword_B', 'sword_D', 'sword_E', 'axe_B', 'dagger_A', 'dagger_B', 'staff_A', 'staff_B', 'wand_A', 'shield_B', 'shield_C',
-  'bow_A_withString', 'bow_B_withString', 'bow', 'bow_A', 'bow_B'];
+  'bow_A_withString', 'bow_B_withString', 'bow', 'bow_A', 'bow_B',
+  // the Hive's own gear, made in Blender from the free weapons
+  'bee_sword', 'bee_greatsword', 'bee_dagger', 'bee_staff', 'bee_bow', 'bee_orb', 'bee_shield', 'bee_buckler', 'bee_tome',
+  'bee_grimoire', 'bee_pot', 'bee_charm', 'bee_quiver', 'bee_sheath'];
+// The Queen's weapons and the Broodguard's off-hands have shapes of their own.
+const BEE_WEAPONS = { Sword: 'bee_sword', 'Twin Swords': 'bee_sword', Greatsword: 'bee_greatsword', Daggers: 'bee_dagger', Staff: 'bee_staff', Bow: 'bee_bow', Orb: 'bee_orb' };
+const BEE_OFFHANDS = { paladin: 'bee_shield', warrior: 'bee_buckler', wizard: 'bee_tome', warlock: 'bee_grimoire', priest: 'bee_pot', enchanter: 'bee_charm', hunter: 'bee_quiver', rogue: 'bee_sheath' };
 // Each kind of weapon and off-hand comes in three looks; an item keeps its look, and its icon matches (gear.js).
 const WEAPON_LOOKS = {
   sword: ['sword_1handed', 'sword_D', 'sword_B'],
@@ -31,14 +60,14 @@ async function loadPeople(THREE, loader) {
   };
   await Promise.all([
     ...['Male', 'Female'].map(async sex => { out.base[sex] = (await model('Base_' + sex)).scene; }),
-    ...['Male', 'Female'].flatMap(sex => PEOPLE_PARTS.map(async part => {
+    ...['Male', 'Female'].flatMap(sex => [...PEOPLE_PARTS, ...Object.entries(HIGH_PARTS).flatMap(([set, parts]) => parts.map(p => `${set}_${p}`))].map(async part => {
       const scene = (await model(`${sex}_${part}`)).scene, meshes = [];
       scene.updateMatrixWorld(true);
       scene.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
       out.parts[`${sex}_${part}`] = meshes;
     })),
     ...PEOPLE_WEAPONS.map(async name => { out.weapons[name] = (await loader.loadAsync(`assets/weapons/${name}.gltf`)).scene; }),
-    ...['Skin_Male', 'Skin_Female', 'Hair_Male', 'Hair_Female', 'Eye', 'Peasant', 'Ranger'].map(picture),
+    ...['Skin_Male', 'Skin_Female', 'Hair_Male', 'Hair_Female', 'Eye', 'Peasant', 'Ranger', ...new Set(Object.values(HIGH_ARMOR).map(a => a.paint))].map(picture),
   ]);
   const animations = await model('Animations');
   for (const sex of ['Male', 'Female']) out.clips[sex] = retarget(THREE, animations.scene, out.base[sex], animations.animations);
@@ -133,7 +162,7 @@ function createPeople(THREE, scene, assets, kit) {
   // A picture is studied once (which group each dot belongs to and how light it is); each new set of colours is then quick.
   const studies = new Map();
   function study(name, sort, size) {
-    if (studies.has(name)) return studies.get(name);
+    if (studies.has(name + size)) return studies.get(name + size);
     const canvas = document.createElement('canvas'), image = people.pictures[name];
     canvas.width = canvas.height = Math.min(size, image.width);
     const g = canvas.getContext('2d', { willReadFrequently: true });
@@ -154,7 +183,7 @@ function createPeople(THREE, scene, assets, kit) {
       sum[n] += l; many[n]++;
     }
     const made = { data, light, group, names, mean: sum.map((v, n) => v / many[n]) };
-    studies.set(name, made);
+    studies.set(name + size, made);
     return made;
   }
   function dyed(name, key, sort, dyes, size = 512) {
@@ -258,8 +287,25 @@ function createPeople(THREE, scene, assets, kit) {
     return made;
   }
 
+  // The finer armor as painted, or with a player's own `{ cloth, metal }` colours.
+  function highMaterial(high, dye = {}) {
+    const within = (h, range) => range && (range[0] < range[1] ? h >= range[0] && h <= range[1] : h >= range[0] || h <= range[1]);
+    const dyes = {};
+    for (const which of ['cloth', 'metal']) if (dye[which] !== undefined && (high[which] || high.dark && which === 'cloth')) dyes[which] = dye[which];
+    const texture = dyed(high.paint, `${dyes.cloth}/${dyes.metal}`,
+      (h, s, l) => high.dark ? (l < 0.22 ? 'cloth' : null) : s < 0.25 ? null : within(h, high.cloth) ? 'cloth' : within(h, high.metal) ? 'metal' : null, dyes, 1024);
+    return material(texture, { side: THREE.DoubleSide });
+  }
+
+  // Once any finer piece is on, the older pieces are painted to go with it, so a half-collected set never clashes.
+  function toneOf(classId, worn, boss) {
+    const high = HIGH_ARMOR[classId];
+    if (!high || !Object.keys(worn.high || {}).some(slot => worn[slot] && !boss(slot))) return null;
+    return { main: worn.dye?.cloth ?? high.match[0], trim: high.match[1] };
+  }
+
   // What is worn: the pieces of clothing, what dyes them, and which skin they hide.
-  function outfit(sex, worn, look, skinOf) {
+  function outfit(sex, worn, look, skinOf, classId) {
     const pieces = [], covered = new Set();
     const wear = (part, mat, ...hides) => { pieces.push({ name: `${sex}_${part}`, mat }); for (const h of hides) covered.add(h); };
     const shade = (hex, k) => new THREE.Color(hex).multiplyScalar(k).getHex();
@@ -269,52 +315,68 @@ function createPeople(THREE, scene, assets, kit) {
     const dress = (slot, type) => {
       const hive = skinOf(slot);
       if (hive) return { main: kit.HIVE_COLORS[hive].main, leather: kit.HIVE_COLORS[hive].trim };
+      const tone = toneOf(classId, worn, skinOf);
+      if (tone) return { main: tone.main, leather: tone.trim };
       const colors = kit.gearColors(base, look);
       const main = base === 'leather' ? look.main : colors.main;
       const leather = { cloth: shade(look.main, 0.72), leather: 0x6a4228, mail: 0x4a566e, plate: 0x8a6a30 }[base];
       return { main, leather };
     };
+    // which slots wear the finer armor (a Hive boss piece keeps its own look)
+    const high = HIGH_ARMOR[classId], fine = slot => !!(high && worn[slot] && worn.high?.[slot] && !skinOf(slot));
+    const fineMat = high && Object.keys(worn.high || {}).length ? highMaterial(high, worn.dye) : null;
+    const wearHigh = (parts, ...hides) => { for (const part of parts) wear(`${high.set}_${part}`, fineMat, ...hides); };
+    const trim = toneOf(classId, worn, skinOf)?.trim ?? look.trim;
     // chest
-    if (worn.chest) {
+    if (fine('chest')) {
+      wearHigh(high.body, 'torso');
+      wearHigh(high.arms, 'upperarm', 'lowerarm');
+    } else if (worn.chest) {
       const { main, leather } = dress('chest', worn.chest);
       if (worn.chest === 'cloth') {
         // the woman's bodice takes the robe's own colour, so it runs on into the skirt
-        const detail = sex === 'Female' ? shade(main, 0.82) : look.trim;
+        const detail = sex === 'Female' ? shade(main, 0.82) : trim;
         wear('Peasant_Body', peasantDye(main, detail), 'torso');
-        wear('Peasant_Arms', peasantDye(main, look.trim), 'upperarm');
+        wear('Peasant_Arms', peasantDye(main, trim), 'upperarm');
       } else {
         wear('Ranger_Body', rangerDye(main, leather), 'torso');
         wear('Ranger_Arms', rangerDye(main, leather), 'upperarm');
         wear('Ranger_Body_Belts', rangerDye(main, leather));
       }
     } else wear('Peasant_Body', peasantDye(0xe9e0cc, 0x9a8060), 'torso');       // a plain undershirt
-    if (worn.belt && !(worn.chest && worn.chest !== 'cloth')) wear('Ranger_Body_Belts', rangerDye(look.main, 0x5a3a28));
+    if (worn.belt && !fine('chest') && !(worn.chest && worn.chest !== 'cloth')) wear('Ranger_Body_Belts', rangerDye(toneOf(classId, worn, skinOf)?.main ?? look.main, 0x5a3a28));
     // legs and feet: the chest's colour, a little darker, with boots to match
     const pants = worn.pants ? dress('pants', worn.pants) : { main: 0x8b8fa6, leather: 0x6a6a80 };
     const under = shade(pants.main, 0.72);
-    if (!worn.pants || worn.pants === 'cloth') wear('Peasant_Legs', peasantDye(under, shade(pants.main, 0.6)), 'hips', 'thigh');
+    if (fine('pants')) wearHigh(high.legs, 'hips', 'thigh');
+    else if (!worn.pants || worn.pants === 'cloth') wear('Peasant_Legs', peasantDye(under, shade(pants.main, 0.6)), 'hips', 'thigh');
     else wear('Ranger_Legs', rangerDye(under, pants.leather), 'hips', 'thigh');
-    if (worn.pants === 'plate') wear('Ranger_Feet_Kneepads', rangerDye(pants.main, pants.leather));
-    if (worn.boots) {
+    if (worn.pants === 'plate' && !fine('pants')) wear('Ranger_Feet_Kneepads', rangerDye(pants.main, pants.leather));
+    if (fine('boots')) wearHigh(high.feet, 'foot', 'calf');
+    else if (worn.boots) {
       const { main, leather } = dress('boots', worn.boots);
       if (worn.boots === 'cloth') wear('Peasant_Feet', peasantDye(shade(main, 0.75), shade(main, 0.6)), 'foot');
-      else wear('Ranger_Feet_Boots', rangerDye(base === 'cloth' ? look.trim : main, shade(main, 0.75)), 'foot', 'calf');
+      else wear('Ranger_Feet_Boots', rangerDye(base === 'cloth' ? trim : main, shade(main, 0.75)), 'foot', 'calf');
     }
-    if (worn.gloves) {
+    if (worn.gloves && (!fine('chest') || skinOf('gloves'))) {       // the finer sleeves come with their own gauntlets; a boss pair still shows
       const { main, leather } = dress('gloves', worn.gloves);
-      wear('Ranger_Arms_Bracer', rangerDye(main, worn.gloves === 'cloth' ? look.trim : leather), 'lowerarm');
+      wear('Ranger_Arms_Bracer', rangerDye(main, worn.gloves === 'cloth' ? trim : leather), 'lowerarm');
     }
-    if (worn.shoulders) {
+    if (fine('shoulders') && high.shoulders) wearHigh([high.shoulders]);
+    else if (worn.shoulders) {
       const { main, leather } = dress('shoulders', worn.shoulders);
       wear('Ranger_Acc_Pauldron', rangerDye(main, worn.shoulders === 'plate' ? main : leather));
     }
     // cloth and leather helmets are hoods; the rest are built by the game
-    const hood = worn.helmet === 'leather' || (worn.helmet === 'cloth' && look !== kit.LOOKS.wizard);
+    const headgear = fine('helmet') && high.head ? (high.crown ? 'crown' : 'helm') : null;
+    if (headgear) wearHigh([high.head]);
+    const hood = !headgear && (worn.helmet === 'leather' || (worn.helmet === 'cloth' && look !== kit.LOOKS.wizard));
     if (hood && !skinOf('helmet')) {
-      const { main, leather } = dress('helmet', worn.helmet);
+      // a finer outfit without headgear of its own gets a hood in its own colours
+      const { main, leather } = fine('helmet') && high.hood ? { main: worn.dye?.cloth ?? high.hood[0], leather: high.hood[1] } : dress('helmet', worn.helmet);
       wear('Ranger_Head_Hood', rangerDye(main, leather));
     }
-    return { pieces, covered, hood };
+    return { pieces, covered, hood, headgear, fineChest: fine('chest') };
   }
 
   // A group fixed to a bone, placed and sized by where it belongs on the resting body.
@@ -338,13 +400,17 @@ function createPeople(THREE, scene, assets, kit) {
     return grip;
   }
   const shiny = new Map();
-  function weaponModel(name, size, tint) {
+  // `lit`: a boss's weapon, which takes its colour as light so the wood and steel don't turn muddy
+  function weaponModel(name, size, tint, lit) {
     const copy = assets.people.weapons[name].clone(true);
     copy.scale.setScalar(size);
     copy.traverse(o => {
       if (!o.isMesh) return;
-      const key = o.material.map?.uuid + '/' + tint;
-      if (!shiny.has(key)) shiny.set(key, toonMaterial({ map: o.material.map, color: tint ?? 0xffffff }));
+      const own = !o.material.map && o.material.color;          // no picture: the colours are in the model (the Hive's gear)
+      const key = (o.material.map?.uuid || o.material.name) + '/' + tint + (lit ? '/lit' : '');
+      if (!shiny.has(key)) shiny.set(key, toonMaterial(lit
+        ? { map: o.material.map, color: new THREE.Color(tint).lerp(new THREE.Color(0xffffff), 0.15), emissive: new THREE.Color(tint).multiplyScalar(0.24) }
+        : own ? { vertexColors: !!o.geometry.attributes.color, color: own.clone(), emissive: new THREE.Color(0x241404) } : { map: o.material.map, color: tint ?? 0xffffff }));
       o.material = shiny.get(key);
       o.geometry = o.geometry.clone();        // areas throw shapes away when you leave
       o.castShadow = true;
@@ -406,7 +472,7 @@ function createPeople(THREE, scene, assets, kit) {
   // takes the lift off again, so the next frame of movement starts from what the movement itself made
   const unsettle = pose => { for (const arm of pose.arms) if (arm.made.lengthSq()) arm.bone.quaternion.copy(arm.made); };
 
-  function arm(classId, worn, bones, skin, hands) {
+  function arm(classId, worn, bones, skin, hands, offSkin) {
     const tint = skin === 'frost' || skin === 'bell' ? 0x9fd8ff : skin ? 0xffc040 : undefined, weapon = worn.weapon, look = worn.weaponLook || 0;
     const grips = {};
     // a handle lying across the palm: +y runs out past the thumb, +x towards the knuckles
@@ -427,8 +493,9 @@ function createPeople(THREE, scene, assets, kit) {
       grip.position.copy(hands[side].grip);
       return grips[side] = grip;
     };
-    const put = (grip, name, size, dye = tint) => { const m = weaponModel(name, size, dye); grip.add(m); return m; };
-    const pick = kind => WEAPON_LOOKS[kind][look];
+    const bee = skin === 'queen' ? BEE_WEAPONS[weapon] : null;
+    const put = (grip, name, size, dye = tint) => { const m = bee && name === bee ? weaponModel(name, size) : weaponModel(name, size, dye, !!skin); grip.add(m); return m; };
+    const pick = kind => bee || WEAPON_LOOKS[kind][look];
     if (weapon === 'Sword') put(take('r', -1.15), pick('sword'), look === 1 ? 0.6 : 0.64);
     else if (weapon === 'Greatsword') put(take('r', look === 2 ? 0 : -1.4), pick('greatsword'), look === 1 ? 0.46 : 0.6);
     else if (weapon === 'Twin Swords') for (const side of ['r', 'l']) put(take(side, -1.15), pick('sword'), 0.56);
@@ -436,12 +503,12 @@ function createPeople(THREE, scene, assets, kit) {
     else if (weapon === 'Axe') put(take('r'), 'axe_2handed', 0.62);
     else if (weapon === 'Staff') {
       const color = { wizard: 0xff9a2a, priest: 0x6fd8ff }[classId] || 0x40ffb0;
-      const top = [0.82, 0.88, 0.74][look] * 0.68 / 0.72;          // where this staff ends
+      const top = (bee ? 1.2 : [0.82, 0.88, 0.74][look] * 0.68 / 0.72);   // where this staff ends
       const piece = () => {
         const staff = new THREE.Group();
         put(staff, pick('staff'), 0.68);
-        add(staff, ball(look === 0 ? 0.095 : 0.065), flat(color), 0, top, 0);    // the stone takes the class's colour
-        glow(staff, color, 0.45, 0, top, 0, 0.6);
+        if (!bee) add(staff, ball(look === 0 ? 0.095 : 0.065), flat(color), 0, top, 0);    // the stone takes the class's colour
+        glow(staff, bee ? 0xffc040 : color, 0.45, 0, bee ? top * 0.68 : top, 0, bee ? 0.4 : 0.6);
         return staff;
       };
       const inHand = piece(), slung = piece();
@@ -458,8 +525,8 @@ function createPeople(THREE, scene, assets, kit) {
       inHand.visible = false;
       grips.staff = { inHand, slung: lean };    } else if (weapon === 'Bow') {
       const holder = new THREE.Group();
-      const bow = weaponModel(pick('bow'), 0.62, tint);
-      if (look) bow.rotation.z = Math.PI / 2;          // these two models lie across, not along
+      const bow = bee ? weaponModel(bee, 0.62) : weaponModel(pick('bow'), 0.62, tint, !!skin);
+      if (look || bee) bow.rotation.set(0, Math.PI / 2, Math.PI / 2);   // these two lie across: stood up, with the limbs curving the same way
       else bow.rotation.x = -Math.PI / 2;
       holder.add(bow);
       // where the two tips are, for the string to run between
@@ -477,7 +544,11 @@ function createPeople(THREE, scene, assets, kit) {
       };
       holder.userData = { top: tip(1), bottom: tip(-1) };
       take('l').add(holder);
-      grips.bow = holder;    } else if (weapon === 'Orb') {
+      grips.bow = holder;    } else if (weapon === 'Orb' && bee) {
+      const grip = take('r'), side = grip.userData.palm * 0.025, orb = put(grip, bee, 1);
+      orb.position.set(0.012, 0.012, side);
+      glow(grip, 0xffc040, 0.26, 0.012, 0.012, side, 0.6);
+    } else if (weapon === 'Orb') {
       const grip = take('r'), side = grip.userData.palm * 0.025;
       const color = [0x8dff6a, 0xc07aff, 0xff6a4a][look];
       add(grip, ball(0.052), flat(color), 0.012, 0.012, side);
@@ -486,7 +557,8 @@ function createPeople(THREE, scene, assets, kit) {
     if (worn.offhand && classId === 'paladin') {
       // the fist is behind the shield, round its strap
       const offLook = worn.offhandLook || 0;
-      const shield = put(carry('l', [0, 1.1, 0]), WEAPON_LOOKS.paladin[offLook], offLook ? 0.46 : 0.55);
+      const grip = carry('l', [0, 1.1, 0]);
+      const shield = offSkin === 'brood' ? grip.add(weaponModel('bee_shield', 0.52)).children.at(-1) : put(grip, WEAPON_LOOKS.paladin[offLook], offLook ? 0.46 : 0.55);
       shield.position.z = 0.055;
     }
     return grips;
@@ -512,10 +584,12 @@ function createPeople(THREE, scene, assets, kit) {
     return holder;
   }
   function hang(classId, worn, bones, size, skirted) {
-    if (!worn.offhand || classId === 'paladin' || classId === 'rogue') return;
-    if (worn.weapon === 'Daggers' || worn.weapon === 'Twin Swords') return;
+    const bee = worn.skin?.offhand === 'brood' && BEE_OFFHANDS[classId];
+    if (!worn.offhand || classId === 'paladin') return;
+    // two blades leave no room for one, except the Hive's, which rides at the hip
+    if (!bee && (classId === 'rogue' || worn.weapon === 'Daggers' || worn.weapon === 'Twin Swords')) return;
     const { joint, reach } = size, y = joint.pelvis.y + 0.04, left = Math.sign(joint.thigh_l.x) || 1;
-    const az = left * (classId === 'hunter' ? 1.9 : 1.25);
+    const az = left * (classId === 'hunter' ? 1.9 : classId === 'rogue' ? 1.5 : 1.25);
     const out = reach(y - 0.08, az, joint.pelvis.z) + (skirted ? 0.045 : 0.018);
     const spot = mount(bones.pelvis, Math.sin(az) * out, y, joint.pelvis.z + Math.cos(az) * out, 1);
     const facing = new THREE.Group();
@@ -524,7 +598,11 @@ function createPeople(THREE, scene, assets, kit) {
     add(facing, new THREE.BoxGeometry(0.035, 0.09, 0.015), 0x6a4228, 0, -0.01, 0.012);        // the strap
     const thing = (model, drop = 0.045) => { const f = flatten(model); f.position.y = -drop; facing.add(f); return f; };
     const look = worn.offhandLook || 0;
-    if (classId === 'wizard' || classId === 'warlock') thing(weaponModel('spellbook_closed', 0.3, classId === 'wizard' ? 0x8c9cff : 0xa080d0));
+    if (bee) {
+      const drop = classId === 'hunter' ? 0 : 0.045;
+      const f = thing(weaponModel(bee, { wizard: 0.34, warlock: 0.34, warrior: 0.28, priest: 0.34, enchanter: 0.28, hunter: 0.42, rogue: 0.4 }[classId]), drop);
+      if (classId === 'hunter') f.rotation.z = -left * 0.45;
+    } else if (classId === 'wizard' || classId === 'warlock') thing(weaponModel('spellbook_closed', 0.3, classId === 'wizard' ? 0x8c9cff : 0xa080d0));
     else if (classId === 'warrior') thing(weaponModel(WEAPON_LOOKS.warrior[look], [0.27, 0.25, 0.21][look]));
     else if (classId === 'hunter') { thing(weaponModel('quiver', 0.42), 0).rotation.z = -left * 0.45; }
     else {
@@ -782,7 +860,7 @@ function createPeople(THREE, scene, assets, kit) {
     if (staff) {
       // carried across the body; raised upright before the face while casting; thrust out on release
       let low = mix([-0.17, -0.36 + d.walk * Math.sin(d.step * Math.PI * 4) * 0.015, 0.2], [-0.18 + Math.cos(slow) * 0.02, -0.27 + Math.sin(slow) * 0.02, 0.36], cast);
-      let along = mix([0.4, 0.9, 0.1], [-0.12 + Math.cos(slow) * 0.07, 1, 0.12 + Math.sin(slow) * 0.07], cast);
+      let along = mix([0.72, 0.7, 0.12], [-0.12 + Math.cos(slow) * 0.07, 1, 0.12 + Math.sin(slow) * 0.07], cast);
       low = mix(low, [-0.14, -0.2, 0.46], release);
       along = mix(along, [0.05, 0.45, 0.9], release);
       const n = Math.hypot(...along), high = low.map((v, i) => v + along[i] / n * 0.27);
@@ -839,7 +917,9 @@ function createPeople(THREE, scene, assets, kit) {
     const bones = {}, meshes = [];
     figure.traverse(o => { if (o.isBone) bones[o.name] = o; if (o.isSkinnedMesh) meshes.push(o); });
 
-    const { pieces, covered, hood } = outfit(sex, worn, look, skinOf);
+    const { pieces, covered, hood, headgear, fineChest } = outfit(sex, worn, look, skinOf, classId);
+    // a crown sits on your own hair; anything else on the head hides it
+    const headCovered = worn.helmet && headgear !== 'crown';
     const hands = { l: handFrame(bones, 'l'), r: handFrame(bones, 'r') };
     const ownHair = (sex === 'Male' && body.hairStyle === 'Side Part') || (sex === 'Female' && body.hairStyle === 'Long');
     const hairColor = body.hairColor;
@@ -848,15 +928,15 @@ function createPeople(THREE, scene, assets, kit) {
       const name = mesh.material.name;
       if (name.startsWith('MI_Human')) { bodyMesh = mesh; mesh.geometry = uncovered(mesh, covered); mesh.material = skinMaterial(sex); }
       else if (name === 'MI_Eyes') mesh.material = eyeMaterial(body.iris);
-      else if (/Hair_/.test(mesh.name) && (!ownHair || worn.helmet)) { mesh.visible = false; continue; }
+      else if (/Hair_/.test(mesh.name) && (!ownHair || headCovered)) { mesh.visible = false; continue; }
       else mesh.material = hairMaterial(sex, hairColor);
     }
     // under a robe the hips and thighs are left out altogether, so no leg can ever push through the cloth
-    const robed = worn.chest === 'cloth' && classId !== 'smith';
-    const cut = robed ? clothes.measure(sex, people.parts, bodyMesh).joint.pelvis.y - 0.2 : null;
+    const robed = worn.chest === 'cloth' && classId !== 'smith' && !fineChest;
+    const cut = robed ? clothes.measure(sex, people.parts, bodyMesh).joint.pelvis.y - 0.34 : null;
     // clothes hang on the same bones as the body
     for (const { name, mat } of pieces) for (const part of people.parts[name]) {
-      const geometry = robed && /_Legs$/.test(name) ? below(part, cut) : part.geometry;
+      const geometry = robed && /_Legs(_Armor)?$/.test(name) ? below(part, cut) : part.geometry;
       const mesh = new THREE.SkinnedMesh(geometry, mat);
       mesh.position.copy(part.position); mesh.quaternion.copy(part.quaternion); mesh.scale.copy(part.scale);
       bodyMesh.parent.add(mesh);
@@ -871,11 +951,11 @@ function createPeople(THREE, scene, assets, kit) {
     figure.updateMatrixWorld(true);
 
     // hair, hats and jewellery are built around the measured head, in the body's own resting space
-    const helmet = worn.helmet && !hood;
+    const helmet = worn.helmet && !hood && !headgear;
     const skinColors = skinOf('helmet') && kit.HIVE_COLORS[skinOf('helmet')];
     heads.dress(mount(bones.Head, 0, 0, 0, 1), heads.shape(sex, people.base[sex]), {
-      style: body.hairStyle, color: new THREE.Color(hairColor).getHex(), extras: body.extras || [], ownHair: ownHair && !worn.helmet, hood,
-      gear: helmet ? { type: worn.helmet, classId, ...(skinColors || kit.gearColors(worn.chest || worn.helmet, look)) } : null,
+      style: body.hairStyle, color: new THREE.Color(hairColor).getHex(), extras: headgear === 'helm' ? [] : body.extras || [], ownHair: ownHair && !headCovered, hood: hood || headgear === 'helm',
+      gear: helmet ? { type: worn.helmet, classId, ...(skinColors || toneOf(classId, worn, skinOf) || kit.gearColors(worn.chest || worn.helmet, look)) } : null,
       crowned: !!skinOf('helmet'),
     });    const chest = mount(bones.spine_03, 0, sex === 'Female' ? 1.22 : 1.28, 0, 0.55);
     const torso = new THREE.Group();
@@ -885,18 +965,20 @@ function createPeople(THREE, scene, assets, kit) {
 
     // robes, armor and capes, cut to this body
     const size = clothes.measure(sex, people.parts, bodyMesh);
-    const colorsOf = (slot, type) => skinOf(slot) ? kit.HIVE_COLORS[skinOf(slot)] : kit.gearColors(worn.chest || type, look);
+    const colorsOf = (slot, type) => skinOf(slot) ? kit.HIVE_COLORS[skinOf(slot)] : toneOf(classId, worn, skinOf) || kit.gearColors(worn.chest || type, look);
     if (robed) {
       clothes.skirt(figure, bodyMesh, size, { length: 0.44, flare: 0.014, ...colorsOf('chest', 'cloth') });
     }
-    if (worn.chest === 'mail' || worn.chest === 'plate') {
+    if (!fineChest && (worn.chest === 'mail' || worn.chest === 'plate')) {
       clothes.skirt(figure, bodyMesh, size, { length: 0.29, flare: 0.032, open: 0.3, ...colorsOf('chest', worn.chest) });
     }
-    if (worn.chest === 'plate') clothes.armor(bodyMesh.parent, sex, people.parts, bones, size, colorsOf('chest', 'plate'));
+    if (!fineChest && worn.chest === 'plate') clothes.armor(bodyMesh.parent, sex, people.parts, bones, size, colorsOf('chest', 'plate'));
     let cape = null;
     if (worn.cloak && skinOf('cloak') !== 'queen') {
       const own = kit.HIVE_COLORS[skinOf('cloak')];
-      cape = clothes.cape(figure, mount(bones.spine_03, 0, 0, 0, 1), size, { main: own?.main ?? look.main, trim: own?.trim ?? look.trim });
+      // over the finer armor the cloak takes that outfit's colours
+      const high = toneOf(classId, worn, skinOf) && HIGH_ARMOR[classId];
+      cape = clothes.cape(figure, mount(bones.spine_03, 0, 0, 0, 1), size, { main: own?.main ?? (high ? worn.dye?.cloth ?? high.cape[0] : look.main), trim: own?.trim ?? (high ? high.cape[1] : look.trim) });
     }
 
     // the stance everything else is measured from
@@ -927,7 +1009,7 @@ function createPeople(THREE, scene, assets, kit) {
     }
     settle(pose);
     g.updateMatrixWorld(true);
-    const grips = worn.weapon || worn.offhand ? arm(classId, worn, bones, skinOf('weapon'), hands) : {};
+    const grips = worn.weapon || worn.offhand ? arm(classId, worn, bones, skinOf('weapon'), hands, skinOf('offhand')) : {};
     hang(classId, worn, bones, size, worn.chest === 'cloth' || worn.chest === 'mail' || worn.chest === 'plate');
     bones.Head.scale.setScalar(1.22);      // a touch more storybook
 

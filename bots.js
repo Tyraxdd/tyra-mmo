@@ -8,6 +8,7 @@ function use(bot, sk, target) {
   const info = sim.skillInfo(sk.id);
   if (p.cds[sk.id] > 0 || p.mana < info.cost) return false;
   if (target && (sk.kind === 'damage' || sk.atTarget) && dist(p, target) - target.def.size * 0.5 > sk.range) return false;
+  if (target && (sk.kind === 'damage' || sk.atTarget) && !sim.sees(target)) return false;
   c.bar[0] = sk.id;
   if (target) sim.setTarget(target);
   if (info.castTime) sim.setDir(null);
@@ -151,6 +152,7 @@ function createParty(level = BOT_LEVEL) {
   function shareLoot() {
     for (const drop of world.drops) {
       if (drop.claim !== undefined) continue;
+      if (drop.only !== undefined) { drop.claim = drop.only; continue; }      // a personal piece is its owner's
       const fits = bots.filter(b => b.sim.canWear(drop.item));
       drop.claim = (fits.length ? fits : bots).sort((a, b) => a.sim.character.bag.length - b.sim.character.bag.length)[0].name;
     }
