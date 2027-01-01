@@ -50,5 +50,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Loading screens (`loading.js`) are pictures made from the game's own models showing that zone's creatures.
 - Parties (`party.js`, P): up to four, invited by player ID or name. Character names are unique. A world boss needs two or more
   (or ten levels over it), and only one is alive at a time.
-- Next (2027-01-01): a small server on the owner's PC so friends can join and test, testing tools removed for that, code on the
-  private GitHub repo. Plan it with the owner before setting it up.
+- Online play (2027-01-01): `server/` runs the rules (Node), the game connects with `?online` (`net.js`). Friends clone the private
+  repo and run `Play.bat`; client and server must be the same version, so restart the server after each push. The host
+  runs from `C:\Users\user\TyraServer` (its own clone, `Start-Server.bat`, saves in `data/`). A new thing the screen reads
+  from the rules must also be sent by `server/server.js`; a new action needs an entry in its `COMMANDS`.
