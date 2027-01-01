@@ -34,8 +34,9 @@ function createNetAccount() {
 
   // The password is encrypted with the server's key before it leaves. The key seen first for an address
   // is remembered, so that somebody else answering later is noticed.
+  let builtIn = '';   // the server named in server.json, if there is one
   async function seal(address, key, secret) {
-    const name = 'tyra-key-' + address.trim().toLowerCase(), known = store.get(name);
+    const name = 'tyra-key-' + (builtIn ? 'default' : address.trim().toLowerCase()), known = store.get(name);
     if (known && known !== key.n && !confirm("This server's identity has changed since you last signed in. Go on only if its owner says they set it up again.")) throw new Error('Sign-in cancelled.');
     const rsa = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: key.n, e: key.e }, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['encrypt']);
     const sealed = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsa, new TextEncoder().encode(JSON.stringify(secret)));
@@ -102,10 +103,19 @@ function createNetAccount() {
     } catch { return null; }
   }
 
+  // server.json names the server, so that nobody has to type it.
+  async function namedServer() {
+    try {
+      const answer = await fetch('server.json', { cache: 'no-store' });
+      return answer.ok ? String((await answer.json()).address || '').trim() : '';
+    } catch { return ''; }
+  }
+
   // The first thing you see: join straight away if you are signed in, and otherwise the sign-in form.
   async function signIn() {
     const launcher = await fromLauncher();
-    const address = launcher?.server || store.get('tyra-server') || '';
+    builtIn = await namedServer();
+    const address = launcher?.server || builtIn || store.get('tyra-server') || '';
     const session = launcher?.session || store.get('tyra-session');
     let problem = '';
     if (session && address) {
@@ -118,14 +128,16 @@ function createNetAccount() {
       const el = document.getElementById('picker');
       el.hidden = false;
       el.className = '';
-      el.innerHTML = '<h1>Tyra MMO</h1><form class="signin frame"><label>Server address<input name="address" maxlength="80" required></label>' +
+      el.innerHTML = '<h1>Tyra MMO</h1><form class="signin frame"><label>Server address<input name="address" maxlength="80"></label>' +
         '<label>Email<input name="email" type="email" maxlength="64" required></label>' +
         '<label>Password<input name="password" type="password" maxlength="64" required></label>' +
         '<label>Invite code (only to create an account)<input name="invite" maxlength="32"></label>' +
         '<p></p><button class="enter" value="login">Sign in</button><button class="enter" value="register">Create account</button></form>';
       const form = el.querySelector('form'), note = form.querySelector('p');
       const buttons = on => form.querySelectorAll('button').forEach(b => { b.disabled = !on; });
-      form.address.value = address;
+      form.address.value = builtIn || address;
+      form.address.required = !builtIn;
+      form.address.parentElement.hidden = !!builtIn;
       form.email.value = store.get('tyra-email') || '';
       note.textContent = problem;
       form.onsubmit = async e => {

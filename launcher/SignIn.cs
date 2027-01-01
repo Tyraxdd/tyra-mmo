@@ -30,6 +30,32 @@ partial class Launcher
 
     static string AuthFile { get { return Path.Combine(Home, "account.json"); } }
 
+    // server.json in the game's files names the server, so nobody has to type it. It arrives with the updates.
+    string builtIn = "";
+    string ServerInUse { get { return builtIn != "" ? builtIn : auth.Server; } }
+
+    void UseBuiltInAddress()
+    {
+        string found = "";
+        try
+        {
+            var file = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(GameDir, "server.json")));
+            found = file["address"].Trim();
+        }
+        catch (Exception) { }   // no file: ask for the address
+        if (found != "" && builtIn == "")
+        {
+            fields.Controls[0].Visible = server.Visible = false;
+            foreach (Control c in fields.Controls) c.Top -= 22;
+        }
+        else if (found == "" && builtIn != "")
+        {
+            fields.Controls[0].Visible = server.Visible = true;
+            foreach (Control c in fields.Controls) c.Top += 22;
+        }
+        builtIn = found;
+    }
+
     void AddSignIn()
     {
         try { auth = new JavaScriptSerializer().Deserialize<Auth>(File.ReadAllText(AuthFile)) ?? auth; } catch (Exception) { }
@@ -64,6 +90,7 @@ partial class Launcher
         problem.Font = new Font("Segoe UI", 9);
         Controls.AddRange(new Control[] { problem, fields, signedIn });
         AcceptButton = login;
+        UseBuiltInAddress();
         ShowAccount();
     }
 
@@ -72,7 +99,7 @@ partial class Launcher
         bool signed = auth.Session != "";
         fields.Visible = !signed;
         signedIn.Visible = signed;
-        who.Text = "Signed in as " + auth.Email + "\nServer: " + auth.Server;
+        who.Text = "Signed in as " + auth.Email + (builtIn != "" ? "" : "\nServer: " + auth.Server);
         play.Enabled = signed && ready;
     }
 
@@ -119,8 +146,10 @@ partial class Launcher
 
     void SignIn(string kind)
     {
-        string address = server.Text.Trim(), mail = email.Text.Trim(), secret = password.Text, code = invite.Text.Trim();
+        string address = builtIn != "" ? builtIn : server.Text.Trim(), mail = email.Text.Trim(), secret = password.Text, code = invite.Text.Trim();
         if (mail == "" || secret == "") { problem.Text = "Type your email and a password."; return; }
+        // the remembered key belongs to "the built-in server" even when its address changes
+        string pin = builtIn != "" ? "default" : address.ToLowerInvariant();
         login.Enabled = register.Enabled = false;
         problem.Text = "Connecting...";
         var work = new Thread(delegate()
@@ -135,7 +164,7 @@ partial class Launcher
                     Say(socket, new { t = "key" }, timer.Token);
                     var answer = Hear(socket, timer.Token);
                     key = (string)answer["n"];
-                    if (auth.Key != "" && auth.KeyServer == address.ToLowerInvariant() && auth.Key != key && !Agreed())
+                    if (auth.Key != "" && auth.KeyServer == pin && auth.Key != key && !Agreed())
                         throw new Exception("Sign-in cancelled.");
                     // the password leaves this computer encrypted with the server's key
                     byte[] sealed_;
@@ -159,7 +188,7 @@ partial class Launcher
                 login.Enabled = register.Enabled = true;
                 problem.Text = wrong ?? "";
                 if (wrong != null) return;
-                auth = new Auth { Server = address, Email = mail, Session = session, Key = key, KeyServer = address.ToLowerInvariant() };
+                auth = new Auth { Server = address, Email = mail, Session = session, Key = key, KeyServer = pin };
                 Remember();
                 password.Text = invite.Text = "";
                 ShowAccount();
@@ -181,7 +210,7 @@ partial class Launcher
     // Forget the session here, and tell the server to drop it if it can be reached.
     void SignOut()
     {
-        string address = auth.Server, session = auth.Session;
+        string address = ServerInUse, session = auth.Session;
         auth.Session = "";
         Remember();
         ShowAccount();

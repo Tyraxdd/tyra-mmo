@@ -138,6 +138,7 @@ partial class Launcher : Form
             {
                 retry.Enabled = true;
                 ready = File.Exists(Path.Combine(GameDir, "index.html"));
+                UseBuiltInAddress();
                 ShowAccount();
             });
         });
@@ -279,7 +280,7 @@ partial class Launcher : Form
                     if (wanted == "session.json" && auth.Session != "")
                     {
                         // for the game this launcher opens; other websites are not allowed to read it
-                        Send(response, "application/json", Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new { server = auth.Server, session = auth.Session })));
+                        Send(response, "application/json", Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new { server = ServerInUse, session = auth.Session })));
                     }
                     else if (file.StartsWith(root, StringComparison.OrdinalIgnoreCase) && Types.TryGetValue(Path.GetExtension(file), out type) && File.Exists(file))
                     {

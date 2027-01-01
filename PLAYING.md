@@ -7,7 +7,7 @@ You need an internet connection. No GitHub account.
 1. Download **[TyraMMO-Setup.exe](https://github.com/Tyraxdd/tyra-mmo/releases/latest/download/TyraMMO-Setup.exe)** and run it.
    Windows may warn you because the program is new and unsigned: choose More info > Run anyway.
 2. It installs itself, puts **Tyra MMO** on your desktop and downloads the game.
-3. The first time, type the server address you were given, your email, a password of eight characters or more and the
+3. The first time, type the server address (if it asks for one), your email, a password of eight characters or more and the
    invite code, then press **Create account**. Later you stay signed in.
 4. Press **Play**. Your browser opens the game.
 

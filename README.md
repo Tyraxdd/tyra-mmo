@@ -165,7 +165,8 @@ files as the browser. The game connects when opened with `?online`; without it y
 
 Host: `node server/server.js <data folder>`. The first run writes `config.json` (`password` is the invite code for new
 accounts; `port`, default 8777). Each account and its characters are one file in `players/` there; `key.pem` is the key
-passwords are encrypted with. A forgotten password: stop the server, `node server/reset.js <data folder> <email> <new>`. Restart the server after every update: players must be on the same version.
+passwords are encrypted with. Put `{"address": "host or IP"}` in `server.json` at the top of the project and players are no longer asked for the
+address; push a new one if it changes. A forgotten password: stop the server, `node server/reset.js <data folder> <email> <new>`. Restart the server after every update: players must be on the same version.
 
 | File | What it does |
 | --- | --- |
