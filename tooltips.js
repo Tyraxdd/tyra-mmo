@@ -24,10 +24,14 @@ function createTooltips(getSim) {
     if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html;
     box.hidden = false;
     const at = owner.getBoundingClientRect(), own = box.getBoundingClientRect();
-    const left = at.left - own.width - 8 >= 0 && at.left > innerWidth / 2 ? at.left - own.width - 8 : Math.min(innerWidth - own.width - 4, at.right + 8);
+    // on the bar at the foot of the screen it sits above, so the other slots stay in sight; elsewhere, beside
+    const bar = owner.closest('#bottom');
+    const left = bar ? Math.min(innerWidth - own.width - 4, at.left + (at.width - own.width) / 2)
+      : at.left - own.width - 8 >= 0 && at.left > innerWidth / 2 ? at.left - own.width - 8 : Math.min(innerWidth - own.width - 4, at.right + 8);
+    const top = bar ? bar.querySelector('.barrow').getBoundingClientRect().top - own.height - 8 : Math.min(innerHeight - own.height - 4, at.top);
     const zoom = +getComputedStyle(document.documentElement).getPropertyValue('--hud') || 1;     // the box is scaled with the HUD
     box.style.left = Math.max(4, left) / zoom + 'px';
-    box.style.top = Math.max(4, Math.min(innerHeight - own.height - 4, at.top)) / zoom + 'px';
+    box.style.top = Math.max(4, top) / zoom + 'px';
   }
   function attach(el, html) {
     el.removeAttribute('title');

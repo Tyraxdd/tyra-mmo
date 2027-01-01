@@ -549,3 +549,10 @@ button.cell.has.marked { box-shadow: 0 0 0 3px #ff8a5c; }
 button.cell.marked::after { content: '\2714'; position: absolute; top: 0; right: 2px; font-size: 14px; color: #ff8a5c; text-shadow: 0 1px 2px #000; }
 
 #quest .skip { pointer-events: auto; display: block; margin: 6px auto 0; padding: 0 10px; font-size: 13px; }
+
+/* moving the interface about (drag.js): these were click-through, and the bar and menu get a grip of their own */
+#quest, #meter, #log, #allies { pointer-events: auto; }
+#me, #target, #topright, #quest, #meter, #log, #allies, #chat .lines { cursor: move; }
+#chat .lines { pointer-events: auto; }
+.panel > header, #map > header { cursor: move; }
+#menu::before, #bottom .barrow::before { content: '\2807\2807'; align-self: center; padding: 6px 4px; color: #d9c08a88; font-size: 16px; letter-spacing: -3px; cursor: move; text-shadow: 0 1px 2px #000; }

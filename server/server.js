@@ -280,7 +280,7 @@ const KINDS = {
 };
 const COMMANDS = {
   cast: ['slot', 'early', 'spot', 'spot'], moveTo: ['number', 'number'], dodge: [], nextTarget: [], interact: [], enterDungeon: ['flag'],
-  usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'],
+  sit: [], usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'],
   swapSlots: ['slot', 'slot'], placeSkill: ['slot', 'word'], clearSlot: ['slot'], equip: ['id', 'maybe'], arrange: ['id', 'number'], unequip: ['word'], discard: ['id'],
   salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setTitle: ['maybe'], teleport: ['word'], exitDungeon: [],
 };
@@ -446,7 +446,8 @@ function shareEvents(outbox) {
       for (const client of playing()) {
         if (client.sim.area() !== area) continue;
         const ally = from.client !== client && from.sim.area() === area;
-        outbox.get(client).push(ally ? { e: data, from: from.pid } : { e: data });
+        // what you did yourself is shown at once; what others did waits its turn on the shared clock
+        outbox.get(client).push(ally ? { e: data, from: from.pid } : from.client === client ? { e: data, now: 1 } : { e: data });
       }
     }
   }
@@ -454,9 +455,9 @@ function shareEvents(outbox) {
 
 const HIDDEN_MONSTER = new Set(['type', 'level', 'area', 'fullHp', 'champion', 'zone', 'pack', 'boss', 'summon', 'ranged', 'event', 'tough', 'dmg']);
 function monstersFor(client) {
-  const { sim, seen } = client, p = sim.player, changed = [], gone = [];
+  const { sim, seen } = client, p = sim.player, here = sim.area(), changed = [], gone = [];
   for (const m of sim.monsters) {
-    const near = m.area === sim.area() && m.deadT !== Infinity && Math.abs(m.x - p.x) < SIGHT && Math.abs(m.z - p.z) < SIGHT;
+    const near = m.area === here && m.deadT !== Infinity && Math.abs(m.x - p.x) < SIGHT && Math.abs(m.z - p.z) < SIGHT;
     if (!near) { if (seen.delete(m.id)) gone.push(m.id); continue; }
     const data = writer.fields(m, HIDDEN_MONSTER);
     data.deadT = m.deadT > 0 ? 1 : 0;

@@ -776,7 +776,7 @@ function createSpellFx(THREE, scene, assets) {
     // blows, beams and bursts do not travel by themselves: a ball of their own colour makes the leap
     if (hop && ['slash', 'bigslash', 'twin', 'execute', 'punch', 'blast', 'beam', 'spear'].includes(kind)) kind = 'hopbolt';
     const [main, light, dark] = THEMES[theme];
-    const facing = Math.atan2(to.x - from.x, to.z - from.z), t = Math.max(0.05, time || 0.18);
+    const facing = Math.atan2(to.x - from.x, to.z - from.z), t = time === 0 ? 0.05 : Math.max(0.05, time || 0.18);     // 0 is a melee blow: no wait
     const great = !!BIG_SPELLS[id];
     const land = (big = 1) => later(t, () => { impact(theme, to, great ? big * 1.35 : big); if (great) aftermath(theme, to, id); });
     if (great && !['slash', 'bigslash', 'twin', 'execute', 'punch'].includes(kind)) unleash(theme, from, facing, by);

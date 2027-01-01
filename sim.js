@@ -64,7 +64,7 @@ function createSim(character, world = null, group = null) {
   const zones = [];   // ground effects and traps
   const incoming = [];   // spells still in the air
   const orbs = [];   // orbs that fly out, then hang there firing
-  Object.assign(p, { stealth: 0, buffs: {}, pet: null, hot: null, petType: 'imp', petDown: 0, dodges: 1, dodgeT: 0, dash: null, safe: 0, mired: 0, checkpoint: null });
+  Object.assign(p, { stealth: 0, buffs: {}, pet: null, hot: null, petType: 'imp', petDown: 0, sitting: false, dodges: 1, dodgeT: 0, dash: null, safe: 0, mired: 0, checkpoint: null });
   // The hotbar holds skill ids (or null). Older saves get one here.
   if (!Array.isArray(c.bar) || c.bar.length !== BAR_SLOTS) {
     c.bar = Array.from({ length: BAR_SLOTS }, (_, i) => startingSkills(cls)[i]?.id || null);
@@ -334,6 +334,7 @@ function createSim(character, world = null, group = null) {
     if (p.deadT > 0) return;
     if (p.safe > 0) return emit('float', { x: p.x, z: p.z, text: 'Dodged', color: '#cfe4ff' });
     if (dodged(from)) return;
+    p.sitting = false;
     let dmg = Math.max(1, Math.round(amount * 40 / (40 + stats().armor)));
     dmg = soften(dmg, false);
     if (Math.random() * 100 < (cls.block || 0) + talentSum('block')) {
@@ -415,7 +416,7 @@ function createSim(character, world = null, group = null) {
     for (const [key, b] of Object.entries(p.buffs)) if (b.mods.shrug) { delete p.buffs[key]; return 0; }
     return 1 - Math.min(100, buffed('steady')) / 100;
   }
-  function take(dmg) { if (p.deadT <= 0) { p.combatT = 5; wound(Math.max(1, dmg)); } }
+  function take(dmg) { if (p.deadT <= 0) { p.sitting = false; p.combatT = 5; wound(Math.max(1, dmg)); } }
   function wound(dmg) {
     if (dmg >= p.hp) for (const [key, b] of Object.entries(p.buffs)) if (b.mods.lethal) {
       delete p.buffs[key];
@@ -821,6 +822,7 @@ function createSim(character, world = null, group = null) {
   function cast(slot, early, x, z) {
     if (p.deadT > 0 || !c.bar[slot]) return;
     if (p.rooted > 0) return;
+    p.sitting = false;
     if (p.casting || p.gcd > 0) {
       const wait = Math.max(p.gcd, p.casting ? p.casting.total - p.casting.t : 0);
       if (early && wait <= QUEUE_TIME) { p.queued = slot; p.queuedAt = Number.isFinite(x) ? { x, z } : null; }
@@ -1388,7 +1390,7 @@ function createSim(character, world = null, group = null) {
       if (sk.shatter && (target.slowT > 0 || target.freezeT > 0)) dmg *= sk.shatter;
       const finisher = sk.execute || 0;
       if (finisher && target.hp < target.maxHp * 0.35) dmg *= finisher;
-      const far = dist(p, target), flight = sk.instantHit ? 0 : far > 3 ? Math.min(0.7, far / (20 * (HARD_SHOTS[id] || 1))) : 0.1;
+      const far = dist(p, target), flight = sk.range <= MELEE ? 0 : far > 3 ? Math.min(0.7, far / (20 * (HARD_SHOTS[id] || 1))) : 0.1;      // a blade lands as you press
       emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time: flight, id, aim: target });
       incoming.push({ t: flight, land() {
         if (target.deadT <= 0) drain(hitWith(target, dmg, id, sk, mods, p));
@@ -1790,9 +1792,15 @@ function createSim(character, world = null, group = null) {
 
   // One stamina charge to start with; some gear holds more.
   const maxDodges = () => 1 + stats().dodge;
+  // X: sit down to get your breath back. Moving, casting, dodging or being hit gets you up again.
+  function sit() {
+    if (p.sitting) p.sitting = false;
+    else if (!(p.deadT > 0 || p.travel || p.dash || p.casting || p.dir)) { p.sitting = true; p.dest = null; p.queued = null; }
+  }
   function dodge() {
     if (p.deadT > 0 || p.travel || p.dash || p.rooted > 0 || p.dodges < 1) return;
     p.dodges--;
+    p.sitting = false;
     if (p.casting) { p.casting = null; p.gcd = 0; }
     p.queued = null;
     const way = p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
@@ -1834,7 +1842,7 @@ function createSim(character, world = null, group = null) {
     const s = stats();
     if (p.deadT > 0) {
       p.deadT -= dt;
-      p.drive = null; p.queued = null;
+      p.drive = null; p.queued = null; p.sitting = false;
       if (p.deadT <= 0 && bossFight()) p.deadT = 0.01;   // still down
       else if (p.deadT <= 0) {
         p.hp = s.maxHp; p.mana = manaMax(c.level); p.mired = 0;
@@ -1878,18 +1886,26 @@ function createSim(character, world = null, group = null) {
     const inTown = area() === 'town';
     if (!chasing() && (inTown || p.combatT <= 0)) p.hp = Math.min(s.maxHp, p.hp + s.maxHp * (inTown ? 0.15 : resting ? 0.08 : 0.04) * dt);
 
+    if (p.sitting && (p.dir || p.dest || p.dash || p.travel)) p.sitting = false;
+    if (p.sitting) {      // on top of what comes back anyway
+      p.hp = Math.min(s.maxHp, p.hp + s.maxHp * SIT_REGEN * dt);
+      p.mana = Math.min(manaMax(c.level), p.mana + manaMax(c.level) * SIT_REGEN * dt);
+    }
+
     const speed = runSpeed();
     // Online, your own game walks you (and the server checks it); the server only walks you when it is the one deciding.
     if (!remote || p.dest) steer(speed, dt);
     else p.drive = null;
     updateCast(dt);
-    autoAttack(dt);      // spells are only ever cast by a key press
+    if (!p.sitting) autoAttack(dt);      // spells are only ever cast by a key press
     // Only walking out through a gate counts: a dodge, a leap or stepping back into the zone does not.
     const here = TILES.find(t => t.id === area());
     const exit = p.dir && !p.dash && EXITS.find(x => x.from === here.id && dist(p, x) <= x.r && p.dir.z * Math.sign(x.z - here.z) > 0.3);
     if (exit) startTravel(exit.to, exit.at);
   }
 
+  // the swarms with someone already fighting, noted once a step rather than searched for by every monster
+  const roused = new Set();
   function updateMonster(m, dt) {
     const home = { x: m.homeX, z: m.homeZ };
     let inside = null;   // bosses only: who is in the room
@@ -1916,7 +1932,10 @@ function createSim(character, world = null, group = null) {
     }
     // swarms see you across open floor, not through walls, and come as one
     if (standing().some(a => !a.p.stealth && dist(a.p, m) < m.def.aggro && (m.pack === undefined || !crossesWall(a.p, m)))) m.angry = true;
-    if (m.pack !== undefined && !m.angry && monsters.some(o => o.pack === m.pack && o.angry && o.deadT <= 0)) m.angry = true;
+    if (m.pack !== undefined) {
+      if (roused.has(m.pack)) m.angry = true;
+      else if (m.angry) roused.add(m.pack);
+    }
     if (!m.angry) {
       if (!m.def.boss && (m.fight || m.dash || m.shell)) { settle(m); if (m.champion) dismiss(m); }
       const strayed = dist(m, home);
@@ -2117,7 +2136,7 @@ function createSim(character, world = null, group = null) {
       }
       steer(runSpeed(), dt);
     },
-    dodge, maxDodges,
+    dodge, sit, maxDodges,
     setTarget(m) { p.target = m; p.dest = null; },
     nextTarget() {
       const near = living().filter(m => dist(p, m) < RANGED_RANGE + 2 && sight(p, m)).sort((a, b) => dist(p, a) - dist(p, b));
@@ -2145,6 +2164,8 @@ function createSim(character, world = null, group = null) {
       const busy = new Set(present.map(a => a.area()));
       updateEvents(dt, busy);
       updatePacks(dt, busy);
+      roused.clear();
+      for (const m of monsters) if (m.angry && m.pack !== undefined && m.deadT <= 0) roused.add(m.pack);
       for (const m of monsters) if (busy.has(m.area)) updateMonster(m, dt);
       separate();
       for (let i = drops.length - 1; i >= 0; i--) if ((drops[i].t -= dt) <= 0) drops.splice(i, 1);

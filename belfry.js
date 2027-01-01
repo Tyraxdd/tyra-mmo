@@ -62,8 +62,8 @@ function belfryRoute(from, to, sealed) {
 
 // ---- who lives here ----
 Object.assign(MONSTERS, {
-  sentry: { name: 'Frozen Sentry', body: 'golem', melee: true, chill: true, hp: 3400, dmg: 20, xp: 120, speed: 3, chase: 5.4, aggro: 11, color: 0x7fb2e0, size: 1.6 },
-  chime: { name: 'Chime Wisp', body: 'wisp', ranged: true, chill: true, hp: 1900, dmg: 15, xp: 90, speed: 3.4, chase: 5.6, aggro: 11, color: 0xbdf0ff, size: 1.3 },
+  sentry: { name: 'Frozen Sentry', body: 'golem', melee: true, chill: true, hp: 1983, dmg: 20, xp: 120, speed: 3, chase: 5.4, aggro: 11, color: 0x7fb2e0, size: 1.6 },
+  chime: { name: 'Chime Wisp', body: 'wisp', ranged: true, chill: true, hp: 1108, dmg: 15, xp: 90, speed: 3.4, chase: 5.6, aggro: 11, color: 0xbdf0ff, size: 1.3 },
   frostkeeper: { name: 'The Frostkeeper', boss: 'keeper', body: 'yeti', hp: 7200, dmg: 22, xp: 600, speed: 3.2, chase: 5, aggro: 0, color: 0x8fc4f0, size: 3.1 },
   chainwarden: { name: 'The Chain Warden', boss: 'warden', body: 'golem', model: 'Big_Orc_Skull', hp: 8800, dmg: 22, xp: 700, speed: 3, chase: 4.8, aggro: 0, color: 0x52779c, size: 3.3 },
   bellwraith: { name: 'The Bell Wraith', boss: 'wraith', body: 'wisp', hp: 8800, dmg: 20, xp: 900, speed: 3.2, chase: 4.8, aggro: 0, color: 0xd8f4ff, size: 3.4 },

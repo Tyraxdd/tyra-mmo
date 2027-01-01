@@ -501,8 +501,8 @@ function createPeople(THREE, scene, assets, kit) {
     else if (weapon === 'Twin Swords') for (const side of ['r', 'l']) put(take(side, -1.15), pick('sword'), 0.56);
     // daggers are held backwards: the blade leaves the fist on the little finger's side and lies back along the arm
     else if (weapon === 'Daggers') for (const side of ['r', 'l']) {
-      const grip = take(side, 3.65);
-      grip.rotateX(-0.3 * grip.userData.palm);     // tipped clear of the body in every move
+      const grip = take(side, Math.PI);     // square to the fist
+      grip.rotateX((side === 'r' ? -0.1 : 0.15) * grip.userData.palm);     // evens out how the two arms hang at rest
       put(grip, pick('daggers'), 0.44);
     }
     else if (weapon === 'Axe') put(take('r'), 'axe_2handed', 0.62);
@@ -695,6 +695,19 @@ function createPeople(THREE, scene, assets, kit) {
       foot.quaternion.copy(worldTurn(foot.parent).invert().multiply(flatFoot));
       foot.updateMatrixWorld(true);
     }
+  }
+  // Sitting on the ground: hips down, knees up, hands resting on them. `w` is how far down you are.
+  function poseSit(d, w) {
+    d.rig.updateMatrixWorld(true);
+    const size = d.rig.getWorldScale(v3()).x, floor = d.rig.getWorldPosition(v3()).y;
+    const hips = (d.pelvis.getWorldPosition(v3()).y - floor) / size;
+    plantLegs(d, (hips - 0.17) * w, { l: [0.07 * w, 0.4 * w], r: [-0.07 * w, 0.4 * w] }, { l: [0.25, 1, 0.5], r: [-0.25, 1, 0.5] });
+    d.rig.updateMatrixWorld(true);
+    const turn = worldTurn(d.rig), dir = (side, up, fwd) => v3(side * d.left, up, fwd).applyQuaternion(turn);
+    for (const bone of d.spine) turnBone(d, bone, v3(1, 0, 0).applyQuaternion(turn), 0.1 * w / (d.spine.length || 1));
+    d.rig.updateMatrixWorld(true);
+    const centre = d.limbs.l.upper.getWorldPosition(v3()).add(d.limbs.r.upper.getWorldPosition(v3())).multiplyScalar(0.5);
+    for (const [side, s] of [['l', 1], ['r', -1]]) reachArm(d, side, centre.clone().addScaledVector(dir(s * 0.2, -0.3, 0.33), size), dir(-s * 0.8, 0.3, 0.4), dir(0, -0.2, 1), w);
   }
   // `w` is how far into the stance, `wind` how far along the cast, `since` the seconds since letting go (null while casting).
   function poseBig(d, time, pose, w, wind, since, cast = true) {
@@ -1105,8 +1118,8 @@ function createPeople(THREE, scene, assets, kit) {
     d.cast = eased(d.cast, casting ? 1 : 0, 10, dt);
     if (d.style && who) who.style = d.style;               // the spell effects start from there
     if (who && who.swings !== d.swings) {
-      if (d.swings !== undefined) d.one = { act: d.acts.slash, time: 0, length: who.swingHeavy ? SWING * 1.25 : SWING, from: 0.12, to: 0.8 };
-      if (d.one && who.swings % 2 && !who.swingHeavy) d.one = { act: d.acts.jab, time: 0, length: SWING * 0.8, from: 0.1, to: 0.9 };
+      if (d.swings !== undefined) d.one = { act: d.acts.slash, time: 0, length: who.swingHeavy ? SWING * 1.05 : SWING * 0.85, from: 0.3, to: 0.8 };
+      if (d.one && who.swings % 2 && !who.swingHeavy) d.one = { act: d.acts.jab, time: 0, length: SWING * 0.7, from: 0.28, to: 0.9 };
       d.swings = who.swings;
     }
     if (d.style && who && who.shots !== d.shots) {
@@ -1169,7 +1182,9 @@ function createPeople(THREE, scene, assets, kit) {
     d.pose.holding = d.inHand;
     settle(d.pose, d.cast);    d.held = casting ? d.held + dt : 0;
     d.drawing = 0;
-    if (d.big) {
+    d.sit = eased(d.sit || 0, who?.sitting && !moving ? 1 : 0, 9, dt);
+    if (d.sit > 0.01) poseSit(d, d.sit);
+    else if (d.big) {
       const { pose, time: since, cast: wasCast } = d.big, k = since / BIG_TIME[pose];
       // one that was cast is in its stance already; an instant one drops straight into it
       poseBig(d, time, pose, (wasCast ? 1 : soft(since / 0.08)) * (1 - soft((k - 0.6) / 0.4)), 1, since, wasCast);

@@ -92,12 +92,24 @@ for (const k of CELLS) {
 const GATE = [HIVE.x - CELL / 2, -CELL / 2, HIVE.x + CELL / 2, -CELL / 2];
 const ENTRY_GATE = [HIVE.x - CELL / 2, CELL * 1.5, HIVE.x + CELL / 2, CELL * 1.5];
 // 0: both ways open. 1: north sealed. 2: both sealed.
+// This is asked for every step anything takes, so it looks only at the bosses, found once among thousands of monsters.
+const BOSSES = new WeakMap();
+function bossesOf(monsters) {
+  let found = BOSSES.get(monsters);
+  if (!found || found.of !== monsters.length) BOSSES.set(monsters, found = { of: monsters.length, list: monsters.filter(m => m.def.boss) });
+  return found.list;
+}
 const sealedBy = monsters => {
-  const boss = monsters.find(m => m.def.boss === 'charger');
-  return { hive: !boss || boss.deadT > 0 ? 0 : boss.fight?.shut ? 2 : 1, gates: belfryGates(monsters) };
+  const bosses = bossesOf(monsters), boss = bosses.find(m => m.def.boss === 'charger');
+  return { hive: !boss || boss.deadT > 0 ? 0 : boss.fight?.shut ? 2 : 1, gates: belfryGates(bosses) };
 };
-const wallsNow = sealed => [...WALLS, ...BELFRY_WALLS, ...(sealed ? sealed.gates : []), ...(sealed?.hive ? [GATE] : []), ...(sealed?.hive === 2 ? [ENTRY_GATE] : [])];
-
+// the walls that never move, and whichever doors are shut just now
+let fixed = null;
+const fixedWalls = () => fixed ||= [...WALLS, ...BELFRY_WALLS];      // belfry.js adds its own after this file is read
+function doorsNow(sealed) {
+  if (!sealed) return [];
+  return sealed.hive === 2 ? [...sealed.gates, GATE, ENTRY_GATE] : sealed.hive ? [...sealed.gates, GATE] : sealed.gates;
+}
 // Reaching one moves your revival point there.
 const halfway = MAZE.south[MAZE.south.length >> 1];
 const CHECKPOINTS = [halfway, SOUTH_DOOR, NORTH_DOOR, QUEEN_DOOR].map((k, i) => ({ id: i + 1, x: k.x, z: k.z }));
@@ -113,8 +125,8 @@ const PORTALS = [
 // Health is written for a group of four; smaller groups get a smaller boss.
 Object.assign(MONSTERS, {
   broodguard: { name: 'Broodguard', boss: 'charger', bee: true, hp: 7700, dmg: 6, xp: 130, speed: 3.4, chase: 5, aggro: 0, color: 0xffc62e, size: 2.6 },
-  workerbee: { name: 'Worker Bee', bee: true, hp: 800, dmg: 6, xp: 30, speed: 3.4, chase: 5.6, aggro: 9, color: 0xffd545, size: 1.15 },
-  soldierbee: { name: 'Soldier Bee', bee: true, hp: 2200, dmg: 9, xp: 70, speed: 3, chase: 5.2, aggro: 9, color: 0xe07a14, size: 1.75 },
+  workerbee: { name: 'Worker Bee', bee: true, hp: 467, dmg: 6, xp: 30, speed: 3.4, chase: 5.6, aggro: 9, color: 0xffd545, size: 1.15 },
+  soldierbee: { name: 'Soldier Bee', bee: true, hp: 1283, dmg: 9, xp: 70, speed: 3, chase: 5.2, aggro: 9, color: 0xe07a14, size: 1.75 },
   queen: { name: 'Queen Bee', boss: 'queen', bee: true, hp: 7000, dmg: 8, xp: 320, speed: 3, chase: 4.6, aggro: 0, color: 0xffb01e, size: 2.7 },
 });
 // A boss fights only those inside its room, and starts over when the room is empty.
@@ -173,9 +185,13 @@ function hiveRoute(from, to, sealed) {
 }
 // Does the straight line from a to b pass through a wall?
 function crossesWall(a, b, sealed) {
+  // a wall can only be crossed if it reaches into the box the line lies in: most are nowhere near
+  const west = Math.min(a.x, b.x), east = Math.max(a.x, b.x), north = Math.min(a.z, b.z), south = Math.max(a.z, b.z);
   const side = (px, pz, qx, qz, rx, rz) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
-  return wallsNow(sealed).some(([x1, z1, x2, z2]) => side(a.x, a.z, b.x, b.z, x1, z1) * side(a.x, a.z, b.x, b.z, x2, z2) < 0
-    && side(x1, z1, x2, z2, a.x, a.z) * side(x1, z1, x2, z2, b.x, b.z) < 0);
+  const crosses = ([x1, z1, x2, z2]) => !((x1 < west && x2 < west) || (x1 > east && x2 > east) || (z1 < north && z2 < north) || (z1 > south && z2 > south))
+    && side(a.x, a.z, b.x, b.z, x1, z1) * side(a.x, a.z, b.x, b.z, x2, z2) < 0
+    && side(x1, z1, x2, z2, a.x, a.z) * side(x1, z1, x2, z2, b.x, b.z) < 0;
+  return fixedWalls().some(crosses) || doorsNow(sealed).some(crosses);
 }
 // The closest point on the line from a to b, and how far along it is (0 to 1).
 function onSegment(a, b, p) {
@@ -183,7 +199,9 @@ function onSegment(a, b, p) {
   return { x: a.x + dx * k, z: a.z + dz * k, k };
 }
 function pushFromWalls(p, sealed) {
-  for (const [x1, z1, x2, z2] of wallsNow(sealed)) {
+  for (const walls of [fixedWalls(), doorsNow(sealed)]) for (const [x1, z1, x2, z2] of walls) {
+    if ((x1 < p.x - WALL_R && x2 < p.x - WALL_R) || (x1 > p.x + WALL_R && x2 > p.x + WALL_R)
+      || (z1 < p.z - WALL_R && z2 < p.z - WALL_R) || (z1 > p.z + WALL_R && z2 > p.z + WALL_R)) continue;
     const near = onSegment({ x: x1, z: z1 }, { x: x2, z: z2 }, p), dx = p.x - near.x, dz = p.z - near.z, d = Math.hypot(dx, dz);
     if (d < WALL_R && d > 1e-6) { p.x = near.x + dx / d * WALL_R; p.z = near.z + dz / d * WALL_R; }
   }

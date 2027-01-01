@@ -1366,6 +1366,7 @@ const store = (key, value) => {
     if (k >= '1' && k <= String(BAR_SLOTS)) { if (!e.repeat) slotPressed(+k - 1); }
     else if (k === 'f') { if (sim.nearestDrop()) sim.pickup(); else sim.interact(); }
     else if (k === 'q') sim.usePotion('health');
+    else if (k === 'x') { if (!e.repeat) sim.sit(); }
     else if (k === 'z') { if (!e.repeat) sim.player.drawn = !sim.player.drawn; }     // draw or put away the staff
     else if (k === ' ') {
       e.preventDefault();   // or a focused button would be pressed

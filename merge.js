@@ -11,7 +11,7 @@ function mergeStill(THREE, scene, roots, moveTo, keep = [], tinted = null) {
     o.traverse(child => { if (child.isSkinnedMesh) living = true; });
     if (living) return;
     const m = o.material;
-    if (o.isMesh && !o.isInstancedMesh && !o.children.length && m && !Array.isArray(m) && !m.transparent && !o.renderOrder
+    if (o.isMesh && !o.isInstancedMesh && m && !Array.isArray(m) && !m.transparent && !o.renderOrder
       && Object.keys(o.geometry.attributes).every(name => ['position', 'normal', 'uv', 'color'].includes(name))) meshes.push(o);
     o.children.forEach(walk);
   };
@@ -32,6 +32,9 @@ function mergeStill(THREE, scene, roots, moveTo, keep = [], tinted = null) {
 
   const flat = m => tinted && m.isMeshToonMaterial && !m.map && !m.emissiveMap && !m.vertexColors && m.side === tinted.side
     && !m.emissive.getHex() && String(m.onBeforeCompile) === String(tinted.onBeforeCompile);
+  // a part that carries others (a shutter and its slats) goes in too, unless something on it moves
+  meshes.forEach(o => o.traverse(child => { if (child !== o && (moved.has(child) || child.userData.npcId !== undefined || keep.includes(child))) moved.add(o); }));
+
   // one piece for each material in each part of town, so what is behind you is still not drawn
   const batches = new Map(), at = new THREE.Vector3();
   for (const o of meshes) {
@@ -79,7 +82,10 @@ function mergeStill(THREE, scene, roots, moveTo, keep = [], tinted = null) {
     mesh.raycast = () => {};
     scene.add(mesh);
     made.push(mesh);
-    for (const o of parts) o.removeFromParent();
+    for (const o of parts) {
+      while (o.children.length) o.parent.attach(o.children[0]);      // what it carried stays where it was
+      o.removeFromParent();
+    }
   }
   return made;
 }

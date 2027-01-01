@@ -17,6 +17,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   const sizeHud = () => document.documentElement.style.setProperty('--hud', (HUD_SIZES[settings.hud ?? 2] || HUD_SIZES[2])[1]);
   sizeHud();
   const tips = createTooltips(getSim);
+  const movable = createMovable(settings, onSettings);
   const statText = item => Object.entries(item.stats).map(([k, v]) => k === 'damage' ? `${item.range[0]}–${item.range[1]} weapon damage` : `+${v} ${STAT_NAMES[k]}`).join(', ') + (item.skill ? `, +${item.skill.n} to ${item.skill.name}` : '');
   let slots = [];
 
@@ -396,13 +397,16 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const dps = element('row', el);
     const show = button(dps, `Damage meter: ${settings.meter === false ? 'off' : 'on'} (K)`, toggleMeter);
     if (settings.meter !== false) show.className = 'chosen';
+    element('section', el).textContent = 'Screen';
+    element('dim', el).textContent = 'Drag any window or part of the screen to move it (hold Alt for the cursor). Each character remembers its own.';
+    button(el, 'Put everything back', movable.reset);
     element('section', el).textContent = 'Character';
     button(el, 'Character select', onChangeClass);
     if (!ONLINE) element('section', el).textContent = 'Testing';
     if (!ONLINE) button(el, 'Gain 5 levels', () => getSim().testLevels(5));
     if (!ONLINE) button(el, 'Put a gear set in my bag', () => { getSim().testGear(); message('A set of gear is in your bag (I).'); });
     element('section', el).textContent = 'Controls';
-    element('dim', el).innerHTML = 'Click the game to lock the mouse to it<br>Move: W and S walk, A and D step sideways<br>Look around and turn: move the mouse<br>Cursor: hold Alt, press Esc, or open a window<br>Both buttons: walk forward<br>Dodge: Space (uses stamina)<br>Target: aim the dot at a monster and left click, or Tab<br>Fighters and hunters also attack on their own once the fight is on<br>Skills: 1-8 (drag from Talents onto the bar; drag off to remove)<br>Pick up loot / talk: F<br>Draw / put away staff: Z<br>Health potion Q · Mana potion E<br>Talents T · Bag I · Map M · Close Esc<br>Zoom: mouse wheel<br>Top-down view: WASD moves across the screen';
+    element('dim', el).innerHTML = 'Click the game to lock the mouse to it<br>Move: W and S walk, A and D step sideways<br>Look around and turn: move the mouse<br>Cursor: hold Alt, press Esc, or open a window<br>Both buttons: walk forward<br>Dodge: Space (uses stamina)<br>Target: aim the dot at a monster and left click, or Tab<br>Fighters and hunters also attack on their own once the fight is on<br>Skills: 1-8 (drag from Talents onto the bar; drag off to remove)<br>Pick up loot / talk: F<br>Draw / put away staff: Z<br>Sit to recover health and mana: X<br>Health potion Q · Mana potion E<br>Talents T · Bag I · Map M · Close Esc<br>Zoom: mouse wheel<br>Top-down view: WASD moves across the screen';
     element('section', el).textContent = 'Credits';
     element('dim', el).innerHTML = 'Icons from game-icons.net (CC BY 3.0) by Lorc, Delapouite, Skoll, sbed, Carl Olsen, Lucas, John Redman, Willdabeast, IronGamer, Felbrigg and DarkZaitzev, recoloured.<br>Models and sounds: Quaternius, Kay Lousberg, Kenney, Tennessippi, rubberduck, isaiah658 and others on opengameart.org.';
   }
@@ -853,6 +857,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   let zoneId = null;
   function update() {
     const sim = getSim(), p = sim.player, c = sim.character, s = sim.stats();
+    movable.use(c.name || c.classId);
     partyFrames();
     $('level').textContent = c.level;
     $('who').textContent = c.name || sim.cls.name;

@@ -293,6 +293,16 @@ function createMirror({ pid, character }, send) {
     rtt = Math.round(best.trip);
     offset = best.offset;
   }
+  // News does not arrive evenly. If yours is late more often than the shared delay allows for, things would stop and
+  // jump, so your own game draws a little further back: far enough for all but the worst twentieth of the last 6s.
+  const ages = [];
+  let need = 0;
+  function timed(at) {
+    if (offset === null) return;
+    ages.push(performance.now() + offset - at);
+    if (ages.length > 120) ages.shift();
+    need = [...ages].sort((a, b) => a - b)[Math.floor(ages.length * 0.95)] + 65;     // and a step of the server's besides
+  }
   const renderTime = () => (offset === null ? Infinity : performance.now() + offset - wait);
   function drain() {
     const t = renderTime();
@@ -325,6 +335,7 @@ function createMirror({ pid, character }, send) {
     reader.tick((now - before) / 1000);
     before = now;
     wanted = s.wait;
+    timed(s.at);
     if (s.c) {
       for (const k of Object.keys(c)) if (!(k in s.c)) delete c[k];
       Object.assign(c, s.c);
@@ -393,6 +404,7 @@ function createMirror({ pid, character }, send) {
   sim.interact = () => cmd('interact');
   sim.log.answer = talk => cmd('answer', talk);
   sim.log.skip = id => cmd('skip', id);
+  sim.sit = () => cmd('sit');
   sim.moveTo = (x, z) => cmd('moveTo', x, z);
   sim.setTarget = m => { p.target = m; cmd('setTarget', m ? m.id : -1); };
   sim.dodge = () => {
@@ -418,7 +430,8 @@ function createMirror({ pid, character }, send) {
   sim.update = () => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    wait += (wanted - wait) * Math.min(1, dt * 2);
+    const target = Math.min(450, Math.max(wanted, need));
+    wait += (target - wait) * Math.min(1, dt * (target > wait ? 4 : 0.5));      // back off quickly, close in slowly
     drain();
     const next = queue[0], t = renderTime();
     if (next && next.at > shownAt) {

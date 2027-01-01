@@ -27,9 +27,9 @@ function questList(classId) {
     list.push({ id: 'hunt-' + t.id, name: `Clearing ${t.name}`, level: lo, zone: t.id, goal: { kill: t.id, count: 12 }, xp: 0.3, coins: 8 });
     list.push({ id: 'champ-' + t.id, name: `Bounty: ${ZONE_MOBS[n][3]}`, level: lo, zone: t.id, goal: { champion: t.id, name: ZONE_MOBS[n][3] }, xp: 0.2, coins: 12 });
   });
-  list.push({ id: 'queen', name: 'The Heart of the Hive', level: HIVE_LEVEL, to: 'guide', goal: { boss: 'queen' }, xp: 0.5, coins: 50,
-    offer: ['The hive beneath the woods is stirring. Its Queen must fall.', 'Do not go alone: the door will gather a group for you.'],
-    from: 'guide', doing: 'Find the hive door and defeat the Queen with a group of four.',
+  list.push({ id: 'queen', name: 'The Heart of the Hive', level: HIVE_LEVEL, to: 'guide', goal: { boss: 'queen', first: 'charger' }, xp: 0.5, coins: 50,
+    offer: ['The hive beneath the woods is stirring. Its guard, the Broodguard, and then its Queen must fall.', 'Do not go alone: the door will gather a group for you.'],
+    from: 'guide', doing: 'Find the hive door and, with a group of four, defeat the Broodguard and then the Queen in one visit.',
     done: ['The Queen is beaten! Songs will be sung. Well, hummed.'] });
   list.push({ id: 'bell', name: 'The Bell Beneath the Ice', level: BELFRY_LEVEL, to: 'guide', goal: { boss: 'wraith' }, xp: 0.5, coins: 50,
     offer: ['A bell has begun to toll under Glacier Foot. Nobody alive is ringing it.', 'Take a group down into the Frozen Belfry and silence the Bell Wraith.'],
@@ -96,6 +96,12 @@ function createQuestLog(c, emit, gainXp) {
       for (const q of list) {
         if (state(q) !== 'active') continue;
         const goal = q.goal;
+        // the first boss on the way: noted, and the quest goes on to the next without leaving
+        if (goal.first && goal.first === m.def.boss && !c.quests[q.id].first) {
+          c.quests[q.id].first = true;
+          emit('msg', { text: `${q.name}: the ${m.def.name} is down. Now the Queen.` });
+          emit('saved', {});
+        }
         if (goal.kill === m.area || (goal.champion === m.area && m.champion && !m.event) || (goal.boss && goal.boss === m.def.boss)) progress(q);
       }
     },
@@ -138,7 +144,7 @@ function createQuestLog(c, emit, gainXp) {
         const task = !got ? `Talk to ${npc(q.from).name}, ${npc(q.from).title}, in town`
           : got.state === 'ready' ? `Return to ${npc(q.to).name}, ${npc(q.to).title}`
             : q.goal.kill ? `Defeat creatures in ${TILES.find(t => t.id === q.goal.kill).name}: ${got.n}/${need(q)}`
-              : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : q.goal.boss === 'wraith' ? 'Defeat the Bell Wraith in the Frozen Belfry' : 'Defeat the Queen of the Hive';
+              : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : q.goal.boss === 'wraith' ? 'Defeat the Bell Wraith in the Frozen Belfry' : got.first ? 'Broodguard defeated. Now defeat the Queen Bee' : 'Defeat the Broodguard, then the Queen Bee, in one visit';
         const target = !got ? q.from : got.state === 'ready' ? q.to : null;
         rows.push({ id: q.id, name: q.name, task, skip: skippable(q), level: q.level, coins: q.coins, xp: q.xp, npc: target,
           area: target ? 'town' : q.zone || q.goal.kill || (q.goal.boss ? (q.goal.boss === 'wraith' ? 'belfry' : 'hive') : null), champion: q.goal.champion ? q.goal.name : null,
