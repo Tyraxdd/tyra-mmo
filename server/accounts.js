@@ -35,7 +35,9 @@ function openAccounts(dataDir) {
     const text = JSON.stringify(account, null, 1);
     if (written.get(account.id) === text) return;
     const file = path.join(folder, account.id + '.json');
-    fs.writeFileSync(file + '.new', text);
+    // on the disk before it takes the old one's place, so a power cut never leaves half a character
+    const out = fs.openSync(file + '.new', 'w');
+    try { fs.writeFileSync(out, text); fs.fsyncSync(out); } finally { fs.closeSync(out); }
     fs.renameSync(file + '.new', file);
     written.set(account.id, text);
   }

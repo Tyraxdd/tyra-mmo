@@ -175,3 +175,7 @@ for (const [classId, id, name, kind, level, cd, range, base, perRank, icon, mana
 }
 
 for (const [classId, specs] of Object.entries(CLASS_SPECS)) TREES[classId] = specs.map((spec, i) => buildSpec(classId, i, spec));
+
+// (here, the last file that adds spells)
+// Every ranged spell reaches the same distance.
+for (const cls of Object.values(CLASSES)) for (const sk of cls.skills) if (sk.range > MELEE) sk.range = RANGED_RANGE;

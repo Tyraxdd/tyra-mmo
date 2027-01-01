@@ -72,7 +72,8 @@ function createNetAccount() {
       ws.onopen = () => { socket = ws; send({ t: 'hello', session, build }); };
       ws.onmessage = e => {
         const m = JSON.parse(e.data);
-        if (m.t === 'refused') { clearTimeout(giveUp); ws.onclose = null; fail(m.why, m.what); ws.close(); }
+        if (m.t === 'refused' && m.what === 'version') { clearTimeout(giveUp); ws.onclose = null; ws.close(); updateGame(build); }
+        else if (m.t === 'refused') { clearTimeout(giveUp); ws.onclose = null; fail(m.why, m.what); ws.close(); }
         else if (m.t === 'welcome') id = m.id;
         else if (m.t === 'slots') {
           data = m;
@@ -87,15 +88,65 @@ function createNetAccount() {
         else if (m.t === 'pong') mirror?.pong(m);
         else if (m.t === 'chat') Chat.add(m);
       };
-      ws.onclose = () => { clearTimeout(giveUp); if (!settled) return fail('Could not connect to the server.'); lost(); };
+      ws.onclose = () => { clearTimeout(giveUp); if (!settled) return fail('Could not connect to the server.'); lost(address, build); };
     });
   }
-  function lost() {
-    const box = document.createElement('div');
-    box.id = 'lost';
-    box.innerHTML = '<div class="frame"><h2>Connection lost</h2><p>The server closed the connection, or your network dropped.</p><button>Connect again</button></div>';
-    box.querySelector('button').onclick = () => location.reload();
-    document.body.appendChild(box);
+  // The screen over the game when you are no longer playing on the server.
+  function lostBox(title, text) {
+    let box = document.getElementById('lost');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'lost';
+      box.innerHTML = '<div class="frame"><h2></h2><p></p><button>Connect again</button></div>';
+      box.querySelector('button').onclick = () => location.reload();
+      document.body.appendChild(box);
+    }
+    box.querySelector('h2').textContent = title;
+    box.querySelector('p').textContent = text;
+  }
+
+  // Which version the server runs, or null while it cannot be reached.
+  function serverBuild(address) {
+    return new Promise(resolve => {
+      const ws = open(address);
+      const end = build => { clearTimeout(giveUp); ws.onclose = null; ws.close(); resolve(build); };
+      const giveUp = setTimeout(() => end(null), 4000);
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'version' }));
+      ws.onmessage = e => end(JSON.parse(e.data).build || null);
+      ws.onclose = () => end(null);
+    });
+  }
+
+  // A restart of the server puts everyone out. Wait for it to come back, update if it is newer, and return.
+  function lost(address, build) {
+    Chat.close();
+    let wasDown = false;
+    const look = async () => {
+      const theirs = await serverBuild(address);
+      if (theirs && theirs !== build) return updateGame(build);
+      if (theirs && wasDown) return location.reload();
+      if (!theirs) wasDown = true;
+      // (still up and unchanged: signed in elsewhere, or your own network. Then it is yours to decide.)
+      lostBox('Connection lost', theirs ? 'The server closed the connection, or your network dropped.' : 'The server is restarting. You will be brought back when it is up.');
+      setTimeout(look, 3000);
+    };
+    lostBox('Connection lost', 'Looking for the server...');
+    setTimeout(look, 1000);
+  }
+
+  // Has the launcher fetch the new version, then loads it. `old` guards against trying that forever.
+  async function updateGame(old) {
+    lostBox('Updating', 'A new version of the game is being fetched...');
+    let done = false, tried = '';
+    try { tried = sessionStorage.getItem('tyra-updated-from'); } catch { /* then it may try once more */ }
+    if (tried !== old) {
+      try {
+        done = (await fetch('update', { method: 'POST', headers: { 'X-Tyra': 'update' } })).ok;
+        sessionStorage.setItem('tyra-updated-from', old);
+      } catch { /* told what to do below */ }
+    }
+    if (done) return location.reload();
+    lostBox('Update needed', 'Your game and the server are different versions. Open the Tyra MMO window, press "Check again", then press the button below.');
   }
 
   // The launcher signs you in and hands the session over. Without it there is no such file.

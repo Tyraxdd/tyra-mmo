@@ -33,6 +33,7 @@ partial class Launcher : Form
     readonly Button play = new Button();
     readonly Button retry = new Button();
     HttpListener listener;
+    readonly object patching = new object();
 
     [STAThread]
     static void Main()
@@ -153,7 +154,13 @@ partial class Launcher : Form
         return web;
     }
 
+    // One at a time: the button in this window and the game can both ask.
     string Patch()
+    {
+        lock (patching) return Fetch();
+    }
+
+    string Fetch()
     {
         Say("Checking for updates...", -1);
         string latest;
@@ -277,7 +284,14 @@ partial class Launcher : Form
                     if (wanted == "") wanted = "index.html";
                     string file = Path.GetFullPath(Path.Combine(root, wanted)), type;
                     var response = context.Response;
-                    if (wanted == "session.json" && auth.Session != "")
+                    // the game asks for this when the server has moved on to a newer version; the header keeps
+                    // other websites from asking (a browser will not send it across sites without our leave)
+                    if (wanted == "update" && context.Request.HttpMethod == "POST" && context.Request.Headers["X-Tyra"] == "update")
+                    {
+                        Say(Patch(), -2);
+                        Send(response, "text/plain", Encoding.UTF8.GetBytes("updated"));
+                    }
+                    else if (wanted == "session.json" && auth.Session != "")
                     {
                         // for the game this launcher opens; other websites are not allowed to read it
                         Send(response, "application/json", Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new { server = ServerInUse, session = auth.Session })));

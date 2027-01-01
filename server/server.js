@@ -30,7 +30,8 @@ const TICK = 0.05, SIGHT = 85, TRAVEL = 1.4, MOST_PLAYERS = 12;
 const accounts = openAccounts(dataDir);
 function save() {
   for (const client of clients) keep(client);
-  for (const account of accounts.all()) accounts.write(account);
+  // one that cannot be written just now must not keep the others from being saved; it is tried again next time
+  for (const account of accounts.all()) try { accounts.write(account); } catch (e) { console.error(`Could not save ${account.id}:`, e.message); }
 }
 const keep = client => { if (client.sim) client.account.slots[client.slot] = client.sim.character; };
 const everyCharacter = () => accounts.all().flatMap(a => a.slots.filter(Boolean));
@@ -219,6 +220,8 @@ const strike = client => strikes.set(client.conn.address, (strikes.get(client.co
 // Before anything else: register or sign in (which gives a session), then join with that session.
 function signIn(client, m) {
   if (m.t === 'key') return tell(client, { t: 'key', ...accounts.key });
+  // asked by a game that lost us, to see whether it has to update before it comes back
+  if (m.t === 'version') return tell(client, { t: 'version', build: BUILD });
   if (m.t === 'logout') { accounts.forget(m.session); return client.conn.close(); }
   if (m.t === 'register' || m.t === 'login') {
     let given;
@@ -235,8 +238,8 @@ function signIn(client, m) {
   if (m.t !== 'hello') return client.conn.close();
   const account = accounts.resume(m.session);
   if (!account) return refuse(client, 'Please sign in again.', 'session');
-  if (m.build !== BUILD) return refuse(client, 'Your game is a different version from the server. Update the game, then try again.');
-  for (const other of online()) if (other.account === account) { exit(other); other.account = null; other.conn.close(); }
+  if (m.build !== BUILD) return refuse(client, 'Your game is a different version from the server. Update the game, then try again.', 'version');
+  for (const other of online()) if (other.account === account) { exit(other); save(); other.account = null; other.conn.close(); }
   if (online().length >= MOST_PLAYERS) return refuse(client, 'The server is full.');
   client.account = account;
   tell(client, { t: 'welcome', id: account.id });
@@ -457,8 +460,11 @@ setInterval(() => {
   } catch (e) { console.error(e); }
 }, TICK * 1000 / 2);
 setInterval(() => { for (const client of clients) client.budget = Math.min(200, client.budget + 90); }, 1000);
-setInterval(save, 30000);
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => { save(); process.exit(0); });
+// Saved when someone leaves, every few seconds for the ends nothing warns of (power, Windows shutting down, a killed
+// program; only what changed is written), and when the server is stopped, its window closed or it crashes.
+setInterval(save, 5000);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => { save(); console.log('Saved. Closing.'); process.exit(0); });
+process.on('uncaughtException', e => { console.error(e); save(); process.exit(1); });
 
 server.listen(PORT, () => {
   console.log(`Tyra MMO server, version ${BUILD}`);

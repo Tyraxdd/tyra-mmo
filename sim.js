@@ -883,8 +883,8 @@ function createSim(character, world = null, group = null) {
     pet.hp = Math.min(maxHp, pet.hp + maxHp * (chasing() ? 0.01 : 0.2) * dt);
     if (demon) for (const m of living()) if (m.angry && dist(m, pet) < 7) m.taunt = true;
     const foe = p.target?.angry && p.target.deadT <= 0 ? p.target
-      : living().filter(m => m.angry && dist(p, m) < 14).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
-    const range = demon ? 2.2 : 9;
+      : living().filter(m => m.angry && dist(p, m) < RANGED_RANGE + 2).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
+    const range = demon ? 2.2 : RANGED_RANGE;
     pet.attackT -= dt;
     const goal = foe && dist(pet, foe) > range ? foe : !foe && dist(pet, p) > 2.5 ? p : null;
     if (goal) move(pet, goal.x, goal.z, runSpeed() * 1.1 * dt);
@@ -1553,7 +1553,7 @@ function createSim(character, world = null, group = null) {
     dodge, maxDodges,
     setTarget(m) { p.target = m; p.dest = null; },
     nextTarget() {
-      const near = living().filter(m => dist(p, m) < 16).sort((a, b) => dist(p, a) - dist(p, b));
+      const near = living().filter(m => dist(p, m) < RANGED_RANGE + 2).sort((a, b) => dist(p, a) - dist(p, b));
       if (near.length) p.target = near[(near.indexOf(p.target) + 1) % near.length];
     },
     update(dt) {

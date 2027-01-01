@@ -247,12 +247,13 @@ const TRAIN_TOTAL = 1600;   // coins to buy every spell rank your class has
 const MELEE = 4, STEP_IN = 5, STEP_SPEED = 1.6;   // melee reach, how much further a key press carries you, and how fast
 // How hard each class hits, tuned so they all level at about the same pace; paladin, priest and enchanter a little slower.
 const MIGHT = { wizard: 1.65, hunter: 1.45, warlock: 1.18, rogue: 0.97, warrior: 0.62, paladin: 0.86, priest: 0.9, enchanter: 0.5 };
+const RANGED_RANGE = 20;   // how far everything that is shot, thrown or cast at something reaches
 // Auto attack: fighters and the hunter keep hitting their target on their own once the fight is on. Bare hands do next
 // to nothing; the rest comes from the weapon's damage alone, so it grows with your weapon and stays well behind spells.
 // `every` = seconds between blows (a slower weapon hits harder, so all come out about even).
 const AUTO = {
   paladin: { every: 2.2, range: 2.8 }, warrior: { every: 2.6, range: 2.8 }, rogue: { every: 1.4, range: 2.8 },
-  enchanter: { every: 2, range: 2.8 }, hunter: { every: 2, range: 11 },
+  enchanter: { every: 2, range: 2.8 }, hunter: { every: 2, range: RANGED_RANGE },
 };
 const AUTO_BARE = 0.75, AUTO_WEAPON = 1.5;   // damage a second: with bare hands, and for each point of weapon damage
 const STAT_POWER = 0.35;  // damage or healing from one point of strength, agility or intellect

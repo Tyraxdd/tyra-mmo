@@ -1258,7 +1258,7 @@ const store = (key, value) => {
   const crosshair = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'aim', hidden: true }));
   const lockHint = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'lockhint', hidden: true, textContent: 'Click to look around with the mouse. Hold Alt for the cursor.' }));
   let freed = false, wasFree = false;
-  const wantsMouse = () => behind() && !freed && $('picker').hidden && !hud.openPanel() && !document.activeElement?.matches?.('input, textarea, select');
+  const wantsMouse = () => behind() && !freed && $('picker').hidden && !hud.openPanel() && !$('lost') && !document.activeElement?.matches?.('input, textarea, select');
   function syncMouse() {
     const wanted = wantsMouse();
     rig.want(wanted);
