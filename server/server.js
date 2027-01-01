@@ -148,6 +148,8 @@ function enter(client, slot) {
   client.party = newParty(client);
   client.sim = createSim(saved, world, client.party);
   client.pid = nextPid++;
+  client.sim.remoteControl();
+  Object.assign(client, { epoch: 1, allow: 1, at: { x: client.sim.player.x, z: client.sim.player.z }, said: [] });
   writer.players.set(client.sim.player, client.pid);
   Object.assign(client, { seen: new Map(), sent: {}, ticks: 0, travelT: 0, wantsBots: false, invite: null });
   tell(client, { t: 'joined', pid: client.pid, character: client.sim.character });
@@ -196,11 +198,11 @@ const COMMANDS = {
 };
 function command(client, name, args) {
   const sim = client.sim, p = sim.player;
-  if (name === 'dir') {
-    const [x, z, face] = args;
-    if (Number.isFinite(face) && p.deadT <= 0) p.face = face;
-    const long = Math.hypot(x, z);
-    return sim.setDir(Number.isFinite(long) && long > 0.01 ? { x: x / long, z: z / long } : null);
+  if (name === 'dodge') {
+    const could = !p.dash;
+    sim.dodge();
+    if (could && p.dash) client.allow += game.DODGE_DISTANCE + 0.5;     // room for the leap
+    return;
   }
   if (name === 'setTarget') return sim.setTarget(sim.monsters[args[0]] || null);
   if (name === 'answer') return word(args[0]) && sim.log.answer(args[0]);
@@ -241,9 +243,45 @@ function signIn(client, m) {
   sendSlots(client);
 }
 
+// Where your game says you walked to. Believed if you could have got there at your speed and nothing is in the way.
+function walked(client, m) {
+  const sim = client.sim, p = sim.player;
+  if (m.e !== client.epoch || p.deadT > 0 || p.travel) return;       // sent before the server moved you
+  if (![m.x, m.z, m.dx, m.dz, m.face].every(Number.isFinite)) return;
+  const long = Math.hypot(m.dx, m.dz);
+  sim.setDir(long > 0.01 ? { x: m.dx / long, z: m.dz / long } : null);
+  if (p.charge || p.dest) return;                                    // the server is walking you
+  const far = Math.hypot(m.x - p.x, m.z - p.z);
+  if (far > client.allow + 0.6) { client.epoch++; return; }
+  client.allow = Math.max(0, client.allow - far);
+  sim.carry(m.x, m.z);
+  p.face = m.face;
+  client.walkedAt = Date.now();
+  if (Math.hypot(p.x - m.x, p.z - m.z) > 0.6) client.epoch++;
+  client.at = { x: p.x, z: p.z };
+}
+
+// What players say to each other.
+function chat(client, channel, text) {
+  const words = String(text).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').trim().slice(0, 160);
+  if (!words || !['say', 'party', 'world'].includes(channel)) return;
+  const now = Date.now();
+  client.said = client.said.filter(t => now - t < 5000);
+  if (client.said.length >= 5) return note(client, 'You are talking too fast.');
+  client.said.push(now);
+  const me = client.sim.player, area = client.sim.area();
+  const hears = o => channel === 'world' ? true : channel === 'party' ? o.party === client.party
+    : o.sim.area() === area && Math.hypot(o.sim.player.x - me.x, o.sim.player.z - me.z) < SIGHT;
+  for (const o of playing()) if (hears(o)) tell(o, { t: 'chat', channel, from: client.sim.character.name, text: words });
+}
+
 function receive(client, text) {
   const m = JSON.parse(text);
   if (!client.account) return signIn(client, m);
+  if (m.t === 'ping') {
+    client.rtt = Number.isFinite(m.rtt) ? Math.min(1000, Math.max(0, m.rtt)) : 0;
+    return tell(client, { t: 'pong', c: m.c, s: Date.now() });
+  }
   const slot = int(m.slot, 0, SLOTS - 1) ? m.slot : null;
   if (m.t === 'create') {
     const name = String(m.name || '').trim();
@@ -259,6 +297,8 @@ function receive(client, text) {
   } else if (m.t === 'play') { if (slot !== null) enter(client, slot); }
   else if (m.t === 'select') { exit(client); save(); sendSlots(client); }
   else if (!client.sim) return;
+  else if (m.t === 'pos') walked(client, m);
+  else if (m.t === 'chat') chat(client, m.channel, m.text);
   else if (m.t === 'cmd' && typeof m.n === 'string' && Array.isArray(m.a)) command(client, m.n, m.a);
   else if (m.t === 'invite') invite(client, String(m.who).slice(0, 24));
   else if (m.t === 'answer') answer(client, !!m.yes);
@@ -305,7 +345,7 @@ function shareEvents(outbox) {
         if (!client) continue;
         if (ev.type === 'travel') client.travelT = TRAVEL;
         if (ev.type === 'queue') client.wantsBots = ev.bots;
-        outbox.get(client).push({ e: writer.write(ev) });
+        outbox.get(client).push({ e: writer.write(ev), now: 1 });
         continue;
       }
       const at = ev.x !== undefined ? ev : ev.to?.x !== undefined ? ev.to : ev.from?.x !== undefined ? ev.from : from.sim.player;
@@ -342,20 +382,30 @@ function fresh(client, key, value) {
   return value;
 }
 
+// Steps arrive whenever the network brings them; a walking player is placed where they are at the stamped moment.
+function placed(other, fields) {
+  const p = other.sim.player, walker = other.client;
+  if (!walker || !p.dir) return fields;
+  const ahead = Math.max(-0.06, Math.min(0.07, (stamp - walker.walkedAt) / 1000)) * other.sim.runSpeed();
+  fields.x = Math.round((p.x + p.dir.x * ahead) * 100) / 100;
+  fields.z = Math.round((p.z + p.dir.z * ahead) * 100) / 100;
+  return fields;
+}
+
 function snapshot(client, events) {
   const { sim, party } = client, area = sim.area(), p = sim.player;
   const [m, gone] = monstersFor(client);
   const bots = playing().flatMap(c => (c.party.leader === c ? (c.party.crew?.bots || []).map(b => ({ bot: b, party: c.party })) : []));
   const others = [
-    ...playing().filter(o => o !== client).map(o => ({ pid: o.pid, sim: o.sim, name: o.sim.character.name, classId: o.sim.character.classId, party: o.party })),
+    ...playing().filter(o => o !== client).map(o => ({ pid: o.pid, sim: o.sim, client: o, name: o.sim.character.name, classId: o.sim.character.classId, party: o.party })),
     ...bots.map(({ bot, party }) => ({ pid: bot.pid, sim: bot.sim, name: bot.name, classId: bot.classId, party })),
   ].filter(o => o.party === party || o.sim.area() === area);
   const data = {
-    t: 's', p: writer.fields(p), cds: sim.potionCds, m, gone,
+    t: 's', at: stamp, wait: shared(), mv: client.epoch, p: writer.fields(p), cds: sim.potionCds, m, gone,
     d: writer.write(sim.drops.filter(d => (d.owner === undefined || d.owner === party) && Math.abs(d.x - p.x) < SIGHT && Math.abs(d.z - p.z) < SIGHT).map(d => ({ id: d.id, x: d.x, z: d.z, item: d.item }))),
     z: writer.write(sim.zones), o: writer.write(sim.orbs), h: writer.write(sim.hazards),
     ev: events,
-    others: others.map(o => ({ pid: o.pid, p: writer.fields(o.sim.player), maxHp: o.sim.stats().maxHp, z: writer.write(o.sim.zones), o: writer.write(o.sim.orbs) })),
+    others: others.map(o => ({ pid: o.pid, p: placed(o, writer.fields(o.sim.player)), maxHp: o.sim.stats().maxHp, z: writer.write(o.sim.zones), o: writer.write(o.sim.orbs) })),
     // things that change rarely
     event: fresh(client, 'event', sim.event() ? (({ kind, zone, x, z, title, boss }) => ({ kind, zone, x, z, title, boss }))(sim.event()) : null),
     who: fresh(client, 'who', others.map(o => ({ pid: o.pid, name: o.name, classId: o.classId, mate: o.party === party, equip: o.sim.character.equip, look: o.sim.character.look }))),
@@ -373,7 +423,9 @@ function snapshot(client, events) {
   return data;
 }
 
-let last = Date.now(), owed = 0;
+let last = Date.now(), owed = 0, stamp = Date.now();
+// How far behind the server everybody draws the world: the same for all, so that all see the same moment.
+const shared = () => Math.round(Math.min(300, Math.max(120, ...playing().map(c => (c.rtt || 0) / 2 + 80))));
 function step(dt) {
   for (const client of playing()) client.sim.update(dt);
   for (const client of playing()) if (client.party.leader === client) client.party.crew?.update(dt);
@@ -382,6 +434,12 @@ function step(dt) {
     client.sim.arrive();
     client.sent = {};       // what you saw before is taken off your screen as you leave it behind
     if (client.party.leader === client) regroup(client.party);
+  }
+  // if anything but your own steps moved you (a leap, a knock back, a gate), your game is told to follow
+  for (const client of playing()) {
+    const p = client.sim.player, speed = client.sim.runSpeed();
+    client.allow = Math.min(client.allow + speed * dt * 1.25, Math.max(client.allow, speed * 0.6));
+    if (Math.hypot(p.x - client.at.x, p.z - client.at.z) > 0.005) { client.epoch++; client.at = { x: p.x, z: p.z }; }
   }
 }
 setInterval(() => {
@@ -392,12 +450,13 @@ setInterval(() => {
     let stepped = false;
     for (; owed >= TICK; owed -= TICK) { step(TICK); stepped = true; }
     if (!stepped) return;
+    stamp = now - owed * 1000;       // the moment the world has been worked out up to
     const outbox = new Map(playing().map(c => [c, []]));
     shareEvents(outbox);
     for (const client of playing()) tell(client, snapshot(client, outbox.get(client)));
   } catch (e) { console.error(e); }
 }, TICK * 1000 / 2);
-setInterval(() => { for (const client of clients) client.budget = Math.min(200, client.budget + 60); }, 1000);
+setInterval(() => { for (const client of clients) client.budget = Math.min(200, client.budget + 90); }, 1000);
 setInterval(save, 30000);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => { save(); process.exit(0); });
 

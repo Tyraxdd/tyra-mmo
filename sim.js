@@ -110,6 +110,7 @@ function createSim(character, world = null, group = null) {
     return s;
   }
   const runSpeed = () => (p.rooted > 0 ? 0 : 1) * 6.5 * (1 + stats().speed / 100) * (p.mired > 0 ? 0.5 : 1);
+  let remote = false;
 
   shared.hazards ||= [];
   shared.events ||= {};
@@ -1279,8 +1280,26 @@ function createSim(character, world = null, group = null) {
     if (p.dodges < max && (p.dodgeT += dt) >= DODGE_RECHARGE) { p.dodges++; p.dodgeT = 0; }
     if (!p.dash) return;
     const step = Math.min(p.dash.left, 25 * dt);
-    move(p, p.x + p.dash.x * step, p.z + p.dash.z * step, step);
+    if (!remote) move(p, p.x + p.dash.x * step, p.z + p.dash.z * step, step);
     if ((p.dash.left -= step) <= 0) p.dash = null;
+  }
+
+  // You take a moment to get up to speed and to stop: `drive` is how hard you are going, and which way.
+  function steer(speed, dt) {
+    const going = p.dir || (p.dest ? null : { x: 0, z: 0 }), drive = p.drive ||= { x: 0, z: 0 };
+    if (!going) drive.x = drive.z = 0;
+    else {
+      const k = 1 - Math.exp(-(p.dir ? 16 : 22) * dt);
+      drive.x += (going.x - drive.x) * k; drive.z += (going.z - drive.z) * k;
+    }
+    const push = Math.hypot(drive.x, drive.z);
+    if (push < 0.08 && !p.dir) drive.x = drive.z = 0;
+    if (p.dir) p.dest = null;
+    if (push >= 0.08) {
+      move(p, p.x + drive.x / push * 10, p.z + drive.z / push * 10, speed * Math.min(1, push) * dt);
+    } else if (p.dest) {
+      if (travel(p, p.dest, speed * dt)) p.dest = null;
+    }
   }
 
   function updatePlayer(dt) {
@@ -1320,22 +1339,9 @@ function createSim(character, world = null, group = null) {
 
     updateCharge(dt);
     const speed = runSpeed() * (p.charge ? STEP_SPEED : 1);
-    // You take a moment to get up to speed and to stop: `drive` is how hard you are going, and which way.
-    const going = p.dir || (p.dest ? null : { x: 0, z: 0 }), drive = p.drive ||= { x: 0, z: 0 };
-    if (!going) drive.x = drive.z = 0;
-    else {
-      const k = 1 - Math.exp(-(p.dir ? 16 : 22) * dt);
-      drive.x += (going.x - drive.x) * k; drive.z += (going.z - drive.z) * k;
-    }
-    const push = Math.hypot(drive.x, drive.z);
-    if (push < 0.08 && !p.dir) drive.x = drive.z = 0;
-    if (p.dir) p.dest = null;
-    if (push >= 0.08) {
-      move(p, p.x + drive.x / push * 10, p.z + drive.z / push * 10, speed * Math.min(1, push) * dt);
-    } else if (p.dest) {
-      if (travel(p, p.dest, speed * dt)) p.dest = null;
-    }
-    // No automatic attacks: damage only happens when the player presses a skill.
+    // Online, your own game walks you (and the server checks it); the server only walks you when it is the one deciding.
+    if (!remote || p.dest || p.charge) steer(speed, dt);
+    else p.drive = null;    // No automatic attacks: damage only happens when the player presses a skill.
     updateCast(dt);
     // Only walking out through a gate counts: a dodge, a leap or stepping back into the zone does not.
     const here = TILES.find(t => t.id === area());
@@ -1503,6 +1509,19 @@ function createSim(character, world = null, group = null) {
     area, arrive, enterDungeon, leave, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; p.charge = null; } },
     setDir(dir) { p.dir = dir; },
+    // ---- online ----
+    runSpeed,
+    remoteControl() { remote = true; },                       // on the server: the player's game does the walking
+    carry(x, z) { move(p, x, z, Math.hypot(x - p.x, z - p.z)); },   // on the server: a step the player's game took
+    // in the player's game: walk and dodge now, without waiting to hear back
+    walk(dt) {
+      if (p.dash) {
+        const step = Math.min(p.dash.left, 25 * dt);
+        move(p, p.x + p.dash.x * step, p.z + p.dash.z * step, step);
+        if ((p.dash.left -= step) <= 0) p.dash = null;
+      }
+      steer(runSpeed(), dt);
+    },
     dodge, maxDodges,
     setTarget(m) { p.target = m; p.dest = null; },
     nextTarget() {

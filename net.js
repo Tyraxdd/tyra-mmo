@@ -81,8 +81,11 @@ function createNetAccount() {
           waiting.slots.splice(0).forEach(done => done());
         } else if (m.t === 'joined') {
           mirror = createMirror(m, send);
+          Chat.open(send);
           waiting.joined.splice(0).forEach(done => done(mirror));
         } else if (m.t === 's') mirror?.apply(m);
+        else if (m.t === 'pong') mirror?.pong(m);
+        else if (m.t === 'chat') Chat.add(m);
       };
       ws.onclose = () => { clearTimeout(giveUp); if (!settled) return fail('Could not connect to the server.'); lost(); };
     });
@@ -175,7 +178,9 @@ function createNetAccount() {
     play(index) { const next = wait('joined'); send({ t: 'play', slot: index }); return next; },
     async leave() {
       if (!mirror) return;
+      mirror.stop();
       mirror = null;
+      Chat.close();
       const next = wait('slots');
       send({ t: 'select' });
       await next;
@@ -216,18 +221,78 @@ function createMirror({ pid, character }, send) {
   }
 
   let event = null, party = { leader: true, members: [], online: [], invite: null };
-  let holdFace = 0, shownFace = p.face, sentDir = '', sentAt = 0, before = performance.now();
+  let holdFace = 0, shownFace = p.face, before = performance.now();
   p.fresh = true;
 
+  // ---- one clock for everybody ----
+  // The world (monsters, other players, spells) is drawn a fixed moment behind the server's clock, the same
+  // moment for every player, so everyone sees a thing happen together. Your own walking is not held back.
+  const queue = [], pings = [];
+  let offset = null, wait = 150, wanted = 150, shownAt = 0, rtt = 0;
+  const ping = () => send({ t: 'ping', c: performance.now(), rtt });
+  ping();
+  setTimeout(ping, 300);
+  const pinging = setInterval(ping, 2000);
+  function pong(m) {
+    const now = performance.now(), trip = now - m.c;
+    pings.push({ trip, offset: m.s + trip / 2 - now });
+    if (pings.length > 10) pings.shift();
+    const best = pings.reduce((a, b) => (b.trip < a.trip ? b : a));    // the quickest round trip is the truest
+    rtt = Math.round(best.trip);
+    offset = best.offset;
+  }
+  const renderTime = () => (offset === null ? Infinity : performance.now() + offset - wait);
+  function drain() {
+    const t = renderTime();
+    while (queue.length && (queue[0].at <= t || queue.length > 60)) showWorld(queue.shift());
+  }
+  const show = e => {
+    const ev = reader.read(e.e);
+    if (ev.type === 'open') ev.npc = [...NPCS, ...PORTALS, ...CRYSTALS].find(n => n.id === ev.npc.id) || ev.npc;
+    const list = e.from ? ally(e.from).sim.events : sim.events;
+    list.push(ev);
+    if (list.length > 300) list.splice(0, list.length - 300);       // a tab left in the background
+  };
+
+  // ---- where you are ----
+  // You walk at once and tell the server. It only tells you where to be when it moved you itself.
+  let epoch = null, drivenUntil = 0, sentPos = '', sentAt = 0;
+  const driven = () => performance.now() < drivenUntil || p.dest || p.charge || p.deadT > 0 || p.travel;
+  function sendPos(now) {
+    if (driven()) return;
+    const d = p.dir || { x: 0, z: 0 }, r = v => Math.round(v * 100) / 100;
+    const key = `${r(p.x)},${r(p.z)},${r(d.x)},${r(d.z)},${r(p.face)}`, time = performance.now();
+    if (key === sentPos || (!now && time - sentAt < 45)) return;
+    send({ t: 'pos', x: r(p.x), z: r(p.z), dx: r(d.x), dz: r(d.z), face: r(p.face), e: epoch });
+    sentPos = key; sentAt = time;
+  }
+
+  // What is about you arrives at once; the rest waits its turn on the shared clock.
   function apply(s) {
     const now = performance.now();
     reader.tick((now - before) / 1000);
     before = now;
+    wanted = s.wait;
     if (s.c) {
       for (const k of Object.keys(c)) if (!(k in s.c)) delete c[k];
       Object.assign(c, s.c);
       sim.refresh();
     }
+    const moved = s.mv !== epoch;
+    epoch = s.mv;
+    if (moved) { drivenUntil = now + 120; p.dash = null; p.drive = null; sentPos = ''; }
+    const turning = now < holdFace || !!p.dir;
+    applyPlayer(p, s.p, k => ['x', 'z', 'drawn', 'dir', 'drive', 'dash'].includes(k) || (k === 'face' && turning && !moved));
+    shownFace = p.face;
+    Object.assign(sim.potionCds, s.cds);
+    if (s.party !== undefined) party = s.party;
+    for (const e of s.ev) if (e.now) show(e);
+    queue.push(s);
+    drain();
+  }
+
+  function showWorld(s) {
+    shownAt = s.at;
     if (s.who) {
       for (const w of s.who) {
         const o = ally(w.pid);
@@ -238,69 +303,79 @@ function createMirror({ pid, character }, send) {
     const here = new Set(s.others.map(o => o.pid));
     for (const key of others.keys()) if (!here.has(key)) others.delete(key);
     for (const o of s.others) {
-      const other = ally(o.pid).sim;
+      const other = ally(o.pid).sim, q = other.player;
       other.maxHp = o.maxHp;
-      applyPlayer(other.player, o.p, k => k === 'x' || k === 'z');
+      applyPlayer(q, o.p, k => k === 'x' || k === 'z');
+      q.x = q.ax = o.p.x; q.z = q.az = o.p.z;
       replace(other.zones, o.z);
       replace(other.orbs, o.o);
     }
-    const turning = now < holdFace;
-    applyPlayer(p, s.p, k => k === 'x' || k === 'z' || k === 'drawn' || (k === 'face' && turning));
-    shownFace = p.face;
-    Object.assign(sim.potionCds, s.cds);
     for (const d of s.m) {
-      const m = sim.monsters[d.id], first = m.deadT === Infinity;
+      const m = sim.monsters[d.id];
       for (const k of m.netKeys || []) if (!(k in d)) delete m[k];
       m.netKeys = Object.keys(d).filter(k => !['id', 'x', 'z', 'hp', 'maxHp', 'face', 'deadT', 'angry'].includes(k));
       for (const k in d) if (k !== 'x' && k !== 'z') m[k] = reader.read(d[k]);
-      m.netX = d.x; m.netZ = d.z;
-      if (first || d.deadT) { m.x = d.x; m.z = d.z; }
+      m.x = m.ax = d.x; m.z = m.az = d.z;
     }
-    for (const n of s.gone) Object.assign(sim.monsters[n], { deadT: Infinity, hp: 0, angry: false, fight: null, netX: undefined });
+    for (const n of s.gone) Object.assign(sim.monsters[n], { deadT: Infinity, hp: 0, angry: false, fight: null });
     replace(sim.drops, s.d);
     replace(sim.zones, s.z);
     replace(sim.orbs, s.o);
     replace(sim.hazards, s.h);
     if (s.event !== undefined) event = s.event;
-    if (s.party !== undefined) party = s.party;
-    for (const { e, from } of s.ev) {
-      const ev = reader.read(e);
-      if (ev.type === 'open') ev.npc = [...NPCS, ...PORTALS, ...CRYSTALS].find(n => n.id === ev.npc.id) || ev.npc;
-      const list = from ? ally(from).sim.events : sim.events;
-      list.push(ev);
-      if (list.length > 300) list.splice(0, list.length - 300);       // a tab left in the background
-    }
+    for (const e of s.ev) if (!e.now) show(e);
   }
 
+  // between the moment shown and the next one, things glide from where they were to where they will be
+  function glide(e, to, k) {
+    if (e.ax === undefined || Math.hypot(to.x - e.ax, to.z - e.az) > 6) return;      // a jump is not a walk
+    e.x = e.ax + (to.x - e.ax) * k; e.z = e.az + (to.z - e.az) * k;
+  }
   // ---- what you press goes to the server ----
-  const cmd = (n, ...a) => send({ t: 'cmd', n, a });
-  for (const name of ['cast', 'dodge', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'train', 'chooseSub',
+  const cmd = (n, ...a) => { sendPos(true); send({ t: 'cmd', n, a }); };     // the server should know where you stand first
+  for (const name of ['cast', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'train', 'chooseSub',
     'resetTalents', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
     'togglePet', 'setTitle', 'teleport']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < 2));
   sim.interact = () => cmd('interact');
   sim.log.answer = talk => cmd('answer', talk);
   sim.moveTo = (x, z) => cmd('moveTo', x, z);
   sim.setTarget = m => { p.target = m; cmd('setTarget', m ? m.id : -1); };
+  sim.dodge = () => {
+    if (p.deadT <= 0 && !p.travel && !p.dash && !(p.rooted > 0) && p.dodges >= 1) {
+      sendPos(true);
+      const way = p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
+      p.dash = { x: way.x, z: way.z, left: DODGE_DISTANCE };
+      p.dodges--;
+    }
+    cmd('dodge');
+  };
   sim.setDir = dir => {
-    const now = performance.now(), turned = p.face !== shownFace;
-    if (turned) holdFace = now + 300;
-    const key = dir ? `${dir.x.toFixed(2)},${dir.z.toFixed(2)}` : '';
-    if ((key === sentDir && !turned) || (key && now - sentAt < 45)) return;
-    cmd('dir', dir ? dir.x : 0, dir ? dir.z : 0, turned || dir ? p.face : null);
-    sentDir = key; sentAt = now; shownFace = p.face;
+    if (p.face !== shownFace) holdFace = performance.now() + 300;
+    p.dir = dir;
+    shownFace = p.face;
   };
   sim.arrive = () => {};
   sim.leave = () => {};
   sim.testLevels = sim.testGear = sim.forceEvent = () => {};
   sim.event = () => event;
+  const walk = sim.walk;
   let last = performance.now();
   sim.update = () => {
-    const now = performance.now(), k = 1 - Math.exp(-Math.min(0.1, (now - last) / 1000) * 18);
+    const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    towards(p, k);
-    for (const m of sim.monsters) if (m.deadT !== Infinity) towards(m, k);
-    for (const o of others.values()) towards(o.sim.player, k);
+    wait += (wanted - wait) * Math.min(1, dt * 2);
+    drain();
+    const next = queue[0], t = renderTime();
+    if (next && next.at > shownAt) {
+      const k = Math.max(0, Math.min(1, (t - shownAt) / (next.at - shownAt)));
+      for (const d of next.m) { const m = sim.monsters[d.id]; if (m.deadT !== Infinity && !d.deadT) glide(m, d, k); }
+      for (const o of next.others) { const other = others.get(o.pid); if (other) glide(other.sim.player, o.p, k); }
+    }
+    if (driven()) { p.drive = null; p.dash = null; towards(p, 1 - Math.exp(-dt * 18)); return; }
+    walk(dt);
+    sendPos();
   };
+  const stop = () => clearInterval(pinging);
   sim.online = true;
 
   const visible = () => [...others.values()].filter(o => o.shown);
@@ -333,5 +408,5 @@ function createMirror({ pid, character }, send) {
     };
   }
 
-  return { sim, group, party: partyModel, apply };
+  return { sim, group, party: partyModel, apply, pong, stop };
 }

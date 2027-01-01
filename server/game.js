@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const RULES = ['data', 'mobs', 'landmarks', 'zones', 'spells', 'trees', 'classtrees', 'looks', 'town', 'hive', 'belfry', 'world',
   'tactics', 'bestiary', 'events', 'quests', 'sim', 'bots', 'party', 'netcode'];
 const NAMES = ['createSim', 'newCharacter', 'createDungeonParty', 'createWriter', 'buildFiles', 'nameProblem', 'titleName', 'tileAt', 'nearestTile',
-  'CLASSES', 'DUNGEONS', 'MONSTERS', 'NPCS', 'ADVENTURERS', 'PARTY_SIZE', 'NET_PORT', 'BAR_SLOTS', 'HAIR_STYLES', 'HAIR_COLORS', 'EYE_COLORS', 'ACCESSORIES'];
+  'CLASSES', 'DUNGEONS', 'MONSTERS', 'NPCS', 'ADVENTURERS', 'PARTY_SIZE', 'NET_PORT', 'BAR_SLOTS', 'DODGE_DISTANCE', 'HAIR_STYLES', 'HAIR_COLORS', 'EYE_COLORS', 'ACCESSORIES'];
 
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 

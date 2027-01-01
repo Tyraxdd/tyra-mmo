@@ -55,3 +55,5 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   Accounts are email and password (`server/accounts.js`). Client and server must be the same version, so restart the server after each push. The host
   runs from `C:\Users\user\TyraServer` (its own clone, `Start-Server.bat`, saves in `data/`). A new thing the screen reads
   from the rules must also be sent by `server/server.js`; a new action needs an entry in its `COMMANDS`.
+- Online movement: the player's game walks its own character (`sim.walk`), the server checks it (`walked` in `server.js`);
+  the rest of the world is drawn on one shared clock behind the server's. New movement rules must work in both.
