@@ -690,19 +690,45 @@ function createSpellFx(THREE, scene, assets) {
     add(time, () => { if (!(aim.deadT > 0)) { at.x = aim.x; at.z = aim.z; } });
     return at;
   }
+  // a great spell leaving: the air bursts off whoever let it go
+  function unleash(theme, from, facing, by) {
+    const [main, light] = THEMES[theme], at = by || from;
+    flash(from.x, from.y || 1.4, from.z, light, 4, 0.25);
+    ring(at.x, at.z, light, 0.3, 2.4, 0.35);
+    ring(at.x, at.z, main, 0.3, 1.7, 0.45, 0.07);
+    const m = mesh(GEO.torus, own(lit(light, 0.55)));
+    m.position.set(from.x, from.y || 1.4, from.z);
+    m.rotation.y = facing;
+    temp(m, 0.3, k => { m.scale.setScalar(0.25 + 1 * Math.sqrt(k)); m.material.opacity = 0.55 * (1 - k); });
+    for (let i = 0; i < 8; i++) {           // dust kicked back from the feet
+      const a = facing + Math.PI + rand(-1.1, 1.1);
+      puff(at.x, 0.3, at.z, 0xbfae8a, rand(0.7, 1.2), rand(0.4, 0.7), { dx: Math.sin(a) * rand(0.6, 1.8), dz: Math.cos(a) * rand(0.6, 1.8), rise: 0.3, opacity: 0.5 });
+    }
+    jolt(0.2);
+  }
+  // and arriving: a ring on the ground and a shaft of light that hang on after it
+  function aftermath(theme, to) {
+    const [main, light] = THEMES[theme];
+    circle(to.x, to.z, main, 2, 1.2);
+    column(to.x, to.z, light, 0.5, 5, 0.5, 0.4);
+    ring(to.x, to.z, light, 0.4, 3, 0.45, 0.08);
+    jolt(0.25);
+  }
   function bolt({ from, to, time, id, by, aim }) {
     if (by?.style) from = muzzle(by);
     if (aim) to = homing(to, aim, Math.max(0.05, time || 0.18) + 0.7);
     const [theme, kind] = SPELL_FX[id] || ['fire', 'fireball'];
     const [main, light, dark] = THEMES[theme];
     const facing = Math.atan2(to.x - from.x, to.z - from.z), t = Math.max(0.05, time || 0.18);
-    const land = (big = 1) => later(t, () => impact(theme, to, big));
+    const great = !!BIG_SPELLS[id];
+    const land = (big = 1) => later(t, () => { impact(theme, to, great ? big * 1.35 : big); if (great) aftermath(theme, to); });
+    if (great && !['slash', 'bigslash', 'twin', 'execute', 'punch'].includes(kind)) unleash(theme, from, facing, by);
     const hand = () => { flash(from.x, from.y || 1.1, from.z, main, 2.4, 0.22); puff(from.x, from.y || 1.1, from.z, light, 1.5, 0.18, { tex: pic.muzzle_02, rise: 0, grow: 0.5, opacity: 0.9, spin: 0.3 }); sparks(from.x, from.y || 1.1, from.z, light, 6, 0.9); };
     const shoot = (build, options, big) => { hand(); fly(from, to, t, build, options); land(big); };
     const melee = (run) => { later(t * 0.6, run); };
 
     if (kind === 'fireball') shoot(fireball(id ? 0.34 : 0.22), { trail: [main, light, dark], trailSize: 1.1, spin: 9 }, id ? 1.2 : 0.7);
-    else if (kind === 'pyroball') shoot(fireball(0.7), { trail: [main, light, dark], trailSize: 2.2, spin: 7 }, 2);
+    else if (kind === 'pyroball') shoot(fireball(1.05), { trail: [main, light, dark], trailSize: 3, spin: 7 }, 2);
     else if (kind === 'meteorbolt') { shoot(fireball(0.6), { trail: [main, dark, 0x7a32c8], trailSize: 2, spin: 8, arc: 2.5 }, 2.1); later(t, () => column(to.x, to.z, main, 1.4, 6)); }
     else if (kind === 'shard') shoot(iceShard(0.75, 0.2), { trail: [main, light], trailSize: 0.8, spin: 14 }, 1.15);
     else if (kind === 'icelance') shoot(iceShard(1.5, 0.15), { trail: [light, main], trailSize: 0.6 }, 1.1);
@@ -716,10 +742,10 @@ function createSpellFx(THREE, scene, assets) {
     }, { trail: [main, dark, 0x7a32c8], trailSize: 1.8, spin: 11 }, 2);
     else if (kind === 'holybolt') shoot(g => churn(g, [
       [main, 2.8, 0, 0, 0.55, soft], [main, 1.5, 0.3, 8], [light, 2.2, 0, 3, 1, star], [light, 1.4, -0.05, -5, 0.9, star], [0xffffff, 0.6, -0.1, 0, 1, soft],
-    ]), { trail: [main, light], trailSize: 0.8 }, 1);    else if (kind === 'spear') { hand(); later(t * 0.7, () => { beam(from, to, main, 0.55); impact(theme, to, 1.5); }); }
+    ]), { trail: [main, light], trailSize: 0.8 }, 1);    else if (kind === 'spear') { hand(); later(t * 0.7, () => { beam(from, to, main, great ? 1.2 : 0.55); impact(theme, to, great ? 2.1 : 1.5); if (great) aftermath(theme, to); }); }
     else if (kind === 'beam') {            // the arcane finisher: a great beam
       flash(from.x, from.y || 1.1, from.z, main, 4, 0.3);
-      later(t * 0.5, () => { beam(from, to, main, 1.5, 0.55); impact(theme, to, 2.2); column(to.x, to.z, main, 1.3, 7, 0.6); });
+      later(t * 0.5, () => { beam(from, to, main, 2.4, 0.7); beam(from, to, light, 1, 0.7); impact(theme, to, 2.6); column(to.x, to.z, main, 1.6, 9, 0.7); aftermath(theme, to); });
     } else if (kind === 'blast') {         // strikes at once, no projectile
       hand();
       later(0, () => {
@@ -742,7 +768,20 @@ function createSpellFx(THREE, scene, assets) {
         later(t, () => impact(theme, to, 0.65));
       });
     } else if (kind === 'arrow') shoot(arrow(main), { trail: [theme === 'poison' ? main : 0xbfae8a], trailSize: theme === 'poison' ? 0.7 : 0.3, every: 0.012 }, 0.8);
-    else if (kind === 'bigarrow') shoot(g => { halo(main, 2.6, g); arrow(light, 1.8)(g); }, { trail: [main, light], trailSize: 1, every: 0.01 }, 1.7);
+    else if (id === 'shot' || kind === 'bigarrow') {     // a full draw: a far bigger arrow that tears the air
+      const colour = id === 'shot' ? 0xffd34a : main, size = id === 'shot' ? 2.1 : 2.4;
+      shoot(g => {
+        halo(colour, 3.4, g); halo(0xffffff, 1.2, g).position.z = size * 0.55;
+        arrow(light, size)(g);
+        return churn(g, [[colour, 2.4, 0.7, 9, 0.55], [light, 1.6, 1.5, -11, 0.4]]);
+      }, { trail: [colour, light, main], trailSize: 1.5, every: 0.008 }, 1.8);
+      for (let i = 1; i <= 4; i++) later(t * i / 5, () => {      // rings of air left behind it
+        const k = i / 5, m = mesh(GEO.torus, own(lit(i % 2 ? light : colour, 0.6)));
+        m.position.set(from.x + (to.x - from.x) * k, (from.y || 1.2) + (1 - (from.y || 1.2)) * k, from.z + (to.z - from.z) * k);
+        m.rotation.y = facing;
+        temp(m, 0.34, q => { m.scale.setScalar(0.2 + 0.8 * Math.sqrt(q)); m.material.opacity = 0.6 * (1 - q); });
+      });
+    }
     else if (kind === 'knife') shoot(g => {
       const blade = weapon('dagger', 0.95, g);
       return t => { blade.rotation.x = t * 28; };
@@ -778,7 +817,11 @@ function createSpellFx(THREE, scene, assets) {
       hand();
       later(t * 0.5, () => { column(to.x, to.z, main, 0.9, 6); column(to.x, to.z, light, 0.4, 6); impact(theme, to, 1.2); });
     } else if (kind === 'slash') melee(() => { slash(to.x, to.z, facing, main, 1.7, rand(-0.35, 0.35)); impact(theme, to, 0.9); });
-    else if (kind === 'bigslash') melee(() => { slash(to.x, to.z, facing, main, 2.4, 0.5); slash(to.x, to.z, facing, light, 1.6, 0.5, 0.05); impact(theme, to, 1.4); });
+    else if (kind === 'bigslash') melee(() => {
+      slash(to.x, to.z, facing, main, great ? 3.2 : 2.4, 0.5); slash(to.x, to.z, facing, light, great ? 2.2 : 1.6, 0.5, 0.05);
+      impact(theme, to, great ? 1.8 : 1.4);
+      if (great) aftermath(theme, to);
+    });
     else if (kind === 'twin') melee(() => {
       slash(to.x, to.z, facing, main, 1.5, 0.75);
       slash(to.x, to.z, facing, theme === 'steel' ? light : main, 1.5, -0.75, 0.09);
@@ -787,7 +830,7 @@ function createSpellFx(THREE, scene, assets) {
     });
     else if (kind === 'execute') melee(() => {
       slash(to.x, to.z, facing, main, 3, 1.35);
-      later(0.1, () => { slash(to.x, to.z, facing, light, 3, -1.35); impact(theme, to, 2); column(to.x, to.z, main, 0.8, 5); spikes(to.x, to.z, main, dark, 1.6, 9, 1.1, 0.6); jolt(0.45); });
+      later(0.1, () => { slash(to.x, to.z, facing, light, 3.4, -1.35); impact(theme, to, 2.4); column(to.x, to.z, main, 1.2, 7); spikes(to.x, to.z, main, dark, 2.3, 14, 1.5, 0.8); jolt(0.6); if (great) aftermath(theme, to); });
     });
     else if (kind === 'punch') melee(() => {
       impact(theme, to, 1);
@@ -819,6 +862,12 @@ function createSpellFx(THREE, scene, assets) {
     };
     flash(x, 0.8, z, main, radius * 1.3, 0.25);
     jolt(0.22);
+    if (BIG_SPELLS[id]) {
+      jolt(0.35);
+      circle(x, z, light, radius * 1.2, 1.4);
+      for (let i = 1; i <= 3; i++) ring(x, z, i % 2 ? light : main, 0.4, radius * (1 + i * 0.13), 0.55, i * 0.09);
+      sparks(x, 0.4, z, light, 26, radius * 0.8);
+    }
     if (!['smoke', 'knives', 'quake', 'trap'].includes(kind)) {
       circle(x, z, main, radius * 1.02);
       const heavy = theme === 'shadow' || theme === 'fel';
@@ -938,6 +987,7 @@ function createSpellFx(THREE, scene, assets) {
       helix(at, [main, light], 0.9, 1.1, 3);
       petals(x, 0.4, z, theme === 'holy' ? 0xffe08a : 0x8ee89a, 14, 1.4);
       light_(x, z, main);
+      if (BIG_SPELLS[id]) { circle(x, z, main, 2.4, 1.6); column(x, z, light, 1.5, 7, 0.9, 0.35); for (let i = 1; i <= 3; i++) ring(x, z, light, 0.4, 1.2 + i * 0.7, 0.6, i * 0.12); }
       for (let i = 0; i < 12; i++) {       // motes rising
         const s = halo(i % 2 ? main : light, 0.4), a = rand(0, TAU), r = rand(0.3, 1.1);
         temp(s, 0.9, k => { const p = at(); s.position.set(p.x + Math.cos(a) * r, 0.3 + k * 2.6, p.z + Math.sin(a) * r); s.scale.setScalar(0.5 * Math.sin(Math.PI * Math.min(0.95, k + 0.1))); }, i * 0.04);
@@ -1040,13 +1090,22 @@ function createSpellFx(THREE, scene, assets) {
     }
     c.idle = 0;
     const k = Math.min(1, p.casting.t / p.casting.total), [outer, inner, under, orb] = c.parts;
-    const grow = Math.min(1, k * 5);
-    outer.position.set(p.x, 0.17, p.z); outer.scale.setScalar(1.7 * grow); outer.rotation.y = time * 1.6;
-    inner.position.set(p.x, 0.18, p.z); inner.scale.setScalar((0.5 + 0.5 * k) * grow); inner.rotation.y = -time * 2.8;
-    under.position.set(p.x, 0.15, p.z); under.scale.setScalar(2.2); under.material.opacity = 0.15 + 0.35 * k;
-    const { x: hx, z: hz, y: hy } = muzzle(p);
+    const grow = Math.min(1, k * 5), pose = BIG_SPELLS[p.casting.id], wide = pose ? 1.5 : 1;
+    outer.position.set(p.x, 0.17, p.z); outer.scale.setScalar(1.7 * wide * grow); outer.rotation.y = time * 1.6;
+    inner.position.set(p.x, 0.18, p.z); inner.scale.setScalar((0.5 + 0.5 * k) * wide * grow); inner.rotation.y = -time * 2.8;
+    under.position.set(p.x, 0.15, p.z); under.scale.setScalar(2.2 * wide); under.material.opacity = 0.15 + 0.35 * k;
+    let { x: hx, z: hz, y: hy } = muzzle(p);
+    // the gathering light sits where the stance holds it
+    if (pose === 'overhead') { hx = p.x; hz = p.z; hy = 3.1; }
+    else if (pose === 'thrust') { hx = p.x - Math.cos(p.face) * 0.5; hz = p.z + Math.sin(p.face) * 0.5; hy = 1.15; }
+    else if (pose === 'snipe') { hx = p.x + Math.sin(p.face) * 0.9; hz = p.z + Math.cos(p.face) * 0.9; hy = 1.25; }
     orb.position.set(hx, hy, hz);
-    orb.scale.setScalar(0.5 + 1.1 * k + Math.sin(time * 30) * 0.08);
+    orb.scale.setScalar((0.5 + 1.1 * k) * (pose === 'overhead' ? 1.7 : pose === 'snipe' ? 0.6 : wide) + Math.sin(time * 30) * 0.08);
+    if (pose && time >= (c.ring || 0)) {      // the ground answers, faster as it builds
+      c.ring = time + 0.5 - 0.28 * k;
+      ring(p.x, p.z, main, 2.6, 0.6, 0.45);
+      burst(p.x, 0.2, p.z, light, { count: 3 + Math.round(5 * k), speed: 2, glow: true, gravity: -4, up: 2 });
+    }
     if (time >= c.next) {        // motes drawn in from all round
       c.next = time + 0.045;
       const a = rand(0, TAU), r = rand(1, 1.8), y = rand(0.2, 2.2);

@@ -908,6 +908,7 @@ function createSim(character, world = null, group = null) {
     const info = skillInfo(id);
     const { sk, mods, radius, amount } = info;
     let power = stats().power;
+    p.spell = id; p.spells = (p.spells || 0) + 1;      // for the pictures
     const share = (mods.leech || sk.leech || 0) + (cls.leech || 0) + talentSum('leech') / 100;
     const drain = dealt => { if (share) heal(dealt * share); };
     if (sk.kind === 'damage' || sk.kind === 'aoe' || sk.kind === 'heal' || sk.kind === 'shield') p.shots = (p.shots || 0) + 1;   // for the pictures
@@ -956,7 +957,7 @@ function createSim(character, world = null, group = null) {
       if (sk.shatter && (target.slowT > 0 || target.freezeT > 0)) dmg *= sk.shatter;
       const finisher = Math.max(mods.execute || 0, sk.execute || 0);
       if (finisher && target.hp < target.maxHp * 0.35) dmg *= finisher;
-      const far = dist(p, target), flight = sk.instantHit ? 0 : far > 3 ? Math.min(0.7, far / 20) : 0.1;
+      const far = dist(p, target), flight = sk.instantHit ? 0 : far > 3 ? Math.min(0.7, far / (20 * (HARD_SHOTS[id] || 1))) : 0.1;
       emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time: flight, id, aim: target });
       incoming.push({ t: flight, land() {
         const around = mods.splash ? living().filter(m => m !== target && dist(m, target) <= mods.splash) : [];

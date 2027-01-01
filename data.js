@@ -247,6 +247,19 @@ const TRAIN_TOTAL = 1600;   // coins to buy every spell rank your class has
 const MELEE = 4, STEP_IN = 5, STEP_SPEED = 1.6;   // melee reach, how much further a key press carries you, and how fast
 // How hard each class hits, tuned so they all level at about the same pace; paladin, priest and enchanter a little slower.
 const MIGHT = { wizard: 1.65, hunter: 1.45, warlock: 1.18, rogue: 0.97, warrior: 0.62, paladin: 0.86, priest: 0.9, enchanter: 0.5 };
+// The great spells of each class: a stance and a heavier look of their own. The name is the stance (people.js).
+const BIG_SPELLS = {
+  shot: 'snipe', killshot: 'snipe', piercer: 'snipe', starfall: 'skyshot',
+  pyro: 'overhead', meteor: 'overhead', firestorm: 'overhead', surge: 'thrust',
+  soulfire: 'overhead', chaos: 'thrust', voidbolt: 'thrust', conflagrate: 'thrust',
+  sunspear: 'overhead', greatheal: 'rise', pillar: 'rise', hymn: 'rise',
+  champion: 'slam', verdict: 'slam', slam: 'slam', sunburst: 'slam',
+  execute: 'slam', rampage: 'slam', quake: 'slam', leapquake: 'slam',
+  deathmark: 'pounce', gut: 'pounce', shadowstrike: 'pounce', flurry: 'spin',
+  ascend: 'slam', spiritstrike: 'pounce', tempest: 'spin', skyfall: 'rise',
+};
+// Arrows loosed from a full draw fly this much faster than other shots.
+const HARD_SHOTS = { shot: 2.2, killshot: 2.2, piercer: 2.2 };
 const RANGED_RANGE = 20;   // how far everything that is shot, thrown or cast at something reaches
 // Auto attack: fighters and the hunter keep hitting their target on their own once the fight is on. Bare hands do next
 // to nothing; the rest comes from the weapon's damage alone, so it grows with your weapon and stays well behind spells.

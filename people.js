@@ -574,6 +574,135 @@ function createPeople(THREE, scene, assets, kit) {
     hand.updateMatrixWorld(true);
   }
 
+  // ---- the stances of the great spells (BIG_SPELLS) ----
+  // How long each one takes to let go and stand up again.
+  const BIG_TIME = { snipe: 0.85, skyshot: 0.95, overhead: 0.75, thrust: 0.7, rise: 1.0, slam: 0.85, pounce: 0.75, spin: 0.7 };
+  function turnBone(d, bone, axis, angle) {
+    d.undo.push([bone, bone.quaternion.clone()]);
+    const turned = new THREE.Quaternion().setFromAxisAngle(axis, angle).multiply(worldTurn(bone));
+    bone.quaternion.copy(worldTurn(bone.parent).invert().multiply(turned));
+    bone.updateMatrixWorld(true);
+  }
+  // Sinks the hips and sets each foot down where it is told: `steps` is how far [left, forward] of where it stood.
+  function plantLegs(d, drop, steps, knees) {
+    d.rig.updateMatrixWorld(true);
+    const size = d.rig.getWorldScale(v3()).x, turn = worldTurn(d.rig);
+    const dir = (side, up, fwd) => v3(side * d.left, up, fwd).applyQuaternion(turn);
+    const feet = ['l', 'r'].map(s => ({ s, at: d.legs[s].foot.getWorldPosition(v3()), turn: worldTurn(d.legs[s].foot) }));
+    const hips = d.pelvis.getWorldPosition(v3());
+    hips.y -= drop * size;
+    d.moved.push([d.pelvis, d.pelvis.position.clone()]);
+    d.pelvis.position.copy(d.pelvis.parent.worldToLocal(hips));
+    d.pelvis.updateMatrixWorld(true);
+    for (const { s, at, turn: flatFoot } of feet) {
+      const { upper, lower, foot } = d.legs[s], step = steps[s];
+      const goal = at.add(dir(step[0], 0, step[1]).multiplyScalar(size));
+      const S = upper.getWorldPosition(v3()), E = lower.getWorldPosition(v3()), H = foot.getWorldPosition(v3());
+      const a = E.distanceTo(S), b = H.distanceTo(E), to = goal.sub(S);
+      const far = THREE.MathUtils.clamp(to.length(), Math.abs(a - b) + 0.01, a + b - 0.002);
+      to.normalize();
+      const pole = dir(...knees[s]);
+      pole.addScaledVector(to, -pole.dot(to)).normalize();
+      const cos = THREE.MathUtils.clamp((a * a + far * far - b * b) / (2 * a * far), -1, 1);
+      const knee = S.clone().addScaledVector(to, a * cos).addScaledVector(pole, a * Math.sqrt(1 - cos * cos));
+      for (const bone of [upper, lower, foot]) d.undo.push([bone, bone.quaternion.clone()]);
+      swingBone(upper, E.sub(S), knee.sub(S));
+      const E2 = lower.getWorldPosition(v3()), H2 = foot.getWorldPosition(v3());
+      swingBone(lower, H2.sub(E2), S.clone().addScaledVector(to, far).sub(E2));
+      foot.quaternion.copy(worldTurn(foot.parent).invert().multiply(flatFoot));
+      foot.updateMatrixWorld(true);
+    }
+  }
+  // `w` is how far into the stance, `wind` how far along the cast, `since` the seconds since letting go (null while casting).
+  function poseBig(d, time, pose, w, wind, since, cast = true) {
+    // a leaping blow hangs at the top with the weapon raised before it comes down
+    const go = since === null ? 0 : pose === 'slam' || pose === 'pounce' ? soft((since - 0.12) / 0.11) : pose === 'overhead' && !cast ? soft((since - 0.2) / 0.1) : soft(since / 0.09);      // an instant one is raised first
+    const mix = (a, b, k) => a.map((n, i) => n + (b[i] - n) * k);
+    const planted = w * (1 - d.walk);
+    const landed = since === null ? 0 : soft((since - 0.15) / 0.1);
+    d.aimUp = 0;
+
+    // leaping, floating and spinning move the whole figure
+    if (pose === 'slam' && since !== null) d.rig.position.y = Math.sin(Math.PI * Math.min(1, since / 0.24)) * 0.75;
+    if (pose === 'pounce' && since !== null) d.rig.position.y = Math.sin(Math.PI * Math.min(1, since / 0.24)) * 0.4;
+    if (pose === 'rise') d.rig.position.y = w * (0.32 + Math.sin(time * 3) * 0.04);
+    if (pose === 'spin' && since !== null) d.rig.rotation.y = soft(since / 0.55) * Math.PI * 4 * -d.left;
+
+    // legs
+    const stance = {                // drop, left foot, right foot
+      snipe: [0.37, [0.04, 0.3], [-0.06, -0.38]], skyshot: [0.17, [0.1, 0.22], [-0.1, -0.22]],
+      overhead: [0.12 + go * 0.12, [0.09, 0.2], [-0.09, -0.18]], thrust: [0.24, [0.12, 0.28], [-0.14, -0.24]],
+      slam: [0.36 * landed, [0.08, 0.34], [-0.1, -0.3]], pounce: [0.4 * landed, [0.06, 0.42], [-0.08, -0.34]],
+      spin: [0.13, [0.14, 0.05], [-0.14, -0.05]],
+    }[pose];
+    if (stance && planted > 0.01) {
+      const [drop, left, right] = stance, k = pose === 'slam' || pose === 'pounce' ? planted * landed : planted;
+      plantLegs(d, drop * planted, { l: left.map(n => n * k), r: right.map(n => n * k) },
+        { l: [0.15, 0, 1], r: pose === 'snipe' ? [-0.1, -1, 0.5] : [-0.15, 0, 1] });
+    }
+
+    // the back
+    d.rig.updateMatrixWorld(true);
+    const turn = worldTurn(d.rig);
+    const across = v3(1, 0, 0).applyQuaternion(turn), upAxis = v3(0, 1, 0);
+    const lean = {
+      snipe: 0.06, skyshot: -0.34, overhead: -0.24 * (1 - go) + 0.42 * go, thrust: -0.06 + 0.3 * go, rise: -0.16,
+      slam: -0.3 * (1 - go) + 0.62 * go, pounce: -0.15 * (1 - go) + 0.6 * go, spin: 0.14,
+    }[pose] * w / (d.spine.length || 1);
+    for (const bone of d.spine) turnBone(d, bone, across, lean);
+    const bow = pose === 'snipe' || pose === 'skyshot';
+    if (bow) {
+      for (const bone of d.spine) turnBone(d, bone, upAxis, -0.55 * d.left * w);
+      for (const bone of d.neck) turnBone(d, bone, upAxis, 0.55 * d.left * w);
+    }
+
+    // arms
+    d.rig.updateMatrixWorld(true);
+    const centre = d.limbs.l.upper.getWorldPosition(v3()).add(d.limbs.r.upper.getWorldPosition(v3())).multiplyScalar(0.5);
+    const size = d.rig.getWorldScale(v3()).x;
+    const dir = (side, up, fwd) => v3(side * d.left, up, fwd).applyQuaternion(turn);
+    const at = (side, up, fwd) => centre.clone().add(dir(side, up, fwd).multiplyScalar(size));
+    const grab = (side, pos, over, finger) => reachArm(d, side, at(...pos), dir(...over), dir(...finger), w);
+    const shake = Math.sin(time * 34) * 0.008 * wind * (1 - go);
+
+    if (bow) {
+      // the whole draw of the cast: the further along, the further back the string
+      const draw = since === null ? soft(Math.min(1, wind * 1.35)) : 1 - go;
+      const pitch = pose === 'skyshot' ? 0.75 : 0;
+      const tilt = ([side, up, fwd]) => [side, up * Math.cos(pitch) + fwd * Math.sin(pitch), fwd * Math.cos(pitch) - up * Math.sin(pitch)];
+      const nock = tilt(mix([0, 0.07, 0.36], [-0.02, 0.1 + shake, 0.02], draw));
+      grab('l', tilt([0.02, 0.09 + shake, 0.57]), [0, 1, 0], tilt([-0.75, 0, 0.65]));
+      reachArm(d, 'r', at(...mix(nock, tilt([-0.24, 0.1, -0.14]), go)), dir(0, 1, 0), dir(...tilt([1, 0, 0.35])), w, v3(-d.left, 0.12, -0.75));
+      d.nock = at(...nock);
+      d.drawing = since === null ? w : 0;
+      d.aimUp = pitch * w;
+    } else if (pose === 'overhead') {
+      const spread = 0.13 + wind * 0.08;
+      for (const [side, s] of [['r', -1], ['l', 1]]) {
+        grab(side, mix([s * spread, 0.5 + shake, 0.04], [s * 0.1, 0.02, 0.56], go), [-s, 0.1, -0.3 + go * 0.3], mix([s * -0.35, 1, 0.1], [0, 0.2, 1], go));
+      }
+    } else if (pose === 'thrust') {
+      grab('r', mix([-0.25, -0.27 + shake, 0.06], [-0.09, -0.06, 0.58], go), [-0.3, 1, 0], mix([0.5, -0.1, 1], [0.1, 0.3, 1], go));
+      grab('l', mix([-0.08, -0.18 - shake, 0.24], [0.09, -0.06, 0.58], go), [0.3, 1, 0], mix([-1, -0.4, 0.2], [-0.1, 0.3, 1], go));
+    } else if (pose === 'rise') {
+      for (const [side, s] of [['r', -1], ['l', 1]]) {
+        grab(side, mix([s * 0.4, 0.14 + Math.sin(time * 5) * 0.02, 0.22], [s * 0.26, 0.48, 0.16], since === null ? wind : 1), [s, 0.1, 0.2], [s * 0.35, 0.8, 0.5]);
+      }
+    } else if (pose === 'spin') {
+      grab('r', [-0.56, -0.06, 0.1], [-0.2, 0, 1], [-1, 0, 0]);
+      grab('l', [0.56, -0.06, 0.1], [0.2, 0, 1], [1, 0, 0]);
+    } else if (d.weapon === 'Daggers' || d.weapon === 'Twin Swords') {
+      // both blades drawn far back, then crossed through
+      grab('r', mix([-0.44, 0.46, 0.02], [0.14, -0.3, 0.46], go), [0.4, 0.5, -0.7 + go * 1.2], [1, -0.2, 0.3]);
+      grab('l', mix([0.44, 0.46, 0.02], [-0.14, -0.22, 0.46], go), [-0.4, 0.5, -0.7 + go * 1.2], [-1, -0.2, 0.3]);
+    } else {
+      // high over the head with the weapon, then all the way down
+      grab('r', mix([-0.12, 0.62, 0.1], [-0.07, -0.36, 0.46], go), mix([0, 1, -0.3], [0, -0.45, 1], go), [1, 0, 0]);
+      if (d.shield) grab('l', [0.2, -0.14, 0.28], [0, 1, 0], [-0.7, 0, 0.7]);
+      else grab('l', mix([0.06, 0.57, 0.09], [0.05, -0.34, 0.45], go), mix([0, 1, -0.3], [0, -0.45, 1], go), [-1, 0, 0]);
+    }
+  }
+
   function stringBow(d, casting) {
     const { holder, string, arrow } = d.bow, act = d.drawing || 0;
     const turn = worldTurn(d.rig);
@@ -584,6 +713,7 @@ function createPeople(THREE, scene, assets, kit) {
       const { top, bottom } = holder.userData, side = top.clone().add(bottom).multiplyScalar(0.5).setY(0).normalize();
       const frame = (x, y) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)));
       const upright = frame(v3(0, 0, -1).applyQuaternion(turn), v3(0, 1, 0)).multiply(frame(side, v3(0, 1, 0)).invert());
+      if (d.aimUp) upright.premultiply(new THREE.Quaternion().setFromAxisAngle(v3(1, 0, 0).applyQuaternion(turn), -d.aimUp));
       holder.quaternion.slerp(worldTurn(holder.parent).invert().multiply(upright), d.cast);
       d.rig.updateMatrixWorld(true);
     }
@@ -600,7 +730,7 @@ function createPeople(THREE, scene, assets, kit) {
     arrow.visible = casting && act > 0.4;
     if (!arrow.visible) return;
     const rest = d.rig.worldToLocal(holder.getWorldPosition(v3()));
-    rest.y = nock.y;
+    if (!d.aimUp) rest.y = nock.y;
     const way = rest.sub(nock), reach = way.length() + 0.1;
     way.normalize();
     arrow.scale.setScalar(reach / d.bow.length);
@@ -803,6 +933,7 @@ function createPeople(THREE, scene, assets, kit) {
 
     // what the arm placing needs to know
     const spine = ['spine_02', 'spine_03'].map(n => bones[n]), neck = ['neck_01', 'Head'].map(n => bones[n]);
+    const legs = Object.fromEntries(['l', 'r'].map(s => [s, { upper: bones['thigh_' + s], lower: bones['calf_' + s], foot: bones['foot_' + s] }]));
     const limbs = Object.fromEntries(['l', 'r'].map(s => [s, { upper: bones['upperarm_' + s], lower: bones['lowerarm_' + s], f: hands[s] }]));
     const leftSide = Math.sign(rig.worldToLocal(bones.upperarm_l.getWorldPosition(new THREE.Vector3())).x) || 1;
 
@@ -810,7 +941,7 @@ function createPeople(THREE, scene, assets, kit) {
     hitbox.position.y = 1;
     rig.add(hitbox);
     g.scale.setScalar(1.22);
-    const data = g.userData = { mixer, pose, acts, rig, cape, clips, limbs, spine, neck, left: leftSide, classId, weapon: worn.weapon, staff: grips.staff, inHand: false, undo: [], held: 0, at: null, last: null, speed: 0, step: Math.random(), walk: 0, cast: 0, one: null, sex };
+    const data = g.userData = { mixer, pose, acts, rig, cape, clips, limbs, spine, neck, left: leftSide, classId, weapon: worn.weapon, staff: grips.staff, inHand: false, undo: [], moved: [], legs, pelvis: bones.pelvis, held: 0, at: null, last: null, speed: 0, step: Math.random(), walk: 0, cast: 0, one: null, sex };
 
     if (classId === 'paladin' && grips.l) { data.shield = grips.l; data.shieldRest = grips.l.quaternion.clone(); }
     const style = worn.weapon && { wizard: 'staff', enchanter: 'staff', priest: 'book', hunter: 'bow', warlock: 'orb' }[classId];
@@ -860,6 +991,9 @@ function createPeople(THREE, scene, assets, kit) {
     if (d.shield) d.shield.quaternion.copy(d.shieldRest);
     for (let i = d.undo.length - 1; i >= 0; i--) d.undo[i][0].quaternion.copy(d.undo[i][1]);
     d.undo.length = 0;
+    for (const [bone, position] of d.moved) bone.position.copy(position);
+    d.moved.length = 0;
+    d.rig.position.y = 0; d.rig.rotation.y = 0; d.aimUp = 0;
     unsettle(d.pose);
     if (d.at === null) d.mixer.update(Math.random() * 2);
     const passed = d.at === null ? 0 : time - d.at;
@@ -885,6 +1019,19 @@ function createPeople(THREE, scene, assets, kit) {
       if (d.shots !== undefined) d.one = { act: d.acts.loose, time: 0, length: LOOSE, from: 0, to: 1 };
       d.shots = who.shots;
     }
+    // a great spell going off takes the place of the ordinary swing or throw
+    const held = casting && who?.casting ? BIG_SPELLS[who.casting.id] : null;
+    if (who && who.spells !== d.spells) {
+      const pose = d.spells !== undefined && BIG_SPELLS[who.spell];
+      if (pose) { d.big = { pose, time: 0, cast: pose === d.stance && d.brace > 0.5 }; d.one = null; }
+      else if (d.spells !== undefined) d.big = null;
+      d.spells = who.spells;
+    }
+    // chaining casts: the letting go is seen for a moment, then the next one starts from the same stance
+    if (casting && d.big && d.big.time > 0.28) { if (d.big.pose === held) d.brace = 1; d.big = null; }
+    if (d.big) { d.big.time += dt; if (d.big.time >= BIG_TIME[d.big.pose]) d.big = null; }
+    if (held) { d.stance = held; d.wind = Math.min(1, who.casting.t / who.casting.total); }
+    d.brace = eased(d.brace || 0, held ? 1 : 0, 9, dt);
     let one = 0;
     const blows = [d.acts.slash, d.acts.jab, d.acts.loose];
     if (d.one) {
@@ -921,14 +1068,19 @@ function createPeople(THREE, scene, assets, kit) {
     // casters keep the staff on their back unless they have drawn it; spells are worked with bare hands
     if (d.staff) {
       const swinging = !!d.one && d.one.act !== d.acts.loose;
-      d.inHand = swinging || !!who?.drawn && d.cast < 0.3 && !(d.one && d.one.act === d.acts.loose);
+      d.inHand = swinging || d.big?.pose === 'slam' || d.big?.pose === 'pounce' || !!who?.drawn && d.cast < 0.3 && !(d.one && d.one.act === d.acts.loose);
       d.staff.inHand.visible = d.inHand;
       d.staff.slung.visible = !d.inHand;
     }
     d.pose.holding = d.inHand;
     settle(d.pose, d.cast);    d.held = casting ? d.held + dt : 0;
     d.drawing = 0;
-    poseArms(d, time, casting);
+    if (d.big) {
+      const { pose, time: since, cast: wasCast } = d.big, k = since / BIG_TIME[pose];
+      // one that was cast is in its stance already; an instant one drops straight into it
+      poseBig(d, time, pose, (wasCast ? 1 : soft(since / 0.08)) * (1 - soft((k - 0.6) / 0.4)), 1, since, wasCast);
+    } else if (d.brace > 0.01 && d.stance) poseBig(d, time, d.stance, d.brace, d.wind, null);
+    else poseArms(d, time, casting);
     if (d.charge) {
       d.charge.visible = d.cast > 0.05;
       if (d.charge.visible) {
