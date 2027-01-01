@@ -1,26 +1,29 @@
 # Playing Tyra MMO with us
 
-You need: a free GitHub account that has been invited to this project, and an internet connection.
+You need an internet connection. No GitHub account.
 
-## First time
+## Windows
 
-1. Accept the invitation (GitHub emails it to you).
-2. Install **GitHub Desktop** from https://desktop.github.com and sign in.
-3. File > Clone repository > pick `tyra-mmo` > Clone.
-4. In GitHub Desktop, choose Repository > Show in Explorer.
-5. Double-click **Play.bat** (on a Mac: **Play.command**). Your browser opens the game.
-   Windows may warn you about a downloaded script: choose More info > Run anyway.
-6. Type the server address and password you were given, then press Connect.
+1. Download **[TyraMMO-Setup.exe](https://github.com/Tyraxdd/tyra-mmo/releases/latest/download/TyraMMO-Setup.exe)** and run it.
+   Windows may warn you because the program is new and unsigned: choose More info > Run anyway.
+2. It installs itself, puts **Tyra MMO** on your desktop and downloads the game.
+3. The first time, type the server address you were given, your email, a password of eight characters or more and the
+   invite code, then press **Create account**. Later you stay signed in.
+4. Press **Play**. Your browser opens the game.
 
-Leave the black window open while you play.
+Keep the launcher window open while you play.
 
-## Updating
+**Updates** are automatic: the launcher fetches the newest version every time you open it. If the game says your version is
+different, close the launcher, open it again and refresh the game.
 
-When the game says your version is different: close the game, open GitHub Desktop, press **Fetch origin**,
-then **Pull origin**, and start Play again.
+## Mac
+
+Download the [game as a zip](https://github.com/Tyraxdd/tyra-mmo/archive/refs/heads/main.zip), unpack it and double-click
+**Play.command** (needs Python 3). Create your account on the first screen. To update, download the zip again.
 
 ## Good to know
 
 - The server only runs while its owner's computer is on.
-- The connection is not encrypted, so do not use a password you use anywhere else.
-- Your characters are kept on the server. Clearing your browser's data makes the server treat you as new.
+- Your account and characters are kept on the server owner's computer. Your password is stored only as a scrambled hash.
+- Your password is encrypted on the way there, but the rest of the connection is not: use one you use nowhere else.
+- Forgot your password? Ask the server's owner to set a new one.

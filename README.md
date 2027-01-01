@@ -163,11 +163,13 @@ Friends: see [PLAYING.md](PLAYING.md).
 The server runs the world and every player's game draws it (`server/server.js`, Node, no packages). It loads the same rules
 files as the browser. The game connects when opened with `?online`; without it you play alone in the browser, as before.
 
-Host: `node server/server.js <data folder>`. The first run writes `config.json` (join password; `port`, default 8777) and
-characters are saved in `accounts.json` beside it. Restart the server after every update: players must be on the same version.
+Host: `node server/server.js <data folder>`. The first run writes `config.json` (`password` is the invite code for new
+accounts; `port`, default 8777). Each account and its characters are one file in `players/` there; `key.pem` is the key
+passwords are encrypted with. A forgotten password: stop the server, `node server/reset.js <data folder> <email> <new>`. Restart the server after every update: players must be on the same version.
 
 | File | What it does |
 | --- | --- |
 | `server/` | The game server, its WebSocket handling and the loading of the rules. |
 | `net.js`, `netcode.js` | The player's side of the connection, and what both sides share. |
-| `play.ps1`, `Play.bat`, `Play.command` | Start the game on a player's computer. |
+| `launcher/` | The Windows installer and launcher (`build.ps1` makes `TyraMMO-Setup.exe`; it goes on a GitHub release). |
+| `play.ps1`, `Play.bat`, `Play.command` | Start the game from a copy of this folder. |

@@ -2,6 +2,7 @@
 .DS_Store
 # testing tools stay on the owner's computer
 dev/
+*.exe
 # the server's password and saved characters
 server/data/
 config.json

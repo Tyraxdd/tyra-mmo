@@ -12,12 +12,6 @@ function createNetAccount() {
     get: key => { try { return localStorage.getItem(key + suffix); } catch { return null; } },
     set: (key, value) => { try { localStorage.setItem(key + suffix, value); } catch { /* asked again next time */ } },
   };
-  let token = store.get('tyra-online-token');
-  if (!/^[a-f0-9]{32}$/.test(token || '')) {
-    token = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-    store.set('tyra-online-token', token);
-  }
-
   let socket = null, id = '', data = null, mirror = null;
   const waiting = { slots: [], joined: [] };
   const wait = kind => new Promise(resolve => waiting[kind].push(resolve));
@@ -32,20 +26,52 @@ function createNetAccount() {
     return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
   }
 
-  async function connect(address, password) {
+  function open(address) {
+    let host = address.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '');
+    if (!/:\d+$/.test(host)) host += ':' + NET_PORT;
+    try { return new WebSocket('ws://' + host); } catch { throw new Error('That is not a server address.'); }
+  }
+
+  // The password is encrypted with the server's key before it leaves. The key seen first for an address
+  // is remembered, so that somebody else answering later is noticed.
+  async function seal(address, key, secret) {
+    const name = 'tyra-key-' + address.trim().toLowerCase(), known = store.get(name);
+    if (known && known !== key.n && !confirm("This server's identity has changed since you last signed in. Go on only if its owner says they set it up again.")) throw new Error('Sign-in cancelled.');
+    const rsa = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: key.n, e: key.e }, { name: 'RSA-OAEP', hash: 'SHA-1' }, false, ['encrypt']);
+    const sealed = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsa, new TextEncoder().encode(JSON.stringify(secret)));
+    store.set(name, key.n);
+    return btoa(String.fromCharCode(...new Uint8Array(sealed)));
+  }
+
+  // Register or sign in: gives back a session, which is what the game joins with.
+  function authenticate(address, kind, secret) {
+    return new Promise((resolve, reject) => {
+      const ws = open(address);
+      const end = (error, session) => { clearTimeout(giveUp); ws.onclose = null; ws.close(); error ? reject(error) : resolve(session); };
+      const giveUp = setTimeout(() => end(new Error('No answer. Is the server running, and is the address right?')), 8000);
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'key' }));
+      ws.onmessage = async e => {
+        const m = JSON.parse(e.data);
+        if (m.t === 'key') {
+          try { const sealed = await seal(address, m, secret); ws.send(JSON.stringify({ t: kind, secret: sealed })); } catch (error) { end(error); }
+        } else if (m.t === 'session') end(null, m.session);
+        else if (m.t === 'refused') end(new Error(m.why));
+      };
+      ws.onclose = () => end(new Error('Could not connect to the server.'));
+    });
+  }
+
+  async function connect(address, session) {
     const build = await buildNumber();
     return new Promise((resolve, reject) => {
       let settled = false;
-      const fail = why => { if (!settled) { settled = true; reject(new Error(why)); } };
-      let host = address.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '');
-      if (!/:\d+$/.test(host)) host += ':' + NET_PORT;
-      let ws;
-      try { ws = new WebSocket('ws://' + host); } catch { return fail('That is not a server address.'); }
+      const fail = (why, what) => { if (!settled) { settled = true; reject(Object.assign(new Error(why), { what })); } };
+      const ws = open(address);
       const giveUp = setTimeout(() => { ws.close(); fail('No answer. Is the server running, and is the address right?'); }, 8000);
-      ws.onopen = () => { socket = ws; send({ t: 'hello', password, token, build }); };
+      ws.onopen = () => { socket = ws; send({ t: 'hello', session, build }); };
       ws.onmessage = e => {
         const m = JSON.parse(e.data);
-        if (m.t === 'refused') { clearTimeout(giveUp); ws.onclose = null; fail(m.why); ws.close(); }
+        if (m.t === 'refused') { clearTimeout(giveUp); ws.onclose = null; fail(m.why, m.what); ws.close(); }
         else if (m.t === 'welcome') id = m.id;
         else if (m.t === 'slots') {
           data = m;
@@ -60,7 +86,6 @@ function createNetAccount() {
       ws.onclose = () => { clearTimeout(giveUp); if (!settled) return fail('Could not connect to the server.'); lost(); };
     });
   }
-
   function lost() {
     const box = document.createElement('div');
     box.id = 'lost';
@@ -69,34 +94,60 @@ function createNetAccount() {
     document.body.appendChild(box);
   }
 
-  // The first thing you see: where the server is, and its password.
-  function signIn() {
-    return new Promise(resolve => {
+  // The launcher signs you in and hands the session over. Without it there is no such file.
+  async function fromLauncher() {
+    try {
+      const answer = await fetch('session.json', { cache: 'no-store' });
+      return answer.ok ? await answer.json() : null;
+    } catch { return null; }
+  }
+
+  // The first thing you see: join straight away if you are signed in, and otherwise the sign-in form.
+  async function signIn() {
+    const launcher = await fromLauncher();
+    const address = launcher?.server || store.get('tyra-server') || '';
+    const session = launcher?.session || store.get('tyra-session');
+    let problem = '';
+    if (session && address) {
+      try { return await connect(address, session); } catch (error) {
+        problem = error.message;
+        if (error.what === 'session') store.set('tyra-session', '');
+      }
+    }
+    await new Promise(resolve => {
       const el = document.getElementById('picker');
       el.hidden = false;
       el.className = '';
       el.innerHTML = '<h1>Tyra MMO</h1><form class="signin frame"><label>Server address<input name="address" maxlength="80" required></label>' +
-        '<label>Password<input name="password" type="password" maxlength="60" required></label><p></p><button class="enter">Connect</button></form>';
+        '<label>Email<input name="email" type="email" maxlength="64" required></label>' +
+        '<label>Password<input name="password" type="password" maxlength="64" required></label>' +
+        '<label>Invite code (only to create an account)<input name="invite" maxlength="32"></label>' +
+        '<p></p><button class="enter" value="login">Sign in</button><button class="enter" value="register">Create account</button></form>';
       const form = el.querySelector('form'), note = form.querySelector('p');
-      form.address.value = store.get('tyra-server') || '';
-      form.password.value = store.get('tyra-password') || '';
+      const buttons = on => form.querySelectorAll('button').forEach(b => { b.disabled = !on; });
+      form.address.value = address;
+      form.email.value = store.get('tyra-email') || '';
+      note.textContent = problem;
       form.onsubmit = async e => {
         e.preventDefault();
+        const kind = e.submitter?.value || 'login';
         note.textContent = 'Connecting...';
-        form.querySelector('button').disabled = true;
+        buttons(false);
         try {
-          await connect(form.address.value, form.password.value);
+          const secret = { email: form.email.value, password: form.password.value, invite: form.invite.value };
+          const fresh = await authenticate(form.address.value, kind, secret);
           store.set('tyra-server', form.address.value.trim());
-          store.set('tyra-password', form.password.value);
+          store.set('tyra-email', form.email.value.trim());
+          store.set('tyra-session', fresh);
+          await connect(form.address.value, fresh);
           resolve();
         } catch (error) {
           note.textContent = error.message;
-          form.querySelector('button').disabled = false;
+          buttons(true);
         }
       };
     });
   }
-
   return {
     id: () => id,
     nameProblem: name => nameProblem(name, data?.taken || []),

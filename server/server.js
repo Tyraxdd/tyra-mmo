@@ -7,10 +7,11 @@ const path = require('path');
 const crypto = require('crypto');
 const { createSocketServer } = require('./ws');
 const { loadGame, buildNumber } = require('./game');
+const { openAccounts, SLOTS } = require('./accounts');
 
 const dataDir = path.resolve(process.argv[2] || path.join(__dirname, 'data'));
 fs.mkdirSync(dataDir, { recursive: true });
-const configFile = path.join(dataDir, 'config.json'), saveFile = path.join(dataDir, 'accounts.json');
+const configFile = path.join(dataDir, 'config.json');
 
 let config;
 try { config = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {
@@ -18,29 +19,21 @@ try { config = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/,
   config = { password: crypto.randomBytes(6).toString('base64url') };
   fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
 }
-if (typeof config.password !== 'string' || config.password.length < 6) throw new Error(`Set a password of six letters or more in ${configFile}`);
+if (typeof config.password !== 'string' || config.password.length < 6) throw new Error(`Set a password (the invite code) of six letters or more in ${configFile}`);
 
 const game = loadGame(), BUILD = buildNumber();
 const { createSim, newCharacter, createDungeonParty, createWriter, CLASSES, DUNGEONS, PARTY_SIZE, BAR_SLOTS } = game;
 const PORT = config.port || game.NET_PORT;
-const SLOTS = 5, TICK = 0.05, SIGHT = 85, TRAVEL = 1.4, MOST_PLAYERS = 12;
+const TICK = 0.05, SIGHT = 85, TRAVEL = 1.4, MOST_PLAYERS = 12;
 
 // ---- accounts ----
-let accounts = {};      // secret token -> { id, slots }
-if (fs.existsSync(saveFile)) accounts = JSON.parse(fs.readFileSync(saveFile, 'utf8'));
+const accounts = openAccounts(dataDir);
 function save() {
   for (const client of clients) keep(client);
-  fs.writeFileSync(saveFile + '.new', JSON.stringify(accounts));
-  fs.renameSync(saveFile + '.new', saveFile);
+  for (const account of accounts.all()) accounts.write(account);
 }
-const keep = client => { if (client.sim) accounts[client.token].slots[client.slot] = client.sim.character; };
-const everyCharacter = () => Object.values(accounts).flatMap(a => a.slots.filter(Boolean));
-const newId = () => {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const four = () => Array.from({ length: 4 }, () => letters[crypto.randomInt(letters.length)]).join('');
-  return `TY-${four()}-${four()}`;
-};
-
+const keep = client => { if (client.sim) client.account.slots[client.slot] = client.sim.character; };
+const everyCharacter = () => accounts.all().flatMap(a => a.slots.filter(Boolean));
 // ---- the world ----
 const world = { members: [], drops: [], nextDropId: 1 };
 const clients = new Set();
@@ -219,24 +212,38 @@ function command(client, name, args) {
   sim[name](...given.map(v => (v === null ? undefined : v)));
 }
 
+const strike = client => strikes.set(client.conn.address, (strikes.get(client.conn.address) || 0) + 1);
+
+// Before anything else: register or sign in (which gives a session), then join with that session.
+function signIn(client, m) {
+  if (m.t === 'key') return tell(client, { t: 'key', ...accounts.key });
+  if (m.t === 'logout') { accounts.forget(m.session); return client.conn.close(); }
+  if (m.t === 'register' || m.t === 'login') {
+    let given;
+    try { given = accounts.open(m.secret); } catch { strike(client); return client.conn.close(); }
+    if (m.t === 'register') {
+      const a = Buffer.from(given.invite), b = Buffer.from(config.password);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { strike(client); return refuse(client, 'Wrong invite code.'); }
+    }
+    const { account, session, why } = m.t === 'register' ? accounts.register(given.email, given.password) : accounts.login(given.email, given.password);
+    if (why) { strike(client); return refuse(client, why); }
+    console.log(`${m.t === 'register' ? 'New account' : 'Sign in'}: ${account.id}`);
+    return tell(client, { t: 'session', session, email: account.email });
+  }
+  if (m.t !== 'hello') return client.conn.close();
+  const account = accounts.resume(m.session);
+  if (!account) return refuse(client, 'Please sign in again.', 'session');
+  if (m.build !== BUILD) return refuse(client, 'Your game is a different version from the server. Update the game, then try again.');
+  for (const other of online()) if (other.account === account) { exit(other); other.account = null; other.conn.close(); }
+  if (online().length >= MOST_PLAYERS) return refuse(client, 'The server is full.');
+  client.account = account;
+  tell(client, { t: 'welcome', id: account.id });
+  sendSlots(client);
+}
+
 function receive(client, text) {
   const m = JSON.parse(text);
-  if (!client.account) {
-    if (m.t !== 'hello') return client.conn.close();
-    const given = Buffer.from(String(m.password)), real = Buffer.from(config.password);
-    if (given.length !== real.length || !crypto.timingSafeEqual(given, real)) {
-      strikes.set(client.conn.address, (strikes.get(client.conn.address) || 0) + 1);
-      return refuse(client, 'Wrong password.');
-    }
-    if (m.build !== BUILD) return refuse(client, 'Your game is a different version from the server. Update the game, then try again.');
-    if (typeof m.token !== 'string' || !/^[a-f0-9]{32}$/.test(m.token)) return client.conn.close();
-    if (online().length >= MOST_PLAYERS) return refuse(client, 'The server is full.');
-    for (const other of online()) if (other.token === m.token) other.conn.close();
-    client.token = m.token;
-    client.account = accounts[m.token] ||= { id: newId(), slots: Array(SLOTS).fill(null) };
-    tell(client, { t: 'welcome', id: client.account.id });
-    return sendSlots(client);
-  }
+  if (!client.account) return signIn(client, m);
   const slot = int(m.slot, 0, SLOTS - 1) ? m.slot : null;
   if (m.t === 'create') {
     const name = String(m.name || '').trim();
@@ -259,10 +266,10 @@ function receive(client, text) {
   else if (m.t === 'leave') leaveParty(client);
 }
 
-const strikes = new Map();      // wrong passwords by address
+const strikes = new Map();      // failed sign-ins by address
 setInterval(() => strikes.clear(), 10 * 60 * 1000);
-function refuse(client, why) {
-  tell(client, { t: 'refused', why });
+function refuse(client, why, what) {
+  tell(client, { t: 'refused', why, what });
   setTimeout(() => client.conn.close(), 200);
 }
 
@@ -396,6 +403,6 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(sig
 
 server.listen(PORT, () => {
   console.log(`Tyra MMO server, version ${BUILD}`);
-  console.log(`Listening on port ${PORT}. Join password: ${config.password}`);
-  console.log(`Saved characters are in ${saveFile}`);
+  console.log(`Listening on port ${PORT}. Invite code for new accounts: ${config.password}`);
+  console.log(`Accounts and characters are saved in ${accounts.folder}`);
 });
