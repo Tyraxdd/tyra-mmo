@@ -58,7 +58,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const sim = getSim(), c = sim.character, el = panel('talents', 'Talents');
     const bar = element('talentbar', el);
     element('dim', bar).textContent = `${c.points} point(s) to spend. Click a talent to read it.`;
-    button(bar, 'Reset talents', () => sim.resetTalents(), !Object.keys(c.subs).length && !sim.trees.some(t => sim.treePoints(t)));
+    button(bar, 'Reset talents', () => sim.resetTalents(), !sim.trees.some(t => sim.treePoints(t)));
 
     if (!sim.trees.length) element('dim', el).textContent = 'This class has no talent trees yet.';
     const columns = element('trees', el);

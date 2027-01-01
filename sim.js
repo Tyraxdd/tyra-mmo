@@ -1636,7 +1636,6 @@ function createSim(character, world = null, group = null) {
         delete c.ranks[node.id];
       }
     }
-    c.subs = {};
     c.bar = c.bar.map(id => (c.ranks[id] ? id : null));
     emit('saved', {});
   }
