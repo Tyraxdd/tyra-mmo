@@ -1419,7 +1419,7 @@ function createSim(character, world = null, group = null) {
       const dx = m.x - from.x, dz = m.z - from.z, along = dx * way.x + dz * way.z;
       return { m, along, hit: along > 0 && along <= length + m.def.size * 0.5 && sight(from, m) && Math.abs(dx * way.z - dz * way.x) <= PIERCE_WIDTH + m.def.size * 0.5 };
     }).filter(h => h.hit || h.m === target);
-    for (const { m, along } of inPath) incoming.push({ t: Math.max(0.05, along / PIERCE_SPEED), land() {
+    for (const { m, along } of inPath) incoming.push({ t: STRIKES_AT_ONCE.has(id) ? 0 : Math.max(0.05, along / PIERCE_SPEED), land() {
       if (m.deadT > 0) return;
       drain(hitWith(m, dmg, id, sk, mods, p));
       if (m === target) follow();
@@ -1532,7 +1532,7 @@ function createSim(character, world = null, group = null) {
       if (sk.shatter && (target.slowT > 0 || target.freezeT > 0)) dmg *= sk.shatter;
       const finisher = sk.execute || 0;
       if (finisher && target.hp < target.maxHp * 0.35) dmg *= finisher;
-      const far = dist(p, target), flight = sk.range <= MELEE ? 0 : far > 3 ? Math.min(0.7, far / (20 * (HARD_SHOTS[id] || 1))) : 0.1;      // a blade lands as you press
+      const far = dist(p, target), flight = sk.range <= MELEE || STRIKES_AT_ONCE.has(id) ? 0 : far > 3 ? Math.min(0.7, far / (20 * (HARD_SHOTS[id] || 1))) : 0.1;      // a blade lands as you press
       const fire = (target, dmg, mods, wait) => {
         emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time: wait, id, aim: target });
         incoming.push({ t: wait, land() {
@@ -1548,7 +1548,7 @@ function createSim(character, world = null, group = null) {
           .sort((a, b) => dist(target, a) - dist(target, b)).slice(0, mods.throws);
         for (const other of others) {
           const own = { ...mods, ctx: subKit(kit, { ...cast0, target: other, spot: { x: other.x, z: other.z } }) };
-          fire(other, dmg * mods.throwShare, own, Math.min(0.7, Math.max(0.1, dist(p, other) / (20 * (HARD_SHOTS[id] || 1)))));
+          fire(other, dmg * mods.throwShare, own, STRIKES_AT_ONCE.has(id) ? 0 : Math.min(0.7, Math.max(0.1, dist(p, other) / (20 * (HARD_SHOTS[id] || 1)))));
         }
       }
     } else if (sk.orb) {

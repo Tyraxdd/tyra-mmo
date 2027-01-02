@@ -149,7 +149,7 @@ button.node small { position: absolute; right: -4px; bottom: -4px; font-size: 10
 button.node.learned { border: 2px solid #ffd86b; }
 button.node.locked span { filter: grayscale(1); opacity: .35; }
 button.node.selected { box-shadow: 0 0 0 3px #fff9; }
-.tier.deep { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center; height: 54px; align-items: center; }
+.tier.deep { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding-left: 30px; justify-items: center; height: 54px; align-items: center; }
 .tier.deep button.node { width: 46px; height: 46px; font-size: 21px; grid-row: 1; }
 button.node.linked::before { content: ''; position: absolute; left: 50%; margin-left: -2px; bottom: 100%; width: 4px; height: var(--up); background: #a893d8; }
 
@@ -660,3 +660,6 @@ button.slot.isready { animation: slotready .7s ease-out; }
 .plate.exit small { display: block; font-size: 11px; font-weight: normal; color: #fff; }
 
 #minimap:active { cursor: grabbing; }
+.trees > .tree { min-width: 0; padding-inline: 3px; }
+.tier.deep .tierneed { width: 28px; }
+#castfill { transition: none; }

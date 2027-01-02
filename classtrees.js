@@ -219,3 +219,17 @@ for (const [classId, specs] of Object.entries(CLASS_SPECS)) TREES[classId] = spe
 // (here, the last file that adds spells)
 // Every ranged spell reaches the same distance.
 for (const cls of Object.values(CLASSES)) for (const sk of cls.skills) if (sk.range > MELEE) sk.range = RANGED_RANGE;
+
+// The big trees are shown three columns wide. Rows are what the rules go by, so only the columns are set here: a full
+// row takes all three, a pair takes a different two from row to row so no tree reads as straight lines, and a talent
+// that builds on another sits right under it.
+const PAIRS = [[0, 2], [0, 1], [1, 2]];
+for (const tree of Object.values(TREES).flat().filter(t => t.deep)) {
+  let pairs = 0;
+  for (let tier = 0; tier <= Math.max(...tree.nodes.map(n => n.tier)); tier++) {
+    const row = tree.nodes.filter(n => n.tier === tier).sort((a, b) => a.col - b.col);
+    const under = row.length === 1 && tree.nodes.find(n => n.id === row[0].req);
+    const cols = row.length >= 3 ? [0, 1, 2] : row.length === 2 ? PAIRS[pairs++ % PAIRS.length] : [under ? under.col : 1];
+    row.forEach((n, i) => { n.col = cols[i]; });
+  }
+}

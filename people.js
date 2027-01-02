@@ -692,7 +692,7 @@ function createPeople(THREE, scene, assets, kit) {
     d.pelvis.updateMatrixWorld(true);
     for (const { s, at, turn: flatFoot } of feet) {
       const { upper, lower, foot } = d.legs[s], step = steps[s];
-      const goal = at.add(dir(step[0], 0, step[1]).multiplyScalar(size));
+      const goal = at.add(dir(step[0], step[2] || 0, step[1]).multiplyScalar(size));      // a third number lifts the foot
       const S = upper.getWorldPosition(v3()), E = lower.getWorldPosition(v3()), H = foot.getWorldPosition(v3());
       const a = E.distanceTo(S), b = H.distanceTo(E), to = goal.sub(S);
       const far = THREE.MathUtils.clamp(to.length(), Math.abs(a - b) + 0.01, a + b - 0.002);
@@ -721,6 +721,25 @@ function createPeople(THREE, scene, assets, kit) {
     d.rig.updateMatrixWorld(true);
     const centre = d.limbs.l.upper.getWorldPosition(v3()).add(d.limbs.r.upper.getWorldPosition(v3())).multiplyScalar(0.5);
     for (const [side, s] of [['l', 1], ['r', -1]]) reachArm(d, side, centre.clone().addScaledVector(dir(s * 0.2, -0.3, 0.33), size), dir(-s * 0.8, 0.3, 0.4), dir(0, -0.2, 1), w);
+  }
+  // In the air: one knee leading and the other leg trailing, arms out for balance, and a bend at the knees to land.
+  // `k` is how far through the jump, `w` how much of the pose shows.
+  function poseJump(d, k, w, arms) {
+    const tuck = Math.sin(Math.PI * Math.min(1, k)) * w;
+    plantLegs(d, 0.04 * tuck, { l: [0.03 * tuck, 0.2 * tuck, 0.36 * tuck], r: [-0.03 * tuck, -0.18 * tuck, 0.2 * tuck] },
+      { l: [0.15, 0.2, 1], r: [-0.15, 0.2, 1] });
+    d.rig.updateMatrixWorld(true);
+    const size = d.rig.getWorldScale(v3()).x, turn = worldTurn(d.rig), dir = (side, up, fwd) => v3(side * d.left, up, fwd).applyQuaternion(turn);
+    for (const bone of d.spine) turnBone(d, bone, v3(1, 0, 0).applyQuaternion(turn), 0.16 * tuck / (d.spine.length || 1));
+    if (!arms) return;
+    d.rig.updateMatrixWorld(true);
+    const centre = d.limbs.l.upper.getWorldPosition(v3()).add(d.limbs.r.upper.getWorldPosition(v3())).multiplyScalar(0.5);
+    const lift = -0.35 + 0.45 * Math.sin(Math.PI * Math.min(1, k * 1.2));      // they swing up with the leap and settle coming down
+    for (const [side, s] of [['l', 1], ['r', -1]]) reachArm(d, side, centre.clone().addScaledVector(dir(s * 0.46, lift, 0.06), size), dir(s * 0.3, -0.5, -0.8), dir(s, 0, 0), tuck * 0.85);
+  }
+  // The knees giving as the feet come down.
+  function poseLand(d, w) {
+    plantLegs(d, 0.14 * w, { l: [0.04 * w, 0.06 * w], r: [-0.04 * w, -0.04 * w] }, { l: [0.2, 0.2, 1], r: [-0.2, 0.2, 1] });
   }
   // `w` is how far into the stance, `wind` how far along the cast, `since` the seconds since letting go (null while casting).
   function poseBig(d, time, pose, w, wind, since, cast = true) {
@@ -1133,13 +1152,16 @@ function createPeople(THREE, scene, assets, kit) {
     if (d.shield) d.shield.quaternion.copy(d.shieldRest);
     for (let i = d.undo.length - 1; i >= 0; i--) d.undo[i][0].quaternion.copy(d.undo[i][1]);
     d.undo.length = 0;
-    for (const [bone, position] of d.moved) bone.position.copy(position);
+    for (let i = d.moved.length - 1; i >= 0; i--) d.moved[i][0].position.copy(d.moved[i][1]);
     d.moved.length = 0;
     d.rig.position.y = 0; d.rig.rotation.y = 0; d.aimUp = 0;
     unsettle(d.pose);
     if (d.at === null) d.mixer.update(Math.random() * 2);
     const passed = d.at === null ? 0 : time - d.at;
     d.at = time;
+    // nobody walks on air: the feet stop as they leave the ground, however far the jump carries
+    const air = who?.jump > 0;
+    if (air) moving = false;
     // how fast the figure is really crossing the ground sets walk or run, and the pace of the feet
     const here = hero.position;
     let speed = 0;
@@ -1149,7 +1171,7 @@ function createPeople(THREE, scene, assets, kit) {
     }
     d.last = { x: here.x, z: here.z };
     d.speed = eased(d.speed, speed, 10, dt);
-    d.walk = eased(d.walk, moving ? 1 : 0, 8, dt);
+    d.walk = eased(d.walk, moving ? 1 : 0, air ? 30 : 8, dt);
     d.cast = eased(d.cast, casting ? 1 : 0, 10, dt);
     if (d.style && who) who.style = d.style;               // the spell effects start from there
     if (who && who.swings !== d.swings) {
@@ -1230,6 +1252,12 @@ function createPeople(THREE, scene, assets, kit) {
       poseBig(d, time, pose, (wasCast ? 1 : soft(since / 0.08)) * (1 - soft((k - 0.6) / 0.4)), 1, since, wasCast);
     } else if (d.brace > 0.01 && d.stance) poseBig(d, time, d.stance, d.brace, d.wind, null);
     else poseArms(d, time, casting);
+    if (air) { d.leapt = 1 - who.jump / JUMP_TIME; poseJump(d, d.leapt, 1, !casting && !d.one && !d.big); d.landed = 0; }
+    else if (d.leapt !== undefined) {       // just down
+      d.landed = (d.landed || 0) + dt;
+      if (d.landed < 0.22) poseLand(d, Math.sin(Math.PI * d.landed / 0.22));
+      else d.leapt = undefined;
+    }
     if (d.throwing !== undefined) {
       d.throwing += dt / THROW;
       if (d.throwing >= 1) d.throwing = undefined; else poseThrow(d, d.throwing);

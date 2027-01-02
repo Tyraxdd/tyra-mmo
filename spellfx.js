@@ -879,7 +879,7 @@ function createSpellFx(THREE, scene, assets, limit) {
         });
       }
       stain(to.x, to.z, dark, 1.3, splat, 3);
-      later(0.3, () => impact(theme, to, 0.8));
+      later(t, () => impact(theme, to, 0.8));
     } else if (kind === 'drain') {         // life streams back to the caster
       fly(from, to, t, g => churn(g, [[main, 1.8, 0, 0, 0.6, soft], [dark, 1.2, 0.2, -9], [light, 0.7, -0.1, 11]]), { trail: [main, dark], trailSize: 0.9 });
       later(t, () => {

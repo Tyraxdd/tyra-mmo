@@ -156,3 +156,4 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   many (`Start-Bots.bat` / `Stop-Bots.bat` on the host); progress in `data/bots-report.txt`. Switched on only when asked.
 - `XP_RATE` (`data.js`) scales all experience earned (0.85 for now). Zone kill quests ask for 50 monsters.
   `dev/` is not in the repo: after changing `dev/leveler.js`, copy it to `C:\Users\user\TyraServer\game\dev\`.
+- Spells with nothing flying (bursts, beams, curses) go in `STRIKES_AT_ONCE` (`data.js`) so their damage lands as they are cast.

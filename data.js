@@ -286,6 +286,8 @@ const BIG_SPELLS = {
 };
 // Arrows loosed from a full draw fly this much faster than other shots.
 const BLEED_TICKS = 3;     // a bleed bites once a second, this many times
+// Nothing flies in these (a burst, a beam, a curse on the spot): the damage lands the moment they are cast.
+const STRIKES_AT_ONCE = new Set(['fireblast', 'blast', 'conflagrate', 'holyfire', 'wither', 'surge', 'lance', 'sunspear', 'voidbolt']);
 const HARD_SHOTS = { shot: 2.2, killshot: 2.2, piercer: 2.2, knife: 0.75 };     // a knife is slower, so you can follow it
 const RANGED_RANGE = 20;   // how far everything that is shot, thrown or cast at something reaches
 // Auto attack: fighters and the hunter keep hitting their target on their own once the fight is on. Bare hands do next

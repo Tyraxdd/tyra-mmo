@@ -1416,6 +1416,16 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     skipT = setTimeout(() => { skipAsk = null; }, 3000);
   };
   let zoneId = null;
+  // Online, the server says how far a cast has got only twenty times a second: the bar runs on your own clock
+  // between its words, never behind them and never more than a moment ahead.
+  let castShown = null;
+  function castDone(cast) {
+    const now = performance.now() / 1000;
+    if (!castShown || castShown.id !== cast.id || castShown.total !== cast.total || cast.t < castShown.heard - 0.05) castShown = { id: cast.id, total: cast.total, t: cast.t };
+    else castShown.t = Math.min(cast.total, Math.max(cast.t, Math.min(castShown.t + now - castShown.when, cast.t + 0.3)));
+    Object.assign(castShown, { heard: cast.t, when: now });
+    return castShown.t / cast.total;
+  }
   function update() {
     const sim = getSim(), p = sim.player, c = sim.character, s = sim.stats();
     movable.use(c.name || c.classId);
@@ -1499,8 +1509,9 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       b.querySelector('em').textContent = cd > 0 ? Math.ceil(cd) : '';
     }
     $('castbar').hidden = !p.casting;
+    if (!p.casting) castShown = null;
     if (p.casting) {
-      $('castfill').style.width = 100 * p.casting.t / p.casting.total + '%';
+      $('castfill').style.width = 100 * castDone(p.casting) + '%';
       $('castname').textContent = sim.findSkill(p.casting.id).name;
     }
     const goal = sim.quest(), followed = trackedQuest();
