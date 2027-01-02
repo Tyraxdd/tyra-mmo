@@ -1339,6 +1339,25 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     setTimeout(() => e.remove(), 8000);
   }
   let bannerTimer = 0;
+  // Someone is asking for you: a card that waits to be answered, without taking the mouse from you.
+  const calls = [];
+  function summons(ev) {
+    calls.push(ev);
+    if (calls.length === 1) showSummons();
+  }
+  function showSummons() {
+    const card = $('summons'), ev = calls[0];
+    card.hidden = !ev;
+    if (!ev) return;
+    card.innerHTML = '<small></small><b></b><span></span><div><button class="go">Lead me there</button><button class="later">Later</button></div><em>Hold Alt to click</em>';
+    card.querySelector('small').textContent = 'New quest';
+    card.querySelector('b').textContent = ev.quest;
+    card.querySelector('span').textContent = `${ev.who}, ${ev.title}, is waiting by the dungeon door in ${ev.zone}. Go and hear them out.`;
+    const next = () => { calls.shift(); showSummons(); };
+    card.querySelector('.go').onclick = () => { getSim().character.tracked = ev.id; next(); };
+    card.querySelector('.later').onclick = next;
+  }
+
   function banner(text, detail, levelUp = false) {
     $('banner').className = '';
     $('banner').innerHTML = `<b></b><span></span>`;
@@ -1450,8 +1469,26 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     Object.assign(castShown, { heard: cast.t, when: now });
     return castShown.t / cast.total;
   }
+  function minionFrame(sim) {
+    const p = sim.player, pet = p.pet, box = $('minion');
+    const back = !pet && p.petDown > 0 && sim.cls.skills.some(sk => sk.pet === p.petType && sim.character.ranks[sk.id]);
+    box.hidden = !(pet || back);
+    $('allies').style.marginTop = box.hidden ? '' : '56px';      // the others' frames make room
+    if (box.hidden) return;
+    const type = pet ? pet.type : p.petType;
+    if (box.dataset.type !== type) {
+      box.dataset.type = type;
+      $('minionface').src = `assets/monsters/${type}_face.png`;
+    }
+    $('minionname').textContent = type === 'demon' ? 'Demon' : p.twin ? 'Twin Imps' : 'Imp';
+    $('minionhp').style.width = (pet ? Math.max(0, 100 * pet.hp / pet.maxHp) : 0) + '%';
+    $('minionhpText').textContent = pet ? `${Math.ceil(Math.max(0, pet.hp))} / ${pet.maxHp}` : `Back in ${Math.ceil(p.petDown)}s`;
+    box.classList.toggle('down', !pet);
+  }
+
   function update() {
     const sim = getSim(), p = sim.player, c = sim.character, s = sim.stats();
+    minionFrame(sim);
     movable.use(c.name || c.classId);
     partyFrames();
     $('level').textContent = c.level;
@@ -1516,6 +1553,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       if (!id) return;
       const info = sim.skillInfo(id), cd = p.cds[id] || 0;
       b.classList.toggle('locked', !info.rank);
+      b.classList.toggle('proc', p.instant === id);      // a talent has made this one instant: it glows until used
       b.classList.toggle('queued', p.queued === i);
       b.classList.toggle('oom', !!info.rank && (p.mana < info.cost || (!!info.sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0))));
       // the shade shows whichever is longer: this spell's cooldown or the global one
@@ -1536,6 +1574,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     if (!p.casting) castShown = null;
     if (p.casting) {
       $('castfill').style.width = 100 * castDone(p.casting) + '%';
+      $('castbar').style.setProperty('--safe', 100 * CAST_SAFE + '%');
       $('castname').textContent = sim.findSkill(p.casting.id).name;
     }
     const goal = sim.quest(), followed = trackedQuest();
@@ -1562,7 +1601,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
   }
 
   return {
-    steep, update, refresh, toggle, closeAll, openPanel, message, banner, openNpc, meter, toggleMeter,
+    steep, summons, update, refresh, toggle, closeAll, openPanel, message, banner, openNpc, meter, toggleMeter,
     loading(area) {
       const tile = tiles.find(t => t.id === area);
       paintLoading($('loadingArt'), area);
@@ -1579,6 +1618,6 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       zoneId = area;
     },
     loaded() { $('loading').hidden = true; },
-    start() { zoneId = null; visiting = null; $('loading').hidden = true; closeAll(); buildHotbar(); $('log').innerHTML = ''; $('banner').hidden = true; },
+    start() { zoneId = null; visiting = null; $('loading').hidden = true; calls.length = 0; $('summons').hidden = true; closeAll(); buildHotbar(); $('log').innerHTML = ''; $('banner').hidden = true; },
   };
 }

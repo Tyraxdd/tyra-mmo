@@ -143,6 +143,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Teleport stones attune when you run up to them. Spells with a cooldown of 3s or more announce themselves over the bar
   when ready. The minimap always marks the champion your active quest asks for.
 - The FPS counter is top left. Your spells' effects are built on entering an area (`warmSpells`), so none stalls on first use.
+- A dungeon's quest opens `DIVE_EARLY` (5) levels before the dungeon: its keeper calls once (`summons` card). Quest XP is
+  scaled by `QUEST_XP` (0.5) in `quests.js`.
 - Dungeon floors (`halls.js` rules, `hallsart.js` drawing): every dungeon but the Hive has its own hall shape and route
   (`HALL_PLANS`). Walls, gates, bots and boss attacks read the room's shape, so a new dungeon starts with a plan there.
   A boss with `collapse` drops the outer floor in its own hall.
@@ -161,3 +163,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - A monster carrying any debuff wakes up (`AFFLICTIONS` in `sim.js`); a reset must `cleanse` it.
 - Out in the zones, monsters up to `LEASH_LEVEL` (20) give up `LEASH` (40 m) from their spot: they run home immune (`returning`) and are whole again. Higher ones never give up.
 - A summoned pet has its owner's crit, armor and haste, and a share of health and power (`updatePet`). Its screen movement is `walkPet` (`view.js`).
+- Warlock pets: the imp casts from the air, the demon tanks (it takes what comes for you, never what is on a tank).
+  Their bodies are painted by vertex colour in Blender (`dev/demons.py`) on monster-pack skeletons. The pet's health bar is `#minion`.
+- A talent proc makes its spell instant and free of cooldown (`rollProcs`); its bar button glows.
+- The last part of a cast (from `CAST_SAFE`, 93%) is safe from moving and dodging; the cast bar marks it.

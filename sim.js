@@ -1045,7 +1045,9 @@ function createSim(character, world = null, group = null) {
       if (!n.instant || !n.spells.includes(id) || Math.random() * 100 >= n.fx.procChance * (c.ranks[n.id] || 0)) continue;
       if (!c.ranks[n.instant]) continue;
       p.instant = n.instant;
-      emit('msg', { text: `${n.name}! Your next ${findSkill(n.instant).name} is instant.` });
+      p.cds[n.instant] = 0;      // ready at once, and the free cast starts no cooldown of its own
+      emit('float', { x: p.x, z: p.z, text: `${findSkill(n.instant).name}!`, color: '#ffb347' });
+      emit('msg', { text: `${n.name}! Your next ${findSkill(n.instant).name} is instant, with no cooldown.` });
     }
     if (Math.random() * 100 < talentSum('clearcast', id)) {
       p.free = true;
@@ -1160,7 +1162,7 @@ function createSim(character, world = null, group = null) {
     if (zone.sk.selfHeal && dist(p, zone) <= zone.r) heal(mending(zone.sk, zone.id) / (zone.waves || 1));
   }
   const petHit = type => stats().power * (type === 'demon' ? 0.4 : 0.65) * (1 + talentSum('petdmg') / 100);
-  const petHealth = type => Math.round(stats().maxHp * (type === 'demon' ? 1 : 0.5) * (1 + talentSum('pethp') / 100));
+  const petHealth = type => Math.round(stats().maxHp * (type === 'demon' ? 1.5 : 0.5) * (1 + talentSum('pethp') / 100));
 
   // Your companion fetches the loot lying near you. The little slime is given in the tutorial; the wisp is earned in the bestiary.
   // Hired bots have none: the finds are the players'.
@@ -1251,14 +1253,16 @@ function createSim(character, world = null, group = null) {
   function updatePet(dt) {
     p.petDown = Math.max(0, p.petDown - dt);
     const knows = cls.skills.some(sk => sk.pet === p.petType && c.ranks[sk.id]);
-    if (p.pet && p.pet.hp <= 0) { for (const t of petTraits()) t.die?.(p.pet); p.pet = null; p.petDown = 10; }
-    if (!knows || p.petDown > 0 || p.deadT > 0) { p.pet = null; return; }
+    if (p.pet && p.pet.hp <= 0) { for (const t of petTraits()) t.die?.(p.pet); p.pet = null; p.twin = null; p.petDown = 10; }
+    if (!knows || p.petDown > 0 || p.deadT > 0) { p.pet = null; p.twin = null; return; }
     const maxHp = petHealth(p.petType);
     if (!p.pet || p.pet.type !== p.petType) p.pet = { type: p.petType, x: p.x + 1.5, z: p.z + 1, face: 0, hp: maxHp, attackT: 1 };
     const pet = p.pet, demon = pet.type === 'demon';
     pet.maxHp = maxHp;
     pet.hp = Math.min(maxHp, pet.hp + maxHp * (chasing() ? 0.01 : 0.2) * dt);
-    if (demon) for (const m of living()) if (m.angry && dist(m, pet) < 7) m.taunt = true;
+    // Anything close to the demon, or anything that has come for you, turns on the demon. A tank keeps what is on them:
+    // a monster going for someone else never looks at your demon.
+    if (demon) for (const m of living()) if (m.angry && (dist(m, pet) < 7 || (m.after?.p === p && dist(m, pet) < RANGED_RANGE))) m.taunt = true;
     const foe = p.target?.angry && p.target.deadT <= 0 ? p.target
       : living().filter(m => m.angry && dist(p, m) < RANGED_RANGE + 2 && sight(pet, m)).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
     const range = demon ? 2.2 : RANGED_RANGE;
@@ -1268,17 +1272,34 @@ function createSim(character, world = null, group = null) {
     if (goal) move(pet, goal.x, goal.z, runSpeed() * 1.1 * dt);
     if (foe) pet.face = Math.atan2(foe.x - pet.x, foe.z - pet.z);     // it follows its mark round, also between casts
     if (dist(pet, p) > 30) Object.assign(pet, { x: p.x + 1.5, z: p.z });
-    if (foe && dist(pet, foe) <= range + 0.3 && pet.attackT <= 0 && sight(pet, foe)) {
-      pet.attackT = 2;
-      const traits = petTraits();
-      for (const t of traits) if (t.speed) pet.attackT *= t.speed;
-      pet.attackT /= 1 + stats().haste / 100;      // your haste, crit and armor are its own too
-      if (!demon) emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a, aim: foe });
-      pet.hits = (pet.hits || 0) + 1;
-      const blow = petHit(pet.type) * (MIGHT[c.classId] || 1) * weaponRoll() * swing();
-      tickHit(foe, blow, 'pet');
-      for (const t of traits) t.hit?.(foe, blow, pet);
-    }
+    petAttack(pet, foe, range, 1);
+    updateTwin(pet, foe, range, dt);
+  }
+  function petAttack(pet, foe, range, share) {
+    if (!foe || foe.deadT > 0 || dist(pet, foe) > range + 0.3 || pet.attackT > 0 || !sight(pet, foe)) return;
+    pet.attackT = 2;
+    const traits = petTraits();
+    for (const t of traits) if (t.speed) pet.attackT *= t.speed;
+    pet.attackT /= 1 + stats().haste / 100;      // your haste, crit and armor are its own too
+    if (pet.type !== 'demon') emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a, aim: foe });
+    pet.hits = (pet.hits || 0) + 1;
+    const blow = petHit(pet.type) * share * (MIGHT[c.classId] || 1) * weaponRoll() * swing();
+    tickHit(foe, blow, 'pet');
+    for (const t of traits) t.hit?.(foe, blow, pet);
+  }
+  // A second minion, if a talent calls one. It only strikes: monsters go for the first.
+  function updateTwin(pet, foe, range, dt) {
+    const share = petTraits().find(t => t.twin)?.twin;
+    if (!share) { p.twin = null; return; }
+    const beside = { x: p.x + 1.6, z: p.z + 0.6 };
+    const twin = p.twin ||= { type: pet.type, x: beside.x, z: beside.z, face: 0, attackT: 2 };
+    twin.fighting = !!foe;
+    twin.attackT -= dt;
+    const goal = foe && dist(twin, foe) > range - 1 ? foe : !foe && dist(twin, beside) > 1.5 ? beside : null;
+    if (goal) move(twin, goal.x, goal.z, runSpeed() * 1.1 * dt);
+    if (foe) twin.face = Math.atan2(foe.x - twin.x, foe.z - twin.z);
+    if (dist(twin, p) > 30) Object.assign(twin, beside);
+    petAttack(twin, foe, range, share);
   }
 
   // The group member (or yourself) with the least health left, within healing reach.
@@ -1452,7 +1473,7 @@ function createSim(character, world = null, group = null) {
     if (p.rage && (sk.kind === 'damage' || sk.kind === 'aoe')) { power *= 1 + p.rage; p.rage = 0; }
     p.spell = id; p.spells = (p.spells || 0) + 1;      // for the pictures
     // paid first, so a kill can hand it back
-    p.cds[sk.id] = info.cd;
+    p.cds[sk.id] = p.instant === sk.id ? 0 : info.cd;
     if (p.free) p.free = false; else { p.mana -= info.cost * (1 - (p.discount || 0)); if (info.cost) p.discount = 0; }
     const share = (mods.leech || sk.leech || 0) + (cls.leech || 0) + talentSum('leech') / 100;
     const drain = dealt => { if (share) heal(dealt * share); };
@@ -1517,7 +1538,7 @@ function createSim(character, world = null, group = null) {
       if (mods.sprint) p.buffs[id] = { t: 5, mods: { speed: mods.sprint } };
       vanish();
     } else if (sk.kind === 'summon') {
-      p.petType = sk.pet; p.petDown = 0; p.pet = null; p.petMods = {};
+      p.petType = sk.pet; p.petDown = 0; p.pet = null; p.twin = null; p.petMods = {};
       if (mods.mend) me.heal(stats().healing * mods.mend * 2);
       if (mods.sprint) p.buffs[id] = { t: 5, mods: { speed: mods.sprint } };
       boons(me, id, mods);
@@ -1741,6 +1762,8 @@ function createSim(character, world = null, group = null) {
     emit('msg', { text: `You attune to the ${npc.name}.` });
     emit('saved', {});
   }
+  // far enough along that a step or a dodge no longer loses it
+  const castHeld = () => !!p.casting && p.casting.t >= p.casting.total * CAST_SAFE;
   function finishCast(dt) {
     if (!c.bot && p.deadT <= 0 && !p.travel) {
       const stone = CRYSTALS.find(k => dist(p, k) <= ATTUNE_RANGE);
@@ -1749,8 +1772,8 @@ function createSim(character, world = null, group = null) {
     p.gcd = Math.max(0, p.gcd - dt);
     const cast = p.casting;
     if (!cast) return;
-    // Moving cancels the cast (and frees the global cooldown).
-    if (p.dir || p.dest) { p.casting = null; p.gcd = 0; p.queued = null; return; }
+    // Moving cancels the cast (and frees the global cooldown), except right at the end.
+    if ((p.dir || p.dest) && !castHeld()) { p.casting = null; p.gcd = 0; p.queued = null; return; }
     if (cast.target && cast.target.deadT > 0) { p.casting = null; return; }
     if (cast.target && !sight(p, cast.target)) { p.casting = null; p.gcd = 0; emit('msg', { text: 'Your target went out of sight.' }); return; }
     if (cast.target) p.face = Math.atan2(cast.target.x - p.x, cast.target.z - p.z);
@@ -2019,7 +2042,7 @@ function createSim(character, world = null, group = null) {
     if (p.deadT > 0 || p.travel || p.dash || p.rooted > 0 || p.dodges < 1) return;
     p.dodges--;
     p.sitting = false;
-    if (p.casting) { p.casting = null; p.gcd = 0; }
+    if (p.casting && !castHeld()) { p.casting = null; p.gcd = 0; }
     p.queued = null;
     const way = p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
     p.dest = null;
@@ -2314,7 +2337,7 @@ function createSim(character, world = null, group = null) {
       const strength = (m.weakT > 0 ? 0.75 : 1) * (m.cowedT > 0 && who !== m.cowedBy ? 0.7 : 1);
       const wild = DUNGEONS[m.area] ? 1 : MOB_RATE.dmg;
     if (foe === who.p) return who.hurt(m.dmg * wild * (m.ranged ? 0.8 : 1) * strength, m);
-      foe.hp -= m.dmg * wild * 0.6 * strength * (1 - armorCut(who.stats().armor, who.c.level));
+      foe.hp -= m.dmg * wild * 0.6 * strength * (1 - armorCut(who.stats().armor, who.c.level)) * who.petStruck(m);
       if (foe.hp <= 0) { for (const o of monsters) o.taunt = false; }
     }
   }
@@ -2391,6 +2414,8 @@ function createSim(character, world = null, group = null) {
   let warned = 0;
   p.hp = stats().maxHp;
   p.mana = manaMax(c.level);
+  // a blow landing on your minion: its talents answer, and say how much of it gets through
+  me.petStruck = m => petTraits().reduce((through, t) => { t.struck?.(m); return through * (1 - (t.tough || 0)); }, 1);
   Object.assign(me, { p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3 * held()); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2 * held()); }, root: t => { p.rooted = Math.max(p.rooted || 0, t * held()); }, take, tank: cls.tank || 0, group: team, hit: tickHit, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, readyRush: () => { for (const sk of cls.skills) if (sk.kind === 'blink' && (sk.rush || sk.behind)) p.cds[sk.id] = 0; }, forget: m => { if (p.target === m) p.target = null; } });
   if (world) world.members.push(me);
 

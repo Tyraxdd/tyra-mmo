@@ -25,7 +25,8 @@ function monsterModel(def) {
 
 const MONSTER_FILES = ['Blob_PinkBlob', 'Blob_Mushnub', 'Blob_Mushnub_Evolved', 'Blob_Pigeon', 'Blob_Orc', 'Blob_Yeti',
   'Big_Yeti', 'Big_Orc', 'Big_Orc_Skull', 'Big_Tribal',
-  'Wolf', 'Flying_Ghost', 'Flying_Goleling', 'Flying_Goleling_Evolved', 'Flying_Armabee', 'Flying_Armabee_Evolved'];
+  'Wolf', 'Flying_Ghost', 'Flying_Goleling', 'Flying_Goleling_Evolved', 'Flying_Armabee', 'Flying_Armabee_Evolved',
+  'Flying_Demon', 'Big_Demon'];     // the warlock's imp and demon
 
 // Reads the model files once. Each vertex gets its colour from the shared palette picture, so it can be repainted.
 async function loadMonsters(THREE, loader) {
@@ -36,7 +37,10 @@ async function loadMonsters(THREE, loader) {
     scene.updateMatrixWorld(true);
     scene.traverse(o => {
       if (!o.isMesh) return;
-      if (!o.material.map) {          // plain coloured parts are told apart by their material's name
+      if (!o.material.map && o.geometry.attributes.color) {          // painted by hand, vertex by vertex
+        const paint = o.geometry.attributes.color, color = new THREE.Color();
+        o.geometry.userData.swatches = Array.from({ length: paint.count }, (_, i) => color.fromBufferAttribute(paint, i).getHex());
+      } else if (!o.material.map) {          // plain coloured parts are told apart by their material's name
         o.geometry.userData.part = { name: o.material.name, hex: o.material.color.getHex() };
         o.geometry.userData.swatches = Array(o.geometry.attributes.position.count).fill(o.material.color.getHex());
       } else {
@@ -201,12 +205,14 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
       hit: find(/HitRe/),
       death: find(/^Death1?$/),
     };
+    const gaits = [find(/^Walk$/), find(/^Run$/)];
     // small things to do while nobody is bothering it
     const habits = [/^Jump$/, /^Yes$/, /^No$/, /^Dance$/, /^Wave$/, /^Duck$/, /^Eating$/, /^Idle_2$/, /^Idle_2_HeadLow$/]
       .map(re => find(re)).filter(Boolean);
+    acts.move ||= acts.idle;          // some fliers have nothing but their hovering
     acts.idle.play();
     mixer.update(Math.random() * 2);        // so a pack does not breathe in step
-    g.userData.model = { mixer, acts, habits, habitAt: null, idling: false, pace: 1, now: acts.idle, busy: 0, at: null, was: null, stride: 0, attackT: 0, casts: 0 };
+    g.userData.model = { mixer, acts, gaits, habits, habitAt: null, idling: false, pace: 1, now: acts.idle, busy: 0, at: null, was: null, stride: 0, attackT: 0, casts: 0 };
     blob(g, 1.1);
     return lift + height;
   }
@@ -254,6 +260,12 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
     else if (hurt && !d.busy) once(d, d.acts.hit, 1.6);
     else if (!d.busy) change(d, d.stride > 0.4 ? d.acts.move : d.acts.idle);
     d.mixer.update(dt * (m?.freezeT > 0 ? 0.15 : calm ? d.pace : 1));
+    // a model with no attack of its own dips forward as it strikes
+    if (!d.acts.attack) {
+      d.lunge = struck ? 1 : Math.max(0, (d.lunge || 0) - dt * 3);
+      const body = view.children[0];
+      if (body) { body.rotation.x = Math.sin(d.lunge * Math.PI) * 0.45; body.position.z = Math.sin(d.lunge * Math.PI) * 0.5; }
+    }
   }
 
   function fall(view) {

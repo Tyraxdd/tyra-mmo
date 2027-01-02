@@ -438,25 +438,32 @@
       S('devouring', 'Devouring Shadow', '50% more damage to enemies with a harmful effect.', { bonus: (x, m) => x.afflictions(m) ? 0.5 : 0 }),
     ],
     imp: [
-      S('fiery', 'Fiery Entrance', 'Arrives in a blast: 100% of your power within 5m.', { cast: x => x.burst(x.p, 5, x.power) }),
-      S('explosive', 'Explosive Imp', 'When it dies it explodes: 175% of your power within 5m.', { cast: x => x.pet('explode', { die: pet => x.burst(pet, 5, x.power * 1.75) }) }),
-      S('greedy', 'Greedy Imp', 'Each of its attacks gives back 2% of your mana.', { cast: x => x.pet('greedy', { hit: () => x.mana(2) }) }),
+      S('searing', 'Searing Bolts', 'Its hits set the enemy on fire for 40% of the hit over 4s.', { cast: x => x.pet('searing', { hit: (m, dmg) => x.burn(m, dmg * 0.4, 4) }) }),
+      S('twin', 'Twin Imps', 'A second imp fights beside the first, for 50% of its damage. Your other imp talents work for it too.', { cast: x => x.pet('twin', { twin: 0.5 }) }),
+      S('cull', 'Cull the Weak', 'Its attacks do 75% more damage to enemies below 35% health.', { cast: x => x.pet('cull', { hit: (m, dmg) => { if (m.hp > 0 && m.hp < m.maxHp * 0.35) x.dmg(m, dmg * 0.75); } }) }),
       S('volatile', 'Volatile Servant', 'Every third fireball bursts for 70% of its damage within 3m.', { cast: x => x.pet('volatile', { hit: (m, dmg, pet) => { if (pet.hits % 3 === 0) x.burst(m, 3, dmg * 0.7); } }) }),
-      S('distract', 'Impish Distraction', 'Its hits have a 25% chance to delay the enemy 1.5s.', { cast: x => x.pet('distract', { hit: m => { if (x.chance(25)) x.stagger(m, 1.5); } }) }),
+      S('frenzy', 'Frenzied Imp', 'Each attack on the same enemy makes it attack 10% faster, up to 50%. A new enemy starts it over.', { cast: x => {
+        const trait = { speed: 1, on: null, n: 0, hit: m => {
+          trait.n = trait.on === m ? Math.min(5, trait.n + 1) : 0;
+          trait.on = m;
+          trait.speed = 1 / (1 + trait.n * 0.1);
+        } };
+        x.pet('frenzy', trait);
+      } }),
     ],
     wither: [
       bounce('contagion', 'Contagion', 'The curse leaps to up to 5 more enemies within 8m. Each bounce does 25% less than the one before.'),
       mark('rot', 'Soul Rot', 'noHealT', 10, 'The cursed cannot be healed for 10s.'),
-      S('decay', 'Accelerated Decay', 'For 8s, extra damage each second: 6% of your power, rising to 48%.', { hit: (x, m) => x.during(8, () => { x.d.t = (x.d.t || 0) + 1; x.dmg(m, x.power * 0.06 * x.d.t); }, 1) }),
+      S('decay', 'Accelerated Decay', 'For 8s, extra damage each second: 6% of your power, rising to 48%. Heals you for 35% of it.', { hit: (x, m) => { let t = 0; x.during(8, () => { x.heal(x.me, x.dmg(m, x.power * 0.06 * ++t) * 0.35); }, 1); } }),
       S('bloom', 'Grave Bloom', 'The target erupts after 8s: 120% damage within 4m.', { hit: (x, m) => x.later(8, () => x.burst(m, 4, x.blow * 1.2)) }),
       mark('weakening', 'Weakening Curse', 'sluggishT', 8, 'The cursed attack 35% slower for 8s.'),
     ],
     demon: [
-      S('hellfire', 'Hellfire Arrival', 'Arrives in fire: 100% of your power within 5m.', { cast: x => x.burst(x.p, 5, x.power) }),
-      S('pact', 'Blood Pact', 'It takes 25% of your damage.', { cast: x => x.pet('pact', { share: 0.25 }) }),
-      S('guard', 'Demonic Guard', '20% chance it takes a whole blow for you.', { cast: x => x.pet('guard', { block: 20 }) }),
-      S('torment', 'Torment', 'Enemies it hits deal 25% less damage for 4s.', { cast: x => x.pet('torment', { hit: m => x.set(m, 'weakT', 4) }) }),
-      S('devourer', 'Soul Devourer', 'It heals 3% per hit and 25% on a kill.', { cast: x => x.pet('devour', { hit: (m, dmg, pet) => { pet.hp = Math.min(pet.maxHp, pet.hp + pet.maxHp * (m.hp <= 0 ? 0.25 : 0.03)); } }) }),
+      S('crush', 'Crushing Blows', 'Every third blow it strikes is a crushing one: 250% damage, and the enemy\'s next attack comes 1.5s later.', { cast: x => x.pet('crush', { hit: (m, dmg, pet) => { if (pet.hits % 3 === 0) { x.dmg(m, dmg * 1.5); x.stagger(m, 1.5); } } }) }),
+      S('sweep', 'Sweeping Claws', 'Each of its blows also tears into up to 3 enemies within 3m for 60% of the damage.', { cast: x => x.pet('sweep', { hit: (m, dmg) => { for (const o of x.others(m, 3, 3)) x.dmg(o, dmg * 0.6); } }) }),
+      S('molten', 'Molten Hide', 'Whatever strikes it is burned for 25% of your power.', { cast: x => x.pet('molten', { struck: m => x.dmg(m, x.power * 0.25) }) }),
+      S('iron', 'Iron Hide', 'It takes 30% less damage.', { cast: x => x.pet('iron', { tough: 0.3 }) }),
+      S('devourer', 'Soul Devourer', 'It heals 4% of its health with each blow, and 25% on a kill.', { cast: x => x.pet('devour', { hit: (m, dmg, pet) => { pet.hp = Math.min(pet.maxHp, pet.hp + pet.maxHp * (m.hp <= 0 ? 0.25 : 0.04)); } }) }),
     ],
     voidbolt: [
       passes('rending', 'Rending Lance', 'Pierces everything in its path.'),

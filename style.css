@@ -64,6 +64,9 @@ button.slot small { position: absolute; left: 4px; top: 2px; font-size: 11px; li
 button.slot i { position: absolute; left: 0; right: 0; bottom: 0; background: #000b; }
 button.slot em { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; font-style: normal; font-weight: bold; text-shadow: 0 1px 3px #000; }
 button.slot.locked span { filter: grayscale(1); opacity: .35; }
+button.slot.proc { border-color: #ffd86b; animation: proc .6s ease-in-out infinite alternate; }
+button.slot.proc::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, #ffb34700 35%, #ffb347aa); pointer-events: none; }
+@keyframes proc { from { box-shadow: 0 0 5px 2px #ff9a2aaa; } to { box-shadow: 0 0 18px 7px #ffd86b; } }
 .bar.xp { width: 500px; max-width: 90vw; height: 14px; }
 .bar.xp span { font-size: 10px; line-height: 12px; }
 #tooltip { position: absolute; bottom: 100%; margin-bottom: 8px; width: 250px; pointer-events: none; }
@@ -218,7 +221,7 @@ button.cell svg { width: 80%; height: 80%; }
 .loadinginfo i { background: linear-gradient(#ffe08a, #e09a2b); }
 
 /* overall HUD size */
-#me, #target, #topright, #bottom, #menu, #log { zoom: calc(0.75 * var(--hud, 1)); }
+#me, #minion, #target, #topright, #bottom, #menu, #log { zoom: calc(0.75 * var(--hud, 1)); }
 
 /* world labels */
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
@@ -588,7 +591,20 @@ button.cell.marked::after { content: '\2714'; position: absolute; top: 0; right:
 
 /* moving the interface about (drag.js): these were click-through, and the bar and menu get a grip of their own */
 #quest, #meter, #log, #allies { pointer-events: auto; }
-#me, #target, #topright, #quest, #meter, #log, #allies, #chat .lines { cursor: move; }
+#me, #minion, #target, #topright, #quest, #meter, #log, #allies, #chat .lines { cursor: move; }
+#minion { position: absolute; left: 12px; top: 112px; display: flex; align-items: center; gap: 8px; }
+#minion[hidden] { display: none; }
+#minion img { width: 38px; height: 38px; border-radius: 50%; border: 2px solid #b98cff; background: #2a2147; pointer-events: none; }
+#minion .bar { width: 170px; height: 14px; }
+#minion .bar span { font-size: 11px; line-height: 12px; }
+#summons { position: absolute; right: 14px; top: 44%; width: 250px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; border-color: #ffd86b; z-index: 4; }
+#summons[hidden] { display: none; }
+#summons small { color: #ffd86b; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+#summons b { font-size: 16px; }
+#summons span { font-size: 13px; line-height: 1.35; }
+#summons div { display: flex; gap: 8px; }
+#summons em { font-size: 11px; opacity: .6; font-style: normal; }
+#minion.down img { filter: grayscale(1) brightness(0.6); }
 #chat .lines { pointer-events: auto; }
 .panel > header, #map > header { cursor: move; }
 #menu::before, #bottom .barrow::before { content: '\2807\2807'; align-self: center; padding: 6px 4px; color: #d9c08a88; font-size: 16px; letter-spacing: -3px; cursor: move; text-shadow: 0 1px 2px #000; }
@@ -669,3 +685,4 @@ button.slot.isready { animation: slotready .7s ease-out; }
 #settings .tabs { gap: 4px; margin-bottom: 4px; }
 #settings .tabs button { flex: 1; min-width: 0; padding-left: 2px; padding-right: 2px; }
 #settings .back { margin-top: 12px; }
+#castbar::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--safe, 93%); right: 0; background: #9dff8a66; border-left: 2px solid #eaffe4; pointer-events: none; }

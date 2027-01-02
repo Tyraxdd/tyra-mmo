@@ -372,18 +372,41 @@ function createArt(THREE, scene, assets) {
     s.face += off * (1 - Math.exp(-16 * dt));
     return s.face;
   }
-  // Warlock minions: a little imp and a hulking demon, from the monster pack.
+  // Warlock minions: an imp that casts and a demon that holds the line. Their bodies were made in Blender, painted as they
+  // are, on the skeletons of two models from the monster pack.
   function makePet(type) {
     const g = new THREE.Group(), body = new THREE.Group(), demon = type === 'demon';
     g.add(body);
     creatures ||= createCreatures(THREE, scene, assets, { toonMaterial, glow, blob });
-    const height = creatures.build(g, body, { body: 'goblin', size: demon ? 1.4 : 0.8, color: demon ? 0x6a3a9a : 0xe0452a, cloth: demon ? 0x2a1a36 : 0xffa040 });
-    glow(g, demon ? 0x9a4aff : 0xff7a2a, demon ? 2.6 : 1.6, 0, height * 0.55, 0, 0.3);
-    g.scale.setScalar(demon ? 1 : 0.7);
+    const height = creatures.build(g, body, { model: demon ? 'Big_Demon' : 'Flying_Demon' });
+    glow(body, demon ? 0x9a4aff : 0xff7a2a, demon ? 2.6 : 1.6, 0, height * 0.55, 0, 0.3);   // in the body, so it flies with it
+    g.scale.setScalar(demon ? 1.3 : 0.55);
     scene.add(g);
     return g;
   }
-  const animatePet = (pet, time) => creatures.animate(pet, time, false);
+  // `pet` is the minion in the rules. The demon walks or runs to match its pace; the imp flies, tipping forward as it goes.
+  function animatePet(view, time, pet) {
+    const me = view.userData, d = me.model, body = view.children[0], at = view.position;
+    const dt = Math.min(0.1, Math.max(0, time - (me.at ?? time)));
+    const speed = me.was && dt > 0 ? Math.min(12, Math.hypot(at.x - me.was.x, at.z - me.was.z) / dt) : 0;
+    me.was = { x: at.x, z: at.z };
+    me.at = time;
+    me.speed = (me.speed || 0) + (speed - (me.speed || 0)) * Math.min(1, dt * 8);
+    const flies = pet?.type !== 'demon';
+    if (flies) {
+      body.position.y = 0.95 + Math.sin(time * 2.6) * 0.14 + Math.sin(time * 6.1) * 0.03;
+      d.acts.idle.timeScale = 1 + Math.min(1.1, me.speed * 0.17);     // wings beat harder on the move
+    } else {
+      const [walk, run] = d.gaits, gait = me.speed < 3.2 ? walk : run;
+      if (gait) {
+        gait.timeScale = Math.max(0.7, Math.min(1.6, me.speed / (gait === walk ? 2.2 : 5)));
+        d.acts.move = gait;
+      }
+    }
+    view.rotation.order = 'YXZ';
+    view.rotation.x += (Math.min(flies ? 0.32 : 0.1, me.speed * (flies ? 0.05 : 0.014)) - view.rotation.x) * Math.min(1, dt * 7);
+    creatures.animate(view, time, !!pet?.fighting, pet);
+  }
 
   // ---- creatures ----
   // Each builder fills `body`, returns how high its head is, and lists any legs that walk.

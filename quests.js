@@ -7,6 +7,10 @@
 //           goal      { kill: zoneId, count } | { champion: zoneId } | { boss: name } | { talk: true } | { reach: zoneId }
 //           xp        share of a level,  coins
 // 'trainer' stands for whoever teaches your class.
+// quests give this much of the experience their own numbers ask for
+const QUEST_XP = 0.5;
+// a dungeon's quest opens this many levels before the dungeon's own
+const DIVE_EARLY = 5;
 const myTrainer = classId => NPCS.find(n => n.role === 'trainer' && n.cls === classId);
 
 function questList(classId) {
@@ -35,7 +39,7 @@ function questList(classId) {
     list.push({ id: 'champ-' + t.id, name: `Bounty: ${ZONE_MOBS[n][3]}`, level: lo, zone: t.id, goal: { champion: t.id, name: ZONE_MOBS[n][3] }, xp: 0.2, coins: 12 });
   });
   // One quest a dungeon, finished by one clear: the last boss completes it, and the two before are noted as they fall.
-  const dive = (id, name, dungeon, level, bosses, offer, doing, done) => list.push({ id, name, level, from: 'keeper-' + dungeon, to: 'keeper-' + dungeon,
+  const dive = (id, name, dungeon, level, bosses, offer, doing, done) => list.push({ id, name, level: level - DIVE_EARLY, worth: level, from: 'keeper-' + dungeon, to: 'keeper-' + dungeon,
     goal: { boss: bosses.at(-1), first: bosses.slice(0, -1), dungeon }, xp: 0.5, coins: 50, offer, doing, done: [done] });
   dive('queen', 'The Heart of the Hive', 'hive', HIVE_LEVEL, ['charger', 'queen'],
     ['The hive beneath the woods is stirring. Its guard, the Broodguard, and then its Queen must fall.', 'Do not go alone: the door will gather a group for you.'],
@@ -61,7 +65,10 @@ function questList(classId) {
     ['A king in the Tomb of Sands has refused to finish dying for four thousand years, and lately he has been getting up.', 'Take a group into his tomb: past Khepra and the Vizier to the Sun King himself.'],
     'Go in by the door beside me and, with a group of four, defeat Khepra, Vizier Ammun and the Sun King in one visit.',
     'He has finally set. I expect tomorrow to be pleasantly dim.');
-  for (const q of list) q.coins *= coinsFor(q.level || 1);
+  for (const q of list) {
+    q.coins *= coinsFor(q.worth || q.level || 1);
+    q.xp *= QUEST_XP;
+  }
   return list;
 }
 
@@ -133,6 +140,15 @@ function createQuestLog(c, emit, gainXp) {
     // zone quests begin when you set foot there; the trainer calls for you at level 4
     check(area) {
       for (const q of list) if (!q.from && offered(q) && (!q.zone || q.zone === area)) start(q);
+      // a dungeon within reach: its keeper sends for you, once
+      for (const q of list) {
+        if (!q.goal.boss || !offered(q) || (c.called ||= []).includes(q.id)) continue;
+        c.called.push(q.id);
+        const keeper = NPCS.find(n => n.id === q.from), zone = TILES.find(t => t.id === keeper.area).name;
+        emit('summons', { id: q.id, who: keeper.name, title: keeper.title, quest: q.name, zone });
+        emit('msg', { text: `${keeper.name}, ${keeper.title}, is asking for you at ${zone}.` });
+        emit('saved', {});
+      }
     },
     // every monster your group brings down near you
     killed(m) {

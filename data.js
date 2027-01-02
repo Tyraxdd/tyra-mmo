@@ -304,6 +304,8 @@ const AUTO_BARE = 1.125, AUTO_WEAPON = 2.25;   // damage a second: with bare han
 // Monsters up to LEASH_LEVEL out in the zones give up when dragged LEASH metres from their spot: they cannot be hurt
 // while they run home, and are whole again.
 const LEASH_LEVEL = 20, LEASH = 40;
+// From this far through, a cast can no longer be broken by moving (or dodging): it finishes. The cast bar marks it.
+const CAST_SAFE = 0.93;
 const STEEP_FROM = 100, STEEP = 1.7;
 const talentPoints = level => Math.floor(level * 2 / 3);
 const TALENT_PLAN = 2;   // raise this to hand every character their talent points back once
@@ -324,7 +326,7 @@ const DODGE_RECHARGE = 6;   // seconds to get one stamina charge back
 const CHASE_PACE = 0.8;    // how fast monsters give chase, against the speeds in MONSTERS
 const GCD = 0.5; // global cooldown in seconds, started by every spell press
 // Seconds to cast. Spells not listed are instant. Lowered by cast speed.
-const CAST_TIME = { bolt: 1, frostbolt: 1.2, blast: 1.8, smite: 1, mend: 1.5, shadow: 1.2, missiles: 2, pyro: 3.5, blizzard: 2, firestorm: 2.5, surge: 3 };
+const CAST_TIME = { bolt: 1, frostbolt: 1.2, blast: 1.8, smite: 1, mend: 1.5, shadow: 1.2, missiles: 2, pyro: 3.5, blizzard: 2, firestorm: 2.5, surge: 3, imp: 2, demon: 3 };
 
 // Mana: every spell costs some, and it only comes back through regeneration.
 const manaMax = level => 100 + (level - 1) * 6;

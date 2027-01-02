@@ -9,6 +9,7 @@ The one exception is the icons, which **must** be credited.
 | --- | --- | --- |
 | `nature/` | Stylized Nature MegaKit (Standard) | Quaternius, quaternius.com |
 | `monsters/` | Ultimate Monsters | Quaternius, quaternius.com |
+| `monsters/Flying_Demon`, `Big_Demon` | Skeletons and animations from Ultimate Monsters; new bodies, paint and portraits made for this game in Blender | Quaternius (CC0), quaternius.com |
 | `monsters/Wolf.gltf` | Ultimate Animated Animal Pack | Quaternius, quaternius.com |
 | `monsters/Tree01`, `Tree02` | Free Treant Pack | Tennessippi, tennessippistudios.itch.io |
 | `people/` | Universal Base Characters, Universal Animation Library, Modular Character Outfits - Fantasy (Standard; the Knight, Noble and Wizard parts and the black Ranger painting from the paid Source version) | Quaternius, quaternius.com |

@@ -145,7 +145,7 @@ function championTick(m, target, dt, world) {
   // one warned shape; `after` is what happens besides the damage
   const warn = (shape, total = 1.4, after = null) => {
     const c = { t: 0, total, low: mv.low, ...shape };
-    c.land = () => { if (c.shape !== 'doom') strike(c); after?.(c); };
+    c.land = () => { strike(c); after?.(c); };
     f.casts.push(c);
     return c;
   };
@@ -175,12 +175,13 @@ function championTick(m, target, dt, world) {
     }
   } else if (mv.kind === 'harden') { m.shell = 4; f.shield = true; }
   else if (mv.kind === 'summon') {
-    warn({ shape: 'doom', x: m.x, z: m.z, r: 1 }, 0.9, () => {
+    // no warning on the ground: calling for help hurts nobody. The champion just stands a moment as it calls.
+    queue.push({ t: 0.9, run: () => {
       world.monsters.filter(o => o.summon === m.champion && o.deadT > 0).forEach((o, i) => {
         const a = i * 2.4 + Math.random();
         Object.assign(o, clampToWorld(m.x + Math.cos(a) * 2.6, m.z + Math.sin(a) * 2.6), { deadT: 0, hp: o.maxHp, angry: true, fight: null });
       });
-    });
+    } });
   }
   return true;
 }

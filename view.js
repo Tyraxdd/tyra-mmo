@@ -962,7 +962,7 @@ function keepShaders(THREE) {
   }
 
   let rushing = null;
-  const zoneViews = new Map();  let petView = null, spinT = 0, ghost = false;
+  const zoneViews = new Map();  let petView = null, twinView = null, spinT = 0, ghost = false;
   function syncEffects(time, dt) {
     syncOrbs(time);
     const zones = casters().flatMap(s => s.zones);
@@ -988,7 +988,15 @@ function keepShaders(THREE) {
     if (pet) {
       if (!petView) { petView = art.makePet(pet.type); petView.userData.type = pet.type; }
       walkPet(petView, pet, sim.player, time);
-      art.animatePet(petView, time);
+      art.animatePet(petView, time, pet);
+    }
+    // the second imp, a little smaller, keeps to the other side of you
+    const twin = pet && sim.player.twin;
+    if (twinView && !twin) { scene.remove(twinView); twinView = null; }
+    if (twin) {
+      if (!twinView) { twinView = art.makePet(twin.type); twinView.scale.multiplyScalar(0.85); }
+      walkPet(twinView, twin, { x: sim.player.x + 1.9, z: sim.player.z + 0.8 }, time);
+      art.animatePet(twinView, time + 0.4, twin);
     }
     if (!hero) return;
     if (spinT > 0) { spinT = Math.max(0, spinT - dt); hero.rotation.y += spinT / 0.5 * Math.PI * 4; }
@@ -1234,6 +1242,8 @@ function keepShaders(THREE) {
         requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(hud.loaded)));
       };
       setTimeout(landed, 1900);
+    } else if (ev.type === 'summons') {
+      if (!ally) hud.summons(ev);
     } else if (ev.type === 'steep') {
       if (!ally) hud.steep();
     } else if (ev.type === 'unparty') {
@@ -1344,7 +1354,7 @@ function keepShaders(THREE) {
     book?.update(dt);
     group.update(dt);
     for (const bot of group.bots) {
-      for (const ev of bot.sim.events.splice(0)) if (!['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep'].includes(ev.type)) handleEvent(ev, { bot });
+      for (const ev of bot.sim.events.splice(0)) if (!['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep', 'summons'].includes(ev.type)) handleEvent(ev, { bot });
     }
   }
   function drawGroup() {

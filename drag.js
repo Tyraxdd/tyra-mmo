@@ -2,8 +2,8 @@
 // Where you put things is kept for each character.
 'use strict';
 
-const MOVABLE = ['me', 'target', 'topright', 'quest', 'bottom', 'menu', 'log', 'chat', 'meter', 'allies',
-  'talents', 'spells', 'bag', 'map', 'gamemenu', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
+const MOVABLE = ['me', 'minion', 'target', 'topright', 'quest', 'bottom', 'menu', 'log', 'chat', 'meter', 'allies',
+  'talents', 'spells', 'bag', 'map', 'gamemenu', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade', 'summons'];
 // things that are pressed, typed in or dragged for themselves
 const NOT_A_HANDLE = 'button, input, select, textarea, a, [draggable="true"], #mapCanvas, #minimap, .grid, .questrow, .code';
 

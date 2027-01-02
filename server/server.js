@@ -425,7 +425,7 @@ const server = createSocketServer(conn => {
 });
 
 // ---- the heartbeat ----
-const PRIVATE = new Set(['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep']);
+const PRIVATE = new Set(['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep', 'summons']);
 // TESTING ONLY: bots that level new characters beside the players, while data/bots.txt asks for them.
 const trainees = openTrainees({ game, world, dataDir, newParty, join: bot => { bot.pid = nextPid++; writer.players.set(bot.sim.player, bot.pid); },
   names: () => everyCharacter().map(c => c.name) });
