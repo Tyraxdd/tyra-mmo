@@ -11,7 +11,7 @@
 'use strict';
 
 const FIRE_SPELLS = ['bolt', 'fireblast', 'pyro', 'nova', 'meteor', 'firestorm'];
-const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
+const ARCANE_SPELLS = ['missiles', 'barrage', 'surge', 'explosion'];
 
 {
   const S = (id, name, desc, hooks = {}, mods = {}) => ({ id, name, desc, mods, hooks });
@@ -145,13 +145,6 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('return', "Winter's Return", 'Hitting a slowed or frozen enemy gives back 5% of your mana.', { hit: (x, m, done, was) => { if (was.chilled) x.mana(5); } }),
       S('snap', 'Cold Snap', 'Hitting an already slowed enemy freezes it for 2s.', { hit: (x, m, done, was) => { if (was.slowed) x.freeze(m, 2); } }),
     ],
-    blast: [
-      S('compression', 'Mana Compression', 'Deals 45% more damage but costs 50% more mana.', { bonus: () => 0.45, cast: x => x.spend(x.cost * 0.5) }),
-      S('fracture', 'Arcane Fracture', 'The target takes 15% more damage for 6s.', { hit: (x, m) => x.set(m, 'sunderT', 6) }),
-      S('dimension', 'Dimensional Pierce', '50% more damage to champions, bosses, special foes and shelled or shielded enemies.', { bonus: (x, m) => big(m) || m.shell > 0 ? 0.5 : 0 }),
-      S('unstable', 'Unstable Energy', '33% chance of a second explosion: 40% damage within 3m.', { land: (x, at) => { if (x.chance(33)) x.later(0.35, () => x.burst(at, 3, x.blow * 0.4)); } }),
-      S('battery', 'Arcane Battery', 'Your next Arcane spell deals 25% more damage.', { hit: x => { if (once(x)) x.empower('arcane', 0.25); } }),
-    ],
     bolt: [
       S('breath', "Dragon's Breath", 'A line of fire to the target deals 40% of your power each second for 4s. Up to 3 lines burn at once.', { land: (x, at) => x.trail(x.p, at, 1.2, 4, x.power * 0.4, 3) }),
       S('starter', 'Firestarter', 'Crits set enemies within 4.5m on fire for 50% damage over 10s.', { hit: (x, m, done, was) => { if (x.crit) for (const o of x.foes(m, 4.5)) x.burn(o, x.blow * 0.5, 4); } }),
@@ -181,18 +174,18 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('renewal', 'Cold Renewal', 'Gives back 15% of your mana when it breaks.', { ally: (x, a) => x.ward(a, { broken: () => x.mana(15) }) }),
     ],
     missiles: [
-      S('focused', 'Focused Barrage', '30% more damage if no other enemy is within 5m of the target.', { bonus: (x, m) => x.foes(m, 5).length < 2 ? 0.3 : 0 }),
-      S('cascade', 'Mana Cascade', 'Your next spell costs 50% less mana.', { hit: x => { x.p.discount = 0.5; } }),
-      S('pursuit', 'Arcane Pursuit', 'A kill sends a missile to another enemy within 10m for 80% damage.', { hit: (x, m) => { if (m.hp <= 0) { const o = x.others(m, 10, 1)[0]; if (o) x.bolt(m, o, 0.25, () => x.dmg(o, x.blow * 0.8)); } } }),
-      S('disruption', 'Disruption', "Delays the target's next attack by 2s.", { hit: (x, m) => { if (!x.d.stunned) { x.d.stunned = true; x.stagger(m, 2); } } }),
-      S('volley', 'Overwhelming Volley', 'One more missile 0.5s later for 70% damage.', { land: x => { const m = x.foe; if (m) x.later(0.5, () => { if (m.hp > 0) x.bolt(x.p, m, 0.25, () => x.dmg(m, x.blow * 0.7)); }); } }),
+      S('swarm', 'Arcane Swarm', 'Each missile also fires at 3 other enemies within 8m of your target, for 35% of its damage.', { hit: (x, m) => { if (m !== x.foe) return; for (const o of x.others(m, 8, 3)) x.bolt(x.p, o, 0.25, () => x.dmg(o, x.blow / x.sk.channel * 0.35)); } }),
+      S('unstable', 'Unstable Missiles', 'Each missile bursts on your target: 25% of its damage to everything within 2.5m.', { hit: (x, m) => { if (m === x.foe) x.burst(m, 2.5, x.blow / x.sk.channel * 0.25); } }),
+      S('focused', 'Focused Missiles', '30% more damage if no other enemy is within 5m of the target.', { bonus: (x, m) => x.foes(m, 5).length < 2 ? 0.3 : 0 }),
+      S('flow', 'Flowing Channel', 'You walk at 85% speed while channelling, and it starts with a shield of 12 (10% more for each level).', {}, { walk: 0.85, selfShield: 12 }),
+      S('charged', 'Overcharged', 'A critical missile counts twice towards your next Arcane Charge.', { hit: x => { if (x.crit) x.spark(1); } }),
     ],
     barrage: [
-      S('compressed', 'Compressed Energy', '50% more damage, but 50% longer cooldown.', { bonus: () => 0.5 }, { cdMult: 1.5 }),
-      S('scatter', 'Arcane Scatter', 'Also hits 3 other enemies within 8m for 45% damage.', { land: (x, at) => { for (const m of x.others(at, 8, 3)) x.bolt(x.p, m, 0.25, () => x.dmg(m, x.blow * 0.45)); } }),
-      S('detonation', 'Mana Detonation', 'Spends 10% more of your mana: a blast of 35% damage within 2.5m.', { cast: x => x.d.fed = x.spend(x.maxMana * 0.1), bonus: () => 0, land: (x, at) => x.later(0.1, () => { if (x.d.fed) x.burst(at, 2.5, x.blow * 0.35); }) }),
-      S('disintegrate', 'Disintegrating Force', 'The target takes 15% more damage for 5s.', { hit: (x, m) => x.set(m, 'sunderT', 5) }),
-      S('resonant', 'Resonant Barrage', '20% more damage for each volley already on the enemy, up to 60%. Resets after 12s.', { bonus: (x, m) => Math.min(3, x.stacked(m, 'reson')) * 0.2, hit: (x, m) => x.stack(m, 'reson', 12) }),
+      S('scatter', 'Arcane Scatter', 'Also fires at 3 more enemies within 8m of your target, for 60% of the damage.', { land: (x, at) => { for (const o of x.others(at, 8, 3)) x.bolt(x.p, o, 0.25, () => x.dmg(o, x.blow * 0.6)); } }),
+      S('detonation', 'Arcane Detonation', 'Explodes on your target: 40% of the damage to everything within 3.5m.', { land: (x, at) => x.burst(at, 3.5, x.blow * 0.4) }),
+      S('echo', 'Echoing Charges', 'Gives you back 1 Arcane Charge.', { cast: x => x.charge(1) }),
+      S('disintegrate', 'Disintegrating Force', 'The target takes 15% more damage for 6s.', { hit: (x, m) => x.set(m, 'sunderT', 6) }),
+      S('font', 'Mana Font', 'Gives back 15% more of your mana.', { cast: x => x.mana(15) }),
     ],
     pyro: [
       S('core', 'Superheated Core', 'Up to 50% more damage the farther the target is, full at 20m.', { bonus: (x, m) => Math.min(0.5, x.gap(m) / 40) }),

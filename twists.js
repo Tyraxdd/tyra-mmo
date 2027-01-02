@@ -69,7 +69,6 @@ const TWISTS = {
 const SPELL_TWISTS = {
   // wizard
   frostbolt: 'Splintering Ice:splash|Deep Freeze:ice|Brittle:shatter|Frost Mark:mark|Forked Shard:bounce',
-  blast: 'Mana Burn:siphon|Resonance:echo|Focused Will:lone|Arcane Brand:mark|Overload:splash',
   bolt: 'Skipping Flame:bounce|Scorched Earth:linger|Kindling:ignite|First Spark:opener|Blaze Step:rush',
   fireblast: 'Wildfire:splash|Feed the Flame:harvest|Cinder:execute|Sear:ignite|Flashfire:rush',
   barrier: 'Frost Shell:frost|Razor Ice:thorns|Meltwater:hot|Clear Mind:fountain|Second Layer:again',

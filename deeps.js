@@ -60,6 +60,11 @@ const DEEP_GREAT = {
     ['pulse', 'THE SUN BEATS! Out, then in, then out again.']],
 };
 
+for (const d of END_DEEPS) {
+  Object.assign(DEEP_ATTACKS, d.fillers);
+  Object.assign(DEEP_GREAT, d.great);
+}
+
 // `wraps` are the creatures that a great attack calls in: [type, how many].
 const DEEPS = [
   {
@@ -154,6 +159,7 @@ const DEEPS = [
     trash: ['anubite', 'sunpriest'],
     quest: 'pharaoh',
   },
+  ...END_DEEPS,
 ];
 
 {
@@ -213,7 +219,7 @@ for (const dungeon of Object.values(DUNGEONS)) {
 // Each dungeon's quest is given and handed in by someone who waits beside its door.
 for (const [id, kind, name, title] of [['hive', 'hunter', 'Tamsin', 'Beekeeper'], ['belfry', 'priest', 'Orla', 'Bell Sexton'],
   ['foundry', 'smith', 'Dell', 'Old Foreman'], ['cathedral', 'healer', 'Sister Maud', 'Last of the Choir'],
-  ['vault', 'wizard', 'Quill', 'Star Reader'], ['suntomb', 'rogue', 'Ama', 'Tomb Digger']]) {
+  ['vault', 'wizard', 'Quill', 'Star Reader'], ['suntomb', 'rogue', 'Ama', 'Tomb Digger'], ...END_DEEPS.map(d => [d.id, ...d.keeper])]) {
   const door = PORTALS.find(k => k.id === id + '-in');
   const keeper = { id: 'keeper-' + id, kind, name, title, role: 'quest', area: door.area, x: door.x - Math.sign(door.x) * 6, z: door.z + 2 };
   NPCS.push(keeper);

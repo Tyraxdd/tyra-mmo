@@ -8,10 +8,8 @@ The one exception is the icons, which **must** be credited.
 | Folder | Pack | Made by |
 | --- | --- | --- |
 | `nature/` | Stylized Nature MegaKit (Standard) | Quaternius, quaternius.com |
-| `monsters/` | Ultimate Monsters | Quaternius, quaternius.com |
+| `monsters/` (every enemy) | Made for this game in Blender (`dev/enemies.py`): shapes, rigs, animations and paint. The model names are those of the packs they replaced | - |
 | `monsters/Flying_Demon`, `Big_Demon` | Skeletons and animations from Ultimate Monsters; new bodies, paint and portraits made for this game in Blender | Quaternius (CC0), quaternius.com |
-| `monsters/Wolf.gltf` | Ultimate Animated Animal Pack | Quaternius, quaternius.com |
-| `monsters/Tree01`, `Tree02` | Free Treant Pack | Tennessippi, tennessippistudios.itch.io |
 | `people/` | Universal Base Characters, Universal Animation Library, Modular Character Outfits - Fantasy (Standard; the Knight, Noble and Wizard parts and the black Ranger painting from the paid Source version) | Quaternius, quaternius.com |
 | `weapons/` | KayKit Adventurers 2.0 (Free) | Kay Lousberg, kaylousberg.com |
 | `weapons/` (also) | Fantasy Weapons Bits 1.0 (Free) | Kay Lousberg, kaylousberg.com |
@@ -44,3 +42,5 @@ The spell, talent, potion and gear icons in `iconart.js` are from https://game-i
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Icons made by Lorc, Delapouite, Skoll, sbed, Carl Olsen,
 Lucas, John Redman, Willdabeast, IronGamer, Felbrigg and DarkZaitzev. Changes: background removed, recoloured
 and set on the game's own tiles. A released game must show this credit where players can find it.
+
+- The drake, crystal crawler and watcher monsters and the level 150+ gear (mire_*, prism_*, caldera_*, storm_*, eclipse_*, oidking_*) were made for this game in Blender.

@@ -70,14 +70,14 @@ const TREES = {
       talent('deepcold', 7, 2, '❤️', 'Deep Cold', 2, '+4% maximum health per rank.', { hp: 4 }),
       talent('everwinter', 8, 1, '🎯', 'Everwinter', 1, '+10% frost critical chance, and frost criticals hit 20% harder.', { crit: 10, critdmg: 20 }),
     ] },
-    { name: 'Arcane', color: '#b98cff', deep: true, spells: ['blast', 'missiles', 'blink', 'explosion', 'surge', 'barrage'], nodes: [
+    { name: 'Arcane', color: '#b98cff', deep: true, spells: ['missiles', 'blink', 'explosion', 'surge', 'barrage'], nodes: [
       talent('arcmind', 0, 1, '🔵', 'Arcane Mind', 5, '+5% mana regeneration per rank.', { regen: 5 }),
       talent('concentration', 0, 2, '🔮', 'Concentration', 5, '+3% arcane damage per rank.', { dmg: 3 }),
       talent('ward', 1, 0, '❤️', 'Arcane Ward', 3, '+4% maximum health per rank.', { hp: 4 }),
       talent('clearcast', 1, 1, '✨', 'Clearcasting', 3, 'Arcane spells have a 4% chance per rank to make your next spell free.', { clearcast: 4 }),
-      talent('quickblast', 1, 2, '⏩', 'Improved Arcane Blast', 3, 'Arcane Blast casts 6% faster per rank.', { cast: 6 }, { spells: ['blast'] }),
+      talent('quickblast', 1, 2, '⏩', 'Rapid Conduit', 3, 'Arcane Missiles channel 6% faster per rank.', { cast: 6 }, { spells: ['missiles'] }),
       talent('flicker', 2, 0, '💨', 'Flicker', 2, 'Blink cooldown 15% shorter per rank.', { cd: 15 }, { spells: ['blink'] }),
-      spell('barrage', 2, 1),
+      talent('arcoverflow', 2, 1, '☄️', 'Arcane Overflow', 1, 'Arcane Barrage deals 15% more damage.', { dmg: 15 }, { spells: ['barrage'] }),
       talent('empmissiles', 2, 2, '🎆', 'Empowered Missiles', 3, 'Arcane Missiles deal 7% more damage per rank.', { dmg: 7 }, { spells: ['missiles'] }),
       talent('mindpower', 3, 1, '💪', 'Mind over Matter', 3, '+3% power per rank.', { power: 3 }),
       talent('presence', 3, 2, '💧', 'Presence of Mind', 2, 'Arcane spells cost 10% less mana per rank.', { mana: 10 }),

@@ -560,6 +560,8 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       element('dim', el).textContent = 'Casting at a target that is too far runs you there first. Moving yourself stops it.';
       onOff('Target the next of the pack on a kill', !!settings.packTarget, on => { settings.packTarget = on; });
       element('dim', el).textContent = 'When your target dies, the nearest of its group is targeted.';
+      onOff('Movement skills go towards the mouse', !!settings.mouseMoves, on => { settings.mouseMoves = on; });
+      element('dim', el).textContent = 'Dashes, leaps and blinks: on, they go where the mouse points (from behind, where the camera looks). Off, the way you are steering.';
       if (!ONLINE) {
         section('Testing');
         button(el, 'Gain 5 levels', () => getSim().testLevels(5));
@@ -1580,7 +1582,8 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       b.classList.toggle('locked', !info.rank);
       b.classList.toggle('proc', p.instant === id);      // a talent has made this one instant: it glows until used
       b.classList.toggle('queued', p.queued === i);
-      b.classList.toggle('oom', !!info.rank && (p.mana < info.cost || (!!info.sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0))));
+      if (info.sk.spends) b.classList.toggle('proc', (p.charges || 0) >= CHARGE_MAX);
+      b.classList.toggle('oom', !!info.rank && (p.mana < (info.sk.channel ? info.cost / info.sk.channel : info.cost) || (p.charges || 0) < (info.sk.needs || 0) || (!!info.sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0))));
       // the shade shows whichever is longer: this spell's cooldown or the global one
       const shade = Math.max(cd ? cd / info.cd : 0, info.rank ? p.gcd / GCD : 0);
       b.querySelector('i').style.height = 100 * shade + '%';
@@ -1595,6 +1598,9 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       b.querySelector('i').style.height = 100 * cd / POTION_CD + '%';
       b.querySelector('em').textContent = cd > 0 ? Math.ceil(cd) : '';
     }
+    const charges = c.ranks.barrage ? p.charges || 0 : 0, started = c.ranks.barrage && p.sparks > 0;
+    $('charges').hidden = !started;
+    if (started) $('charges').innerHTML = Array.from({ length: CHARGE_MAX }, (_, i) => `<i class="${i < charges ? 'on' : ''}" style="--part:${Math.max(0, Math.min(1, p.sparks / CHARGE_SPARKS - i))}"></i>`).join('');
     $('castbar').hidden = !p.casting;
     if (!p.casting) castShown = null;
     if (p.casting) {
@@ -1621,11 +1627,13 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
   }
 
   // Said once, on reaching the level where the open world turns hard.
-  function steep() {
+  function steep(late) {
     closeAll();
     $('talk').hidden = false;
-    const el = panel('talk', `Level ${STEEP_FROM}: the road gets steeper`);
-    element('', el).textContent = 'From here the difficulty rises sharply. Monsters outside dungeons are far tougher and hit much harder. You may need to farm better gear or change your build to push further.';
+    const el = panel('talk', late ? `Level ${LATE_FROM}: the long road` : `Level ${STEEP_FROM}: the road gets steeper`);
+    element('', el).textContent = late
+      ? `The last fifty levels are the slowest: each one asks for ${Math.round((LATE_BY - 1) * 100)}% more experience. In return, special packs now gather twice as often where you hunt, and they always leave gear. The Shadowlands and the Abyss lie ahead.`
+      : 'From here the difficulty rises sharply. Monsters outside dungeons are far tougher and hit much harder. You may need to farm better gear or change your build to push further.';
     button(el, 'I understand', closeAll);
   }
 

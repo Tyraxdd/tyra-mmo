@@ -150,8 +150,11 @@ function createSky(THREE, scene) {
     [0x9a96a8, 0x3c405c, 0x3a3844], [0x4a3a68, 0x0c0818, 0x1a1230],     // 5 the Castle, 6 its Depths
     [0x6a2408, 0x120502, 0x2a0e04], [0x3a1a5a, 0x08030f, 0x180a28],     // 7 the Ember Foundry, 8 the Hollow Cathedral
     [0x0e2a58, 0x02030a, 0x081430], [0x8a5a14, 0x140a02, 0x3a2408],     // 9 the Starless Vault, 10 the Sun King's tomb
-    [0xf2d49a, 0x4a90d8, 0xa87830], [0x8a9a78, 0x3a4a48, 0x283420], [0x3a4a90, 0x0a0c28, 0x1c2450]];   // 11 Desert, 12 Swamp, 13 Crystal
-  const LAND_MOOD = [0, 1, 2, 5, 6, 11, 12, 13];
+    [0xf2d49a, 0x4a90d8, 0xa87830], [0x8a9a78, 0x3a4a48, 0x283420], [0x3a4a90, 0x0a0c28, 0x1c2450],   // 11 Desert, 12 Swamp, 13 Crystal
+    [0xc05018, 0x1c0604, 0x3a1408], [0xcfe8ff, 0x3a80d8, 0x6aa070], [0x2c1c4a, 0x06030e, 0x160e2a], [0x3a0a14, 0x060003, 0x1c060c],   // 14 Volcano, 15 Sky, 16 Shadow, 17 Abyss
+    [0x2a6a40, 0x04100a, 0x0e2a1a], [0x5a4ac0, 0x08081e, 0x1c1c4a], [0x8a2a08, 0x180402, 0x300c04],                                   // 18 Drowned Ziggurat, 19 Prism Sanctum, 20 Caldera
+    [0x6a90d0, 0x101c40, 0x2a3a6a], [0x4a1a7a, 0x07020e, 0x1a0830], [0x6a0818, 0x050002, 0x20040a]];                                 // 21 Stormspire, 22 Eclipse Court, 23 Last Door
+  const LAND_MOOD = [0, 1, 2, 5, 6, 11, 12, 13, 14, 15, 16, 17];
   return {
     // returns the haze color for the area
     show(camera, tile, time) {

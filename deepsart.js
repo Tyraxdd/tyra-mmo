@@ -14,6 +14,7 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
     abyss: { below: 0x02030a, cliffA: 0x121a38, cliffB: 0x1c2a52, cap: 0x4ad0f0, pillar: 0x7aa8d8, rock: 0x161e3c, root: 0x0c1226, runner: 0x0e3a6a, pylon: 0x101834, lights: ['#40e0ff30', '#2a6aff28', '#a060ff24', '#ffffff18'] },
     tomb: { below: 0x5a3a10, cliffA: 0x8a6a34, cliffB: 0xa88448, cap: 0xffd860, pillar: 0xe8c078, rock: 0x7a5a2a, root: 0x4a3414, runner: 0x0e6a68, pylon: 0x6a4e22, lights: ['#ffd04030', '#20d0c024', '#ff902a24', '#ffffff1c'] },
   }[style] || {};
+  Object.assign(C, theme.stone);      // a dungeon built in another's style still has its own stone
   const shine = (color, opacity, side = THREE.DoubleSide) =>
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side, blending: THREE.AdditiveBlending });
   const flatOn = (mesh, y) => { mesh.rotation.x = -Math.PI / 2; mesh.position.y = y; mesh.castShadow = false; return mesh; };

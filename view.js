@@ -62,6 +62,7 @@ function keepShaders(THREE) {
     if (worn.weapon && TREES[classId].some(t => t.nodes.some(n => n.fx?.dual && character.ranks[n.id]))) worn.weapon = 'Twin Swords';
     if (equip.cloak) worn.cloak = true;
     if (equip.offhand) { worn.offhand = true; worn.offhandLook = lookOf(equip.offhand); }
+    for (const [slot, item] of Object.entries(equip)) if (endSet(item)) (worn.end ||= {})[slot] = endSet(item);
     // dungeon boss pieces have looks of their own
     for (const [slot, item] of Object.entries(equip)) if (item.skin) (worn.skin ||= {})[slot] = item.skin;
     return worn;
@@ -613,9 +614,71 @@ function keepShaders(THREE) {
     parent.add(m);
     return m;
   };
+  // The warnings of the last six dungeons: what hunts you, the colours, the walking shelter, orbs, the eye and stillness.
+  const HUES_SEEN = [{ color: 0xff3a3a, hot: 0xffb0a0 }, { color: 0x2a80ff, hot: 0xb0d8ff }, { color: 0xffc820, hot: 0xfff4b0 }];
+  const ENDS_QUIETLY = ['hunt', 'hue', 'mark', 'walk', 'still', 'orb'];
+  function endWarning(c) {
+    const disc = (r, tint, height) => telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r, ...tint, height });
+    const group = () => { const g = new THREE.Group(); stage.add(g); g.position.set(c.x, 0, c.z); return g; };
+    if (c.shape === 'hunt') {
+      const g = group();
+      solid(new THREE.IcosahedronGeometry(0.9, 0), basic(c.theme?.impact || 0xff5030, 0.9, true), 0, 1.5, 0, g);
+      solid(new THREE.TorusGeometry(1.5, 0.12, 6, 28), basic(0xffffff, 0.8, true), 0, 1.5, 0, g);
+      return [disc(c.r, DANGER, 0.15), g];
+    }
+    if (c.shape === 'hue') {
+      const g = group(), tint = HUES_SEEN[c.hue];
+      solid(new THREE.CylinderGeometry(c.r, c.r, 3.4, 40, 1, true), basic(tint.color, 0.2, true), 0, 1.7, 0, g);
+      return [disc(c.r, tint, 0.15), g];
+    }
+    if (c.shape === 'mark') {
+      const g = group(), tint = HUES_SEEN[c.hue];
+      solid(new THREE.OctahedronGeometry(0.42), basic(tint.color), 0, 3.3, 0, g);
+      return [disc(c.r, tint, 0.18), g];
+    }
+    if (c.shape === 'walk') {
+      const g = group();
+      solid(new THREE.CylinderGeometry(c.r, c.r, 2.6, 48, 1, true), basic(0xbff8ff, 0.22, true), 0, 1.3, 0, g);
+      return [disc(c.r, LIGHT, 0.17), g];
+    }
+    if (c.shape === 'orb') {
+      const g = group();
+      solid(new THREE.SphereGeometry(0.75, 18, 12), basic(c.theme?.impact || 0xfff070, 0.95, true), 0, 1.4, 0, g);
+      solid(new THREE.SphereGeometry(1.15, 18, 12), basic(0xffffff, 0.18, true), 0, 1.4, 0, g);
+      return [disc(c.r, SHARE, 0.15), g];
+    }
+    if (c.shape === 'avert') {
+      const eye = new THREE.Group();
+      stage.add(eye);
+      solid(new THREE.SphereGeometry(2.2, 28, 18), basic(0xf4eefc), 0, 0, 0, eye);
+      // the iris and pupil on all sides of it, so that it looks at everyone
+      for (let i = 0; i < 6; i++) {
+        const way = new THREE.Vector3(Math.cos(i * Math.PI / 3), 0, Math.sin(i * Math.PI / 3));
+        const iris = solid(new THREE.SphereGeometry(0.9, 14, 10), basic(c.theme?.impact || 0xc040ff), way.x * 1.55, 0, way.z * 1.55, eye);
+        solid(new THREE.SphereGeometry(0.4, 10, 8), basic(0x120418), way.x * 0.75, 0, way.z * 0.75, iris);
+      }
+      eye.position.set(c.x, 7.5, c.z);
+      return [disc(c.r, DANGER, 0.14), eye];
+    }
+    if (c.shape === 'still') return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, color: 0xc8d0e8, hot: 0xffffff, height: 0.13 })];
+    return null;
+  }
+  function moveEndWarning(c, parts, k) {
+    if (['hunt', 'walk', 'orb', 'mark'].includes(c.shape)) {
+      parts[0].userData.tele.move(c.x, c.z);
+      parts[1].position.set(c.x, 0, c.z);
+      parts[1].rotation.y = c.t * 3;
+    } else if (c.shape === 'avert') {
+      // the lid comes up: shut to wide open as the moment arrives
+      parts[1].scale.set(1, Math.max(0.04, Math.min(1, k * k * 1.6)), 1);
+      parts[1].rotation.y = c.t * 0.6;
+    }
+  }
   // The Frozen Belfry's own warnings: safe rings, walls of ice, the sweeping light, chains, the tomb and the anvils.
   function bellWarning(c) {
     if (c.shape === 'knell') return [];
+    const late = endWarning(c);
+    if (late) return late;
     if (c.shape === 'haven') return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, ...(c.theme?.safeBase || FROST), height: 0.13 }),
       ...c.safe.map(s => telegraphs.make({ shape: 'circle', x: s.x, z: s.z, r: s.r, ...LIGHT, height: 0.17 }))];
     if (c.shape === 'crack') return [telegraphs.make({ shape: 'donut', x: c.x, z: c.z, r: c.r, inner: c.inner, ...DANGER })];
@@ -701,6 +764,7 @@ function keepShaders(THREE) {
       });
     } else if (c.shape === 'tomb') parts[0].position.set(c.on.p.x, 1.4, c.on.p.z);
     else if (c.shape === 'soak') parts[1].position.y = 16 * (1 - k * k * k);
+    else moveEndWarning(c, parts, k);
   }
   const POOL_TINT = { spore: { color: 0x8a5ac8, hot: 0xd8b0ff }, frost: { color: 0x4fa8e8, hot: 0xe0f6ff }, fire: { color: 0xff5a1f, hot: 0xffd27a } };
   const LOW = { color: 0x22c4ff, hot: 0xe4fbff };
@@ -806,6 +870,8 @@ function keepShaders(THREE) {
   function land(cast, mesh) {
     const frost = cast.frost, tint = cast.tint || (frost ? 0x9fdcff : cast.shape === 'bomb' ? 0xd068ff : cast.shape === 'stack' ? 0x6fe0ff : cast.honey || cast.shape === 'pool' ? 0xffb312 : 0xff7a2a);
     if (mesh) addEffect(0.5, k => mesh.userData.tele.fade(k), () => dispose(mesh));
+    // these have no blow of their own to show: their floor simply fades
+    if (ENDS_QUIETLY.includes(cast.shape)) return;
     if (cast.shape === 'fall' || cast.shape === 'drop') thud(cast.x, cast.z, tint, Math.min(4, cast.r * 0.8), cast.theme?.lump || (frost ? 0xbfeaff : 0xe8a020));
     impact(cast, tint);
   }
@@ -907,6 +973,7 @@ function keepShaders(THREE) {
         const at = Object.create(c);      // the same cast, with what moves smoothed out
         at.t = now;
         if (c.shape === 'wall') at.z = glide(c, 'z', c.way * c.speed);
+        if (c.shape === 'hunt' || c.shape === 'walk' || c.shape === 'orb') { at.x = glide(c, 'x'); at.z = glide(c, 'z'); }
         if (c.shape === 'beam') at.angle = glide(c, 'angle');
         if (!parts.length) continue;
         if (c.shape === 'doom') {   // throbs faster and deeper as the blast nears
@@ -1261,7 +1328,7 @@ function keepShaders(THREE) {
     } else if (ev.type === 'summons') {
       if (!ally) hud.summons(ev);
     } else if (ev.type === 'steep') {
-      if (!ally) hud.steep();
+      if (!ally) hud.steep(ev.late);
     } else if (ev.type === 'unparty') {
       // through a way home: the bots stay behind (online, the server sees to it)
       wantsBots = false;
@@ -1520,7 +1587,7 @@ function keepShaders(THREE) {
     if (locked ? rig.combo || e.button !== 0 : rig.dragged) return;
     mouse = locked && !grabbing ? aim() : { x: e.clientX, y: e.clientY };
     if (aiming !== null && !grabbing) {
-      const slot = aiming, spot = e.button === 0 && aimSpot(sim.skillInfo(sim.character.bar[slot]).sk.range);
+      const slot = aiming, aimed = sim.skillInfo(sim.character.bar[slot]).sk, spot = e.button === 0 && aimSpot(aimed.aimed ? aimed.base : aimed.range);
       stopAiming();
       if (spot) sim.cast(slot, true, spot.x, spot.z);
       return;
@@ -1559,11 +1626,34 @@ function keepShaders(THREE) {
     const p = sim.player, far = Math.hypot(at.x - p.x, at.z - p.z), k = far > range ? range / far : 1;
     return { x: p.x + (at.x - p.x) * k, z: p.z + (at.z - p.z) * k };
   }
+  // Where a movement skill goes when it follows the mouse: the spot under the cursor from above, and from behind
+  // straight out along the camera.
+  function pointedAt() {
+    if (behind()) {
+      const way = camera.getWorldDirection(new THREE.Vector3()), long = Math.hypot(way.x, way.z);
+      return long > 0.01 ? { x: sim.player.x + way.x / long * 100, z: sim.player.z + way.z / long * 100 } : null;
+    }
+    pointerRay();
+    return ray.ray.intersectPlane(aimPlane, new THREE.Vector3());
+  }
   function slotPressed(slot) {
     const id = sim.character.bar[slot];
     if (!id) return;
     const info = sim.skillInfo(id);
     chase = null;
+    // a leap goes to the spot aimed at: under the crosshair from behind, a clicked circle from above
+    if (info.sk.aimed && behind()) {
+      stopAiming();
+      mouse = rig.locked() ? aim() : mouse;
+      const spot = aimSpot(info.sk.base) || pointedAt();
+      return sim.cast(slot, true, spot?.x, spot?.z);
+    }
+    if (info.sk.aimed && info.rank) { aiming = aiming === slot ? null : slot; return; }
+    if (settings.mouseMoves && info.sk.kind === 'blink') {
+      stopAiming();
+      const spot = pointedAt();
+      return sim.cast(slot, true, spot?.x, spot?.z);
+    }
     if (behind() || !info.sk.atTarget || !info.rank) {
       stopAiming();
       const far = settings.approach && sim.farFrom(slot);
@@ -1618,15 +1708,15 @@ function keepShaders(THREE) {
   function syncAim() {
     const id = aiming !== null && sim ? sim.character.bar[aiming] : null;
     if (aiming !== null && (!id || behind() || watch.on || sim.player.deadT > 0 || sim.player.travel || hud.openPanel())) stopAiming();
-    const info = aiming === null ? null : sim.skillInfo(id), spot = info && aimSpot(info.sk.range);
+    const info = aiming === null ? null : sim.skillInfo(id), far = info && (info.sk.aimed ? info.sk.base : info.sk.range), spot = info && aimSpot(far);
     for (const mesh of [aimRing, aimFill, reachRing]) mesh.visible = !!spot;
     renderer.domElement.style.cursor = spot ? 'crosshair' : '';
     if (!spot) return;
     const color = CLASSES[sim.character.classId].color;
     for (const mesh of [aimRing, aimFill, reachRing]) mesh.material.color.setHex(color).lerp(new THREE.Color(0xffffff), 0.45);
-    for (const mesh of [aimRing, aimFill]) { mesh.position.set(spot.x, 0.12, spot.z); mesh.scale.setScalar(info.radius); }
+    for (const mesh of [aimRing, aimFill]) { mesh.position.set(spot.x, 0.12, spot.z); mesh.scale.setScalar(info.sk.aimed ? info.sk.hitRadius : info.radius); }
     reachRing.position.set(sim.player.x, 0.1, sim.player.z);
-    reachRing.scale.setScalar(info.sk.range);
+    reachRing.scale.setScalar(far);
   }
   addEventListener('pointermove', e => { if (!behind()) mouse = { x: e.clientX, y: e.clientY }; });
   renderer.domElement.addEventListener('contextmenu', e => { if (aiming !== null) { e.preventDefault(); stopAiming(); } });
@@ -2057,7 +2147,7 @@ function keepShaders(THREE) {
       hero.position.set(p.x, hop(p), p.z);
       // gap closers: draw the run or jump from where it began
       if (rushing) {
-        const k = (time - rushing.start) / 0.22;
+        const k = (time - rushing.start) / (rushing.height > 1 ? 0.45 : 0.22);      // a high leap takes longer than a dash
         if (k >= 1) rushing = null;
         else hero.position.set(rushing.from.x + (p.x - rushing.from.x) * k, Math.sin(k * Math.PI) * rushing.height, rushing.from.z + (p.z - rushing.from.z) * k);
       }

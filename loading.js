@@ -11,6 +11,12 @@ const LOADING = {
   cathedral: { tip: 'When the choir swells, find the safe ground before it ends.' },
   vault: { tip: 'Waves along the floor are jumped, not run from.' },
   suntomb: { tip: 'When the sun comes down, find shade. When it beats, move with it.' },
+  ziggurat: { tip: 'What hunts you is slower than you are. Lead it away, and do not run through your friends.' },
+  prism: { tip: 'When the colours come, yours is the one under your feet. Find it early.' },
+  caldera: { tip: 'There is one safe place and it walks. Walk with it.' },
+  stormspire: { tip: 'Every orb that gets home is paid for by everyone.' },
+  eclipse: { tip: 'When the eye opens, turn your back. Stop casting first, or you will turn round again.' },
+  lastdoor: { tip: 'When the floor turns white, do not move. Not a step, not a hop.' },
 };
 
 // sky from the top down, ground, mist, tree crowns
@@ -24,12 +30,22 @@ const SCENES = {
   desert: { sky: ['#3a78b8', '#f0b870', '#ffe0a0'], ground: 0xd8b060, mist: 0xf0c880, crown: 0x8a9a3a, sun: 0xfff0c0 },
   swamp: { sky: ['#1c2a24', '#4a6a4a', '#a8b070'], ground: 0x5a6a38, mist: 0x6a8050, crown: 0x3a4a28, sun: 0xd0e8a0 },
   crystal: { sky: ['#080c28', '#28408a', '#a088d8'], ground: 0x6a80b0, mist: 0x404c90, crown: 0x5a6ac0, sun: 0xc0d8ff },
+  volcano: { sky: ['#180402', '#6a1a08', '#ff8a20'], ground: 0x4a2a24, mist: 0x6a2008, crown: 0x3a1c16, sun: 0xffa850 },
+  sky: { sky: ['#2a6ac8', '#8ac8f0', '#fff4e0'], ground: 0x8ab878, mist: 0xd8ecff, crown: 0x6ac080, sun: 0xfff8e0 },
+  shadow: { sky: ['#04020a', '#18102c', '#4a2a70'], ground: 0x2c2440, mist: 0x180f2a, crown: 0x2a2042, sun: 0x9a70ff },
+  abyss: { sky: ['#020002', '#1c040c', '#6a1020'], ground: 0x2a1018, mist: 0x16040a, crown: 0x30101a, sun: 0xff6070 },
   castle: { sky: ['#2a2c48', '#6a6a8a', '#c8b8c0'], ground: 0x707080, mist: 0x8a86a0, crown: 0x55604a, sun: 0xe8e0ff },
   depths: { sky: ['#06030c', '#1c1234', '#4a3070'], ground: 0x443a5c, mist: 0x241840, crown: 0x4a3a68, sun: 0xb090ff },
   foundry: { sky: ['#120400', '#5a1c04', '#e86a10'], ground: 0x3a2a26, mist: 0x5a1c08, crown: 0x3a1a10, sun: 0xffa050 },
   cathedral: { sky: ['#05020c', '#24103c', '#6a3a90'], ground: 0x403450, mist: 0x201030, crown: 0x3a2a50, sun: 0xd0a0ff },
   vault: { sky: ['#01020a', '#0a1a44', '#1a6a90'], ground: 0x1c2848, mist: 0x0a1840, crown: 0x1a2a50, sun: 0x80e0ff },
   suntomb: { sky: ['#1a0c02', '#6a3a08', '#f0b030'], ground: 0xb08a48, mist: 0x8a5a10, crown: 0x6a4a18, sun: 0xffe090 },
+  ziggurat: { sky: ['#020a06', '#0e3020', '#4aa070'], ground: 0x2a4430, mist: 0x0c2418, crown: 0x2a4a30, sun: 0xa0ffc0 },
+  prism: { sky: ['#06061c', '#2a2a80', '#c080f0'], ground: 0x3a4080, mist: 0x18184a, crown: 0x5a60b0, sun: 0xd0e0ff },
+  caldera: { sky: ['#140202', '#701c04', '#ffa020'], ground: 0x3a1c16, mist: 0x5a1804, crown: 0x2a1410, sun: 0xffb060 },
+  stormspire: { sky: ['#0a1430', '#3a5aa0', '#fff0a0'], ground: 0x6a78a8, mist: 0x2a3a6a, crown: 0x7a8ac0, sun: 0xfff8c0 },
+  eclipse: { sky: ['#030108', '#2a0a50', '#c060ff'], ground: 0x2a2040, mist: 0x14082a, crown: 0x2a1848, sun: 0xd090ff },
+  lastdoor: { sky: ['#000000', '#2a0208', '#c01028'], ground: 0x2a0c14, mist: 0x140206, crown: 0x280a12, sun: 0xff7080 },
 };
 
 // Which creatures to show: the zone's three kinds and its champion, or whatever stands in the area.
@@ -53,7 +69,7 @@ function createLoadingPainter(THREE, assets) {
     const key = `${area}/${w}x${h}`;
     if (kept.has(key)) return kept.get(key);
     const tile = tiles.find(t => t.id === area);
-    const kind = area === 'town' ? 'town' : tile?.dungeon ? area : ['forest', 'snow', 'plains', 'castle', 'depths', 'desert', 'swamp', 'crystal'][tile?.biome || 0];
+    const kind = area === 'town' ? 'town' : tile?.dungeon ? area : ['forest', 'snow', 'plains', 'castle', 'depths', 'desert', 'swamp', 'crystal', 'volcano', 'sky', 'shadow', 'abyss'][tile?.biome || 0];
     const look = SCENES[kind];
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(look.mist, 13, 34);
@@ -98,10 +114,10 @@ function createLoadingPainter(THREE, assets) {
         pillar.scale.setScalar(s);
         scene.add(pillar);
       }
-    } else if (['foundry', 'cathedral', 'vault', 'suntomb'].includes(kind)) {
+    } else if (['foundry', 'cathedral', 'vault', 'suntomb', 'ziggurat', 'prism', 'caldera', 'stormspire', 'eclipse', 'lastdoor'].includes(kind)) {
       const forge = kind === 'foundry' || kind === 'suntomb';
-      const dark = new THREE.MeshLambertMaterial({ color: { foundry: 0x4a2a24, cathedral: 0x42386a, vault: 0x222e58, suntomb: 0xb08a4c }[kind] }),
-        trim = new THREE.MeshLambertMaterial({ color: { foundry: 0xc86a20, cathedral: 0xd8c080, vault: 0x50d0f0, suntomb: 0xffd050 }[kind] });
+      const dark = new THREE.MeshLambertMaterial({ color: { foundry: 0x4a2a24, cathedral: 0x42386a, vault: 0x222e58, suntomb: 0xb08a4c, ziggurat: 0x2a4430, prism: 0x3a3a7a, caldera: 0x3a1c16, stormspire: 0x6a7ab0, eclipse: 0x2a1c44, lastdoor: 0x240a12 }[kind] }),
+        trim = new THREE.MeshLambertMaterial({ color: { foundry: 0xc86a20, cathedral: 0xd8c080, vault: 0x50d0f0, suntomb: 0xffd050, ziggurat: 0x60d890, prism: 0xe0a0ff, caldera: 0xff7a20, stormspire: 0xffe860, eclipse: 0xc060ff, lastdoor: 0xff3050 }[kind] });
       for (let i = 0; i < 44; i++) {
         const h = rand(3, forge ? 7 : 10), x = rand(-half * 2.2, half * 2.2), z = rand(-22, -8), r = rand(0.4, 1.1);
         const post = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8, r, h, forge ? 8 : 4), dark);

@@ -36,19 +36,24 @@ const PEOPLE_WEAPONS = ['sword_1handed', 'sword_2handed', 'dagger', 'axe_2handed
   'bee_grimoire', 'bee_pot', 'bee_charm', 'bee_quiver', 'bee_sheath',
   // the Belfry's frozen gear, made the same way
   'frost_sword', 'frost_greatsword', 'frost_dagger', 'frost_staff', 'frost_bow', 'frost_orb', 'frost_shield', 'frost_buckler', 'frost_tome',
-  'frost_grimoire', 'frost_pot', 'frost_charm', 'frost_quiver', 'frost_sheath',
-  'forge_sword', 'forge_greatsword', 'forge_dagger', 'forge_staff', 'forge_bow', 'forge_orb', 'forge_shield', 'forge_buckler', 'forge_tome', 'forge_grimoire', 'forge_pot', 'forge_charm', 'forge_quiver', 'forge_sheath',
+  'frost_grimoire', 'frost_pot', 'frost_charm', 'frost_quiver', 'frost_sheath',
+  'forge_sword', 'forge_greatsword', 'forge_dagger', 'forge_staff', 'forge_bow', 'forge_orb', 'forge_shield', 'forge_buckler', 'forge_tome', 'forge_grimoire', 'forge_pot', 'forge_charm', 'forge_quiver', 'forge_sheath',
   'crown_sword', 'crown_greatsword', 'crown_dagger', 'crown_staff', 'crown_bow', 'crown_orb', 'crown_shield', 'crown_buckler', 'crown_tome', 'crown_grimoire', 'crown_pot', 'crown_charm', 'crown_quiver', 'crown_sheath',
   // the Starless Vault's and the Sun King's
   'abyss_sword', 'abyss_greatsword', 'abyss_dagger', 'abyss_staff', 'abyss_bow', 'abyss_orb', 'abyss_shield', 'abyss_buckler', 'abyss_tome', 'abyss_grimoire', 'abyss_pot', 'abyss_charm', 'abyss_quiver', 'abyss_sheath',
-  'sun_sword', 'sun_greatsword', 'sun_dagger', 'sun_staff', 'sun_bow', 'sun_orb', 'sun_shield', 'sun_buckler', 'sun_tome', 'sun_grimoire', 'sun_pot', 'sun_charm', 'sun_quiver', 'sun_sheath'];
+  'sun_sword', 'sun_greatsword', 'sun_dagger', 'sun_staff', 'sun_bow', 'sun_orb', 'sun_shield', 'sun_buckler', 'sun_tome', 'sun_grimoire', 'sun_pot', 'sun_charm', 'sun_quiver', 'sun_sheath',
+  // the six sets of level 150 and up, with their armor ornaments (endgear.py)
+  ...['mire', 'prism', 'caldera', 'storm', 'eclipse', 'voidking'].flatMap(set => ['sword', 'greatsword', 'dagger', 'staff', 'bow', 'orb', 'shield', 'buckler',
+    'tome', 'grimoire', 'pot', 'charm', 'quiver', 'sheath', 'helm', 'pauldron', 'back', 'belt', 'cuff', 'knee'].map(kind => `${set}_${kind}`))];
 // The Queen's weapons and the Broodguard's off-hands have shapes of their own.
 const BEE_WEAPONS = { Sword: 'bee_sword', 'Twin Swords': 'bee_sword', Greatsword: 'bee_greatsword', Daggers: 'bee_dagger', Staff: 'bee_staff', Bow: 'bee_bow', Orb: 'bee_orb' };
 const BEE_OFFHANDS = { paladin: 'bee_shield', warrior: 'bee_buckler', wizard: 'bee_tome', warlock: 'bee_grimoire', priest: 'bee_pot', enchanter: 'bee_charm', hunter: 'bee_quiver', rogue: 'bee_sheath' };
 // So do the Belfry's weapons and off-hands.
 const reskin = (set, prefix) => Object.fromEntries(Object.entries(set).map(([kind, name]) => [kind, name.replace('bee_', prefix + '_')]));
-const DUNGEON_WEAPONS = { queen: BEE_WEAPONS, frost: reskin(BEE_WEAPONS, 'frost'), bell: reskin(BEE_WEAPONS, 'frost'), forge: reskin(BEE_WEAPONS, 'forge'), crown: reskin(BEE_WEAPONS, 'crown'), abyss: reskin(BEE_WEAPONS, 'abyss'), sun: reskin(BEE_WEAPONS, 'sun') };
-const DUNGEON_OFFHANDS = { brood: BEE_OFFHANDS, frost: reskin(BEE_OFFHANDS, 'frost'), forge: reskin(BEE_OFFHANDS, 'forge'), crown: reskin(BEE_OFFHANDS, 'crown'), abyss: reskin(BEE_OFFHANDS, 'abyss'), sun: reskin(BEE_OFFHANDS, 'sun') };
+const DUNGEON_WEAPONS = { queen: BEE_WEAPONS, frost: reskin(BEE_WEAPONS, 'frost'), bell: reskin(BEE_WEAPONS, 'frost'), forge: reskin(BEE_WEAPONS, 'forge'), crown: reskin(BEE_WEAPONS, 'crown'), abyss: reskin(BEE_WEAPONS, 'abyss'), sun: reskin(BEE_WEAPONS, 'sun'),
+  ...Object.fromEntries(['mire', 'prism', 'caldera', 'storm', 'eclipse', 'voidking'].map(set => [set, reskin(BEE_WEAPONS, set)])) };
+const DUNGEON_OFFHANDS = { brood: BEE_OFFHANDS, frost: reskin(BEE_OFFHANDS, 'frost'), forge: reskin(BEE_OFFHANDS, 'forge'), crown: reskin(BEE_OFFHANDS, 'crown'), abyss: reskin(BEE_OFFHANDS, 'abyss'), sun: reskin(BEE_OFFHANDS, 'sun'),
+  ...Object.fromEntries(['mire', 'prism', 'caldera', 'storm', 'eclipse', 'voidking'].map(set => [set, reskin(BEE_OFFHANDS, set)])) };
 // Each kind of weapon and off-hand comes in three looks; an item keeps its look, and its icon matches (gear.js).
 const WEAPON_LOOKS = {
   sword: ['sword_1handed', 'sword_D', 'sword_B'],
@@ -422,7 +427,7 @@ function createPeople(THREE, scene, assets, kit) {
       const key = (o.material.map?.uuid || o.material.name) + '/' + tint + (lit ? '/lit' : '');
       if (!shiny.has(key)) shiny.set(key, toonMaterial(lit
         ? { map: o.material.map, color: new THREE.Color(tint).lerp(new THREE.Color(0xffffff), 0.15), emissive: new THREE.Color(tint).multiplyScalar(0.24) }
-        : own ? { vertexColors: !!o.geometry.attributes.color, color: own.clone(), emissive: new THREE.Color(o.material.name.startsWith('ice') ? 0x0c1e30 : o.material.name.startsWith('crown') ? 0x180c2c : 0x241404) } : { map: o.material.map, color: tint ?? 0xffffff }));
+        : own ? { vertexColors: !!o.geometry.attributes.color, color: own.clone(), emissive: new THREE.Color(END_SETS[o.material.name.split('_')[0]]?.dim ?? (o.material.name.startsWith('ice') ? 0x0c1e30 : o.material.name.startsWith('crown') ? 0x180c2c : 0x241404)) } : { map: o.material.map, color: tint ?? 0xffffff }));
       o.material = shiny.get(key);
       o.geometry = o.geometry.clone();        // areas throw shapes away when you leave
       o.castShadow = true;
@@ -506,7 +511,7 @@ function createPeople(THREE, scene, assets, kit) {
       return grips[side] = grip;
     };
     const bee = DUNGEON_WEAPONS[skin]?.[weapon] || null;       // a dungeon weapon's own shape
-    const light = { queen: 0xffc040, forge: 0xff8a20, crown: 0xc080ff, abyss: 0x40e0ff, sun: 0xffd040 }[skin] || 0x7fe0ff;
+    const light = END_SETS[skin]?.light || { queen: 0xffc040, forge: 0xff8a20, crown: 0xc080ff, abyss: 0x40e0ff, sun: 0xffd040 }[skin] || 0x7fe0ff;
     const put = (grip, name, size, dye = tint) => { const m = bee && name === bee ? weaponModel(name, size) : weaponModel(name, size, dye, !!skin); grip.add(m); return m; };
     const pick = kind => bee || WEAPON_LOOKS[kind][look];
     if (weapon === 'Sword') put(take('r', -1.15), pick('sword'), look === 1 ? 0.6 : 0.64);
@@ -602,7 +607,7 @@ function createPeople(THREE, scene, assets, kit) {
     return holder;
   }
   function hang(classId, worn, bones, size, skirted) {
-    const bee = DUNGEON_OFFHANDS[worn.skin?.offhand]?.[classId];
+    const bee = DUNGEON_OFFHANDS[worn.end?.offhand || worn.skin?.offhand]?.[classId];
     if (!worn.offhand || classId === 'paladin') return;
     // two blades leave no room for one, except a dungeon's own, which rides at the hip
     if (!bee && (classId === 'rogue' || worn.weapon === 'Daggers' || worn.weapon === 'Twin Swords')) return;
@@ -983,11 +988,55 @@ function createPeople(THREE, scene, assets, kit) {
       grab('l', mix([0.11 + wind * 0.07 - turnX, -0.14 + wind * 0.08 - turnY, 0.33 - wind * 0.09], [0.2, -0.22, 0.2], release), [1, 0.25, 0], [-0.25, 0.1, 1], act);
     }
   }
+  // ---- the gear of level 150 and up: ornaments of its set on head, shoulders, back, waist, arms and knees ----
+  function ornaments(classId, worn, bones, size, head) {
+    const end = worn.end;
+    if (!end) return;
+    const at = name => bones[name].getWorldPosition(new THREE.Vector3());
+    const place = (bone, set, kind, p) => {
+      const model = weaponModel(`${set}_${kind}`, 1);
+      mount(bones[bone], p.x, p.y, p.z, 1).add(model);
+      return model;
+    };
+    if (end.helmet && worn.helmet) {
+      const c = head.center;
+      place('Head', end.helmet, 'helm', v3(c.x, c.y + head.radius(0, 90) + 0.015, c.z));
+    }
+    for (const side of ['l', 'r']) {
+      const shoulder = at('upperarm_' + side), out = Math.sign(shoulder.x) || 1;
+      if (end.shoulders) place('clavicle_' + side, end.shoulders, 'pauldron', v3(shoulder.x + out * 0.015, shoulder.y + 0.045, shoulder.z)).scale.x = out;
+      if (end.gloves) {
+        const elbow = at('lowerarm_' + side), hand = at('hand_' + side);
+        const cuff = place('lowerarm_' + side, end.gloves, 'cuff', elbow.clone().lerp(hand, 0.62));
+        // its length along the arm, its points outwards once the arm hangs
+        const y = elbow.sub(hand).normalize(), z = v3(0, -1, 0).addScaledVector(y, y.y).normalize();
+        cuff.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z));
+      }
+      const legs = end.boots || end.pants;
+      if (legs && !['wizard', 'priest', 'warlock'].includes(classId)) {      // a robe hides the knees
+        const knee = at('calf_' + side);
+        place('calf_' + side, legs, 'knee', v3(knee.x, knee.y, knee.z + 0.065));
+      }
+    }
+    const back = end.cloak || end.chest;
+    if (back) {
+      const chest = at('spine_03');
+      place('spine_03', back, 'back', v3(chest.x, chest.y + 0.06, chest.z - (worn.cloak ? 0.24 : 0.17)));
+    }
+    if (end.belt) {
+      const { pelvis } = size.joint, y = pelvis.y + 0.05;
+      place('pelvis', end.belt, 'belt', v3(pelvis.x, y, pelvis.z + size.reach(y, 0, pelvis.z) + 0.025));
+    }
+  }
+
   // ---- building a person ----
   function build(classId, worn, body, extraLook) {
     const look = kit.LOOKS[classId] || kit.LOOKS.paladin;
     const sex = body.sex === 'female' ? 'Female' : 'Male';
-    const skinOf = slot => worn.skin?.[slot];
+    // the sets of level 150 and up are finer armor in their set's colours, not a boss's plain skin
+    const set = worn.end?.chest;
+    if (set && !worn.dye) worn = { ...worn, dye: END_SETS[set] };
+    const skinOf = slot => worn.end?.[slot] ? null : worn.skin?.[slot];
     const g = new THREE.Group(), rig = new THREE.Group();
     g.add(rig);
     const figure = assets.cloneSkinned(people.base[sex]);
@@ -1057,8 +1106,9 @@ function createPeople(THREE, scene, assets, kit) {
       const own = kit.HIVE_COLORS[skinOf('cloak')];
       // over the finer armor the cloak takes that outfit's colours
       const high = toneOf(classId, worn, skinOf) && HIGH_ARMOR[classId];
-      cape = clothes.cape(figure, mount(bones.spine_03, 0, 0, 0, 1), size, { main: own?.main ?? (high ? worn.dye?.cloth ?? high.cape[0] : look.main), trim: own?.trim ?? (high ? high.cape[1] : look.trim) });
+      cape = clothes.cape(figure, mount(bones.spine_03, 0, 0, 0, 1), size, { main: own?.main ?? (high ? worn.dye?.cloth ?? high.cape[0] : look.main), trim: own?.trim ?? (high ? (worn.end?.cloak ? worn.dye?.metal : null) ?? high.cape[1] : look.trim) });
     }
+    if (worn.end) ornaments(classId, worn, bones, size, heads.shape(sex, people.base[sex]));
 
     // the stance everything else is measured from
     const mixer = new THREE.AnimationMixer(figure);
@@ -1088,7 +1138,7 @@ function createPeople(THREE, scene, assets, kit) {
     }
     settle(pose);
     g.updateMatrixWorld(true);
-    const grips = worn.weapon || worn.offhand ? arm(classId, worn, bones, skinOf('weapon'), hands, skinOf('offhand')) : {};
+    const grips = worn.weapon || worn.offhand ? arm(classId, worn, bones, worn.end?.weapon || skinOf('weapon'), hands, worn.end?.offhand || skinOf('offhand')) : {};
     hang(classId, worn, bones, size, worn.chest === 'cloth' || worn.chest === 'mail' || worn.chest === 'plate');
     bones.Head.scale.setScalar(1.22);      // a touch more storybook
 

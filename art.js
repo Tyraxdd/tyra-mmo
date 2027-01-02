@@ -249,6 +249,10 @@ function createArt(THREE, scene, assets) {
     5:     { colors: [0xf0d090, 0xe0b868], size: 0.14, fall: 0.5, drift: 3.2 },      // blowing sand
     6:     { colors: [0xc0e070, 0x8ab060], size: 0.2, fall: -0.1, drift: 0.4 },      // midges over the Swamp
     7:     { colors: [0x80d0ff, 0xff90f0, 0xffffff], size: 0.24, fall: -0.25, drift: 0.3 },
+    8:     { colors: [0xff7a1a, 0xffc040, 0x8a7068], size: 0.2, fall: -0.8, drift: 0.8 },    // embers rising
+    9:     { colors: [0xffffff, 0xd0f0ff], size: 0.3, fall: 0.1, drift: 3.6 },                // wisps of cloud
+    10:    { colors: [0xa060ff, 0x605070], size: 0.24, fall: -0.15, drift: 0.4 },
+    11:    { colors: [0xff4050, 0x80102a, 0xffd0d0], size: 0.22, fall: -0.45, drift: 0.2 },
   };
   const speckGeo = new THREE.BufferGeometry(), seeds = [];
   speckGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPECKS * 3), 3));
@@ -660,28 +664,27 @@ function createArt(THREE, scene, assets) {
     // no two alike: one of four shades of its colour, and (bosses and champions apart) its own size
     const plain = !m.def.boss && !m.champion && !m.elite, n = (m.id * 7 + 3) % 11;
     const shade = hex => hex === undefined || !plain ? hex : new THREE.Color(hex).offsetHSL([-0.07, 0, 0.025, 0.065][n % 4], 0, [-0.1, 0, 0.09, -0.04][n % 4]).getHex();
-    const height = creatures.build(g, body, { ...m.def, color: shade(m.def.color) });
+    const crownZ = m.champion || m.def.boss === 'queen' ? { wolf: 0.75, boar: 0.75, beetle: 0.65, drake: 0.86, crawler: 0.48 }[m.def.body] || 0 : undefined;
+    const height = creatures.build(g, body, { ...m.def, color: shade(m.def.color) }, { champion: m.champion, ranged: m.ranged, crown: crownZ });
     if (height) {
-      if (m.champion || m.def.boss === 'queen') crown(body, height - 0.05, m.def.body === 'wolf' ? 0.55 : 0);
-      if (m.ranged && (m.def.body || 'jelly') === 'jelly') add(body, cone(0.35, 0.7, 14), 0x8a4ab0, 0, height + 0.25, -0.1, 0.07).rotation.x = -0.25;   // spitters
-      if (m.def.boss === 'keeper') {        // the lantern he is named for
-        const at = [1.05, height * 0.55, 0.5];
-        add(body, box(0.26, 0.36, 0.26), flat(0xffd27a), ...at);
-        add(body, cone(0.25, 0.2, 4), 0x8a5f2a, at[0], at[1] + 0.27, at[2]);
-        add(body, box(0.3, 0.06, 0.3), 0x8a5f2a, at[0], at[1] - 0.21, at[2]);
-        add(body, cyl(0.02, 0.02, 0.3, 5), 0x3a2c22, at[0], at[1] + 0.5, at[2]);
-        glow(body, 0xffb347, 1.5, ...at, 0.85);
+      if (crownZ !== undefined) crown(body, g.userData.crownY ?? height - 0.05, crownZ);   // over the head
+      if (m.def.boss === 'keeper') {        // the lantern he is named for, hanging from his fist
+        const lamp = new THREE.Group(), hand = body.getObjectByName('handL');
+        body.updateMatrixWorld(true);
+        if (hand) hand.getWorldPosition(lamp.position); else lamp.position.set(1.05, height * 0.55, 0.5);
+        lamp.position.y -= 0.42;
+        lamp.position.z += 0.08;
+        lamp.scale.setScalar(0.7);
+        add(lamp, box(0.26, 0.36, 0.26), flat(0xffd27a), 0, 0, 0);
+        add(lamp, cone(0.25, 0.2, 4), 0x8a5f2a, 0, 0.27, 0);
+        add(lamp, box(0.3, 0.06, 0.3), 0x8a5f2a, 0, -0.21, 0);
+        add(lamp, cyl(0.02, 0.02, 0.3, 5), 0x3a2c22, 0, 0.5, 0);
+        glow(lamp, 0xffb347, 1.8, 0, 0, 0, 0.85);
+        body.add(lamp);
+        if (hand) { lamp.updateMatrixWorld(true); hand.attach(lamp); }
       }
-      if (m.def.boss === 'warden') {        // wound about with his own chains
-        const link = new THREE.TorusGeometry(0.11, 0.032, 6, 10);
-        for (const [radius, y, tilt] of [[0.62, height * 0.42, 0.25], [0.7, height * 0.55, -0.35]]) {
-          for (let i = 0; i < 28; i++) {
-            const a = i / 28 * Math.PI * 2;
-            add(body, link, 0x9fc4e8, Math.cos(a) * radius, y + Math.cos(a) * tilt, Math.sin(a) * radius * 0.75).rotation.set(i % 2 ? Math.PI / 2 : 0, Math.PI / 2 - a, 0, 'YXZ');
-          }
-        }
-        glow(body, 0x6fd8ff, 2.4, 0, height * 0.55, 0, 0.3);
-      }
+      // the warden's chains are part of his model
+      if (m.def.boss === 'warden') glow(body, 0x6fd8ff, 2.4, 0, height * 0.55, 0, 0.3);
       g.scale.setScalar(size * (plain ? 0.84 + n * 0.032 : 1));
       g.userData.body = body;
       if (plain && g.userData.model) g.userData.model.pace = 0.8 + (m.id * 13 % 9) * 0.05;
@@ -726,7 +729,11 @@ function createArt(THREE, scene, assets) {
     const gold = new THREE.Color(tint);
     g.traverse(o => {
       if (!o.isMesh || !o.material?.color) return;
-      o.material = o.material.clone();
+      const from = o.material;
+      o.material = from.clone();
+      // a copy does not take the drawing rules along: without them the eyes and embers of a rare one go dark
+      o.material.onBeforeCompile = from.onBeforeCompile;
+      o.material.customProgramCacheKey = from.customProgramCacheKey;
       o.material.color.lerp(gold, mix);
       if (o.material.emissive) o.material.emissive.setHex(ember);
     });
@@ -1029,7 +1036,8 @@ function createArt(THREE, scene, assets) {
       const s = rand(0.85, 1.3), tone = Math.floor(rand(0, 2.99));
       const color = blossom ? [0xf08ab8, 0xffb4d2, 0xe676a8][tone]
         : [[0x5a9a3a, 0x47863e, 0x79a836], [0x7fa9b0, 0xb4d4da, 0xe8f6ff], [0xcc7426, 0xdc9c30, 0xac4a22], [0x55604a, 0x6a4a52, 0x4a5860], [0x4a3a68, 0x2f4a5a, 0x5a3a52],
-          [0x8a9a3a, 0x7a8a2a, 0xa8a040], [0x4a5a30, 0x3a4a28, 0x5a6a38], [0x5a6ac0, 0x7a5ab0, 0x4a8ac0]][biome || 0][tone];
+          [0x8a9a3a, 0x7a8a2a, 0xa8a040], [0x4a5a30, 0x3a4a28, 0x5a6a38], [0x5a6ac0, 0x7a5ab0, 0x4a8ac0],
+          [0x3a2420, 0x52281c, 0x2c2022], [0x6ac06a, 0x90d0b0, 0xf0b0d0], [0x2c2444, 0x382a50, 0x1e2a38], [0x4a1420, 0x2a1018, 0x5a2030]][biome || 0][tone];
       const names = biome === 1 ? ['Pine_1', 'Pine_2', 'Pine_5'] : ['CommonTree_3', 'CommonTree_4', 'CommonTree_5'];
       const name = names[Math.floor(rand(0, 2.99))], key = name + color;
       if (!kinds.has(key)) kinds.set(key, { name, color, places: [] });
@@ -1360,7 +1368,7 @@ function createArt(THREE, scene, assets) {
   }
   function buildArea(area) {
     textures ||= { hive: floorTexture(), meadow: grassTexture(), biomes: [null, snowTexture(), autumnTexture()], road: pathTexture() };
-    const biomeTextures = [textures.meadow, textures.biomes[1], textures.biomes[2], textures.meadow, textures.meadow, textures.biomes[2], textures.meadow, textures.meadow];
+    const biomeTextures = [textures.meadow, textures.biomes[1], textures.biomes[2], textures.meadow, textures.meadow, textures.biomes[2], textures.meadow, textures.meadow, textures.meadow, textures.meadow, textures.meadow, textures.meadow];
     for (const t of area.id === 'belfry' || area.halls ? [] : [area]) {
       const map = textures[t.id] || biomeTextures[t.biome] || textures.meadow;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -1467,7 +1475,8 @@ function createArt(THREE, scene, assets) {
       const patches = () => Array.from({ length: 170 }, () => ({ x: zone.x + rand(-zone.size, zone.size), z: zone.z + rand(-zone.apothem, zone.apothem),
         s: rand(3, 10), stretch: rand(0.5, 1.2), r: rand(0, 6) })).filter(p => outside(zone, p.x, p.z) < -4);
       const [dark, light] = [[0x1f4d3a, 0xe8f08a], [0x6a8ac0, 0xffffff], [0x7a5a20, 0xffe9a0], [0x2a3038, 0xa8a8c0], [0x1c1430, 0x8a70b8],
-        [0x9a6a20, 0xfff0b0], [0x1a2410, 0x90a050], [0x18205a, 0x90b0ff]][zone.biome];
+        [0x9a6a20, 0xfff0b0], [0x1a2410, 0x90a050], [0x18205a, 0x90b0ff],
+        [0x180806, 0xff7a30], [0x4a7a9a, 0xffffff], [0x100818, 0x7a4ab0], [0x0a0206, 0xa02038]][zone.biome];
       softPatches(patches(), dark, 0.3, 0.012);
       softPatches(patches(), light, 0.22, 0.018);
       // thinned out along with their bushes and rocks on lower graphics settings
@@ -1476,14 +1485,14 @@ function createArt(THREE, scene, assets) {
       }
       const snowy = zone.biome === 1, dry = zone.biome === 2 || zone.biome === 5, loose = { shadow: false, thin: true };
       const blades = tufts.filter((_, i) => i % (snowy ? 9 : 3) === 0).map(p => ({ x: p.x, z: p.z, r: p.r, sx: p.sx, sy: p.sy }));
-      plant('Grass_Common_Short', blades, { ...loose, tall: 0.5, tint: { solid: [0xffffff, 0xcfe4ff, 0xe8b860, 0x8a8a98, 0x6a5a90, 0xe8c070, 0x8a9a50, 0x7a90d0][zone.biome] } });
+      plant('Grass_Common_Short', blades, { ...loose, tall: 0.5, tint: { solid: [0xffffff, 0xcfe4ff, 0xe8b860, 0x8a8a98, 0x6a5a90, 0xe8c070, 0x8a9a50, 0x7a90d0, 0x7a4a3a, 0xd0f8d0, 0x58487a, 0x6a2a38][zone.biome] } });
       if (!snowy) {
         const small = (list, s, every = 2) => list.filter((_, i) => i % every === 0).map(p => ({ x: p.x, z: p.z, s }));
         plant('Clover_1', small(flowers[0], 1, 7), { ...loose, wide: 0.7, tint: { plant: dry ? 0xe8b860 : 0xffffff } });
         plant('Flower_4_Single', small(flowers[1], 1), { ...loose, tall: 0.5 });
         plant('Mushroom_Common', small(flowers[2].filter((_, i) => i % 4 === 0), 1), { ...loose, tall: 0.45 });
       }
-      const crown = [0x4f8c3a, 0xd4e8f2, 0xb87c2a, 0x55604a, 0x4a3a68, 0x9a9440, 0x4a5a30, 0x5a6ac0][zone.biome];
+      const crown = [0x4f8c3a, 0xd4e8f2, 0xb87c2a, 0x55604a, 0x4a3a68, 0x9a9440, 0x4a5a30, 0x5a6ac0, 0x4a2a22, 0x6ac080, 0x342a50, 0x4a1a24][zone.biome];
       const shrubs = bushes.map(b => ({ x: b.x, z: b.z, s: b.sx }));
       plant('Bush_Common', shrubs.filter((_, i) => i % 4), { wide: 1.9, thin: true, tint: { crown } });
       plant('Bush_Common_Flowers', shrubs.filter((_, i) => !(i % 4)), { wide: 1.9, thin: true, tint: { crown } });
@@ -1513,7 +1522,7 @@ function createArt(THREE, scene, assets) {
     mesh.material = material;
   }
   function forest(zone, bendIn) {
-    if (zone.biome === 1 || zone.biome === 4 || zone.biome === 5 || zone.biome === 7) return;
+    if ([1, 4, 5, 7, 8, 10, 11].includes(zone.biome)) return;
     const free = (x, z) => outside(zone, x, z) < -2 && !nearLandmark(x, z, 2) && Math.abs(x - bendIn(zone, z)) > 4.2 && !CRYSTALS.some(k => Math.hypot(k.x - x, k.z - z) < 5);
     const spots = forestPlaces(zone, rand, free), dry = zone.biome === 2;
     // big things stand round the edges: nothing stops you walking, so the fighting ground stays clear of them
@@ -1596,7 +1605,7 @@ function createArt(THREE, scene, assets) {
   function growGrass(x, z, time) {
     const t = tiles.find(t => t.id === loaded);
     // none indoors or in the snow; in town it keeps off the streets and floors
-    meadowGrass.visible = !!t && !t.dungeon && (t.biome === 0 || t.biome === 2 || t.biome === 6) && detail > 0;
+    meadowGrass.visible = !!t && !t.dungeon && (t.biome === 0 || t.biome === 2 || t.biome === 6 || t.biome === 9) && detail > 0;
     clouds.value = t?.dungeon ? 0 : 1;
     if (!meadowGrass.visible) return;
     const u = meadowGrass.material.uniforms, dry = t.biome === 2, bog = t.biome === 6;

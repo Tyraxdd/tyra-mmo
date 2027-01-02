@@ -93,6 +93,15 @@ function createSim(character, world = null, group = null) {
   if (c.equip.head) { c.equip.helmet = { ...c.equip.head, slot: 'helmet' }; delete c.equip.head; }
   if (c.equip.ring) { c.equip.ring1 = c.equip.ring; delete c.equip.ring; }
 
+  // Arcane Blast is gone: wizards who had it have Arcane Missiles in its place, on the bar and on their gear too.
+  if (c.classId === 'wizard') {
+    c.ranks.missiles = Math.max(c.ranks.missiles || 0, c.ranks.blast || 0, 1);
+    delete c.ranks.blast; delete c.trained?.blast; delete c.subs?.blast;
+    c.bar = c.bar.map((id, i) => id !== 'blast' ? id : c.bar.includes('missiles') ? null : 'missiles');
+    for (const item of [...Object.values(c.equip), ...c.bag, ...(c.stash || [])]) if (item?.skill?.id === 'blast') item.skill = { ...item.skill, id: 'missiles' };
+    for (const id of ['missiles', 'barrage']) if (c.subs?.[id]) c.subs[id] = c.subs[id].filter(s => cls.skills.find(k => k.id === id).subs.some(k => k.id === s));
+  }
+
   const trees = TREES[c.classId];
   const findNode = id => {
     for (const tree of trees) {
@@ -193,7 +202,7 @@ function createSim(character, world = null, group = null) {
   let heir = null;                              // a bot's player: how to read their stats
   const inherit = of => { heir = of; };
   const footSpeed = () => (p.rooted > 0 ? 0 : 1) * 6.5 * (1 + stats().speed / 100) * (p.mired > 0 ? 0.5 : 1);
-  const runSpeed = () => footSpeed() * (p.casting ? CAST_WALK : 1);
+  const runSpeed = () => footSpeed() * (p.casting ? p.casting.walk || CAST_WALK : 1);
   // what the server measures your steps against
   const paceSpeed = () => (p.casting && p.casting.t < CAST_GRACE ? footSpeed() : runSpeed());
   let remote = false;
@@ -412,6 +421,7 @@ function createSim(character, world = null, group = null) {
     const gained = Math.min(count, MAX_LEVEL - c.level);
     c.level += gained;
     if (c.level >= STEEP_FROM && c.level - gained < STEEP_FROM) emit('steep', {});
+    if (c.level >= LATE_FROM && c.level - gained < LATE_FROM) emit('steep', { late: true });
     c.points += talentPoints(c.level) - talentPoints(c.level - gained);
     c.coins += gained * 50;
     c.xp = 0;
@@ -717,6 +727,7 @@ function createSim(character, world = null, group = null) {
       c.xp -= xpToNext(c.level);
       c.level++;
       if (c.level === STEEP_FROM) emit('steep', {});
+    if (c.level === LATE_FROM) emit('steep', { late: true });
       const point = talentPoints(c.level) - talentPoints(c.level - 1);
       c.points += point;
       p.hp = stats().maxHp;
@@ -739,7 +750,7 @@ function createSim(character, world = null, group = null) {
   // What a zone's own gear is called, what it leans towards and which spells its jewellery feeds.
   const zoneGear = tile => {
     const n = DUNGEONS[tile.id] ? ZONE_NAMES.length : ZONE_NAMES.indexOf(tile.name);
-    return n < 0 ? null : { n, name: tile.name, word: DUNGEONS[tile.id] ? tile.name.split(' ').pop() : tile.name.split(' ')[0], lean: ZONE_LEANS[n % ZONE_LEANS.length], top: WORLD[n]?.hi ?? DUNGEONS[tile.id]?.level };
+    return n < 0 ? null : { n, name: tile.name, word: DUNGEONS[tile.id] ? tile.name.split(' ').pop() : tile.name.replace(/^The /, '').split(' ')[0], lean: ZONE_LEANS[n % ZONE_LEANS.length], top: WORLD[n]?.hi ?? DUNGEONS[tile.id]?.level };
   };
   // Each zone feeds a different spell on each kind of jewellery, always the same one. Every spell has such a home: going
   // through the zones in order, each piece takes whichever spell it can reach that has been handed out the fewest times.
@@ -883,7 +894,7 @@ function createSim(character, world = null, group = null) {
     return {
       sk: mods.reach ? { ...sk, range: mods.reach } : sk, rank, mods,     // a sub-talent may let it reach further
       cd: (sk.cd + (mods.cdAdd || 0)) * (mods.cdMult || 1) * (1 - talentSum('cd', id) / 100) * 100 / (100 + stats().haste + bonus('haste', tree)),
-      cost: Math.round((MANA_COST[id] || 0) * (1 - talentSum('mana', id) / 100)),
+      cost: Math.round((sk.costPct ? manaMax(c.level) * sk.costPct / 100 : MANA_COST[id] || 0) * (1 - talentSum('mana', id) / 100)),
       castTime: (CAST_TIME[id] || 0) * (mods.castMult || 1) * (1 - talentSum('cast', id) / 100) * 100 / (100 + stats().castSpeed + stats().haste + bonus('haste', tree)),
       radius: (sk.radius + (mods.radiusAdd || 0) + talentSum('radius', id) + (sk.radius > 0 ? reach() : 0) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0))
         * (sk.kind === 'aoe' && MELEE_CLASSES.includes(c.classId) ? 1 + AOE_GROWTH * Math.max(0, rank - 1) : 1),
@@ -955,7 +966,7 @@ function createSim(character, world = null, group = null) {
     const id = c.bar[slot], m = p.target;
     if (!id || !m || m.deadT > 0 || p.deadT > 0 || p.travel || p.casting || p.rooted > 0) return null;
     const info = skillInfo(id), sk = info.sk;
-    if (!(sk.kind === 'damage' || sk.atTarget) || !info.rank || p.cds[sk.id] > 0 || (!p.free && p.mana < info.cost)) return null;
+    if (!(sk.kind === 'damage' || sk.atTarget) || !info.rank || p.cds[sk.id] > 0 || (!p.free && p.mana < (sk.channel ? info.cost / sk.channel : info.cost)) || (sk.needs && (p.charges || 0) < sk.needs)) return null;
     if (sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0)) return null;
     return sight(p, m) && dist(p, m) - m.def.size * 0.5 > sk.range ? m : null;
   }
@@ -965,19 +976,22 @@ function createSim(character, world = null, group = null) {
     if (p.deadT > 0 || !c.bar[slot]) return;
     if (p.rooted > 0) return;
     p.sitting = false;
-    const busy = p.casting && !p.casting.ticks;      // a channel can be broken off for another spell
+    // a channel can be broken off for another spell, but pressing it again does not start it over
+    const busy = p.casting && (!p.casting.ticks || p.casting.id === c.bar[slot]);
     if (busy || p.gcd > 0) {
       const wait = Math.max(p.gcd, busy ? p.casting.total - p.casting.t : 0);
       if (early && wait <= QUEUE_TIME) { p.queued = slot; p.queuedAt = Number.isFinite(x) ? { x, z } : null; }
       return;
     }
     p.queued = null;
+    p.toward = Number.isFinite(x) && Number.isFinite(z) ? { x, z } : null;   // where a movement skill was pointed with the mouse
     const info = skillInfo(c.bar[slot]);
     const { sk, rank } = info;
     const castTime = p.instant === sk.id ? 0 : info.castTime;   // a talent proc
     if (!rank) return emit('msg', { text: 'Not learned yet. Spend a talent point (T).' });
     if (p.cds[sk.id] > 0) return;
-    if (!p.free && p.mana < info.cost) return emit('msg', { text: 'Not enough mana.' });
+    if (!p.free && p.mana < (sk.channel && castTime ? info.cost / sk.channel : info.cost)) return emit('msg', { text: 'Not enough mana.' });
+    if (sk.needs && (p.charges || 0) < sk.needs) return emit('msg', { text: `Needs ${sk.needs} Arcane Charges: channel Arcane Missiles.` });
     if (sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0)) return emit('msg', { text: `Only from stealth, or within ${SHADOW_AFTER}s of leaving it.` });
     let target = null;
     if (sk.atTarget && Number.isFinite(x) && Number.isFinite(z)) {
@@ -1001,7 +1015,7 @@ function createSim(character, world = null, group = null) {
     p.casting = null;
     if (castTime) {
       p.dest = null;
-      p.casting = { id: sk.id, target, t: 0, total: castTime, ...(sk.channel && { ticks: sk.channel, done: 0 }) };
+      p.casting = { id: sk.id, target, t: 0, total: castTime, ...(sk.channel && { ticks: sk.channel, done: 0, walk: info.mods.walk || sk.walk }) };
     } else resolve(sk.id, target);
   }
 
@@ -1410,8 +1424,16 @@ function createSim(character, world = null, group = null) {
   const landed = (mods, at, hits) => { for (const h of mods.hooks || []) h.land?.(mods.ctx, at, hits); };
   const helped = (mods, ally, amount) => { for (const h of mods.hooks || []) h.ally?.(mods.ctx, ally, amount); };
   // what subkit.js is given of these workings
+  // sparks are thirds of an Arcane Charge: one from each missile
+  function spark(n) {
+    if (c.classId !== 'wizard') return;
+    p.sparks = Math.min(CHARGE_MAX * CHARGE_SPARKS, (p.sparks || 0) + n);
+    p.charges = Math.floor(p.sparks / CHARGE_SPARKS);
+    p.chargeT = CHARGE_LAST;
+  }
+  const charge = n => spark(n * CHARGE_SPARKS);
   const kit = {
-    reach, stats: () => stats(), addPoison, name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
+    charge, spark, reach, stats: () => stats(), addPoison, name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
     friends: () => friends(), later: (t, fn) => incoming.push({ t, land: fn }), afflict,
     blows: m => (p.onFoe?.m === m && shared.clock - p.onFoe.t < 8 ? p.onFoe.n : 0),
     springTraps(id) {
@@ -1513,15 +1535,23 @@ function createSim(character, world = null, group = null) {
       delete p.empower[school];
     }
     if (p.rage && (sk.kind === 'damage' || sk.kind === 'aoe')) { power *= 1 + p.rage; p.rage = 0; }
+    if (sk.spends) {      // every charge is one more share of the blow
+      p.spent = p.charges || 0;
+      p.sparks = p.charges = 0;
+      p.mana = Math.min(manaMax(c.level), p.mana + manaMax(c.level) * CHARGE_MANA * p.spent / 100);
+    }
     p.spell = id; p.spells = (p.spells || 0) + 1;      // for the pictures
     // paid first, so a kill can hand it back
     p.cds[sk.id] = p.instant === sk.id ? 0 : info.cd;
-    if (p.free) p.free = false; else { p.mana -= info.cost * (1 - (p.discount || 0)); if (info.cost) p.discount = 0; }
+    // a channel pays as it goes: this is the first missile's share, and finishCast takes the rest
+    const price = info.cost * (1 - (p.discount || 0)) / (channel ? sk.channel : 1);
+    if (channel) p.casting.price = p.free ? 0 : price;
+    if (p.free) p.free = false; else { p.mana = Math.max(0, p.mana - price); if (info.cost) p.discount = 0; }
     const share = (mods.leech || sk.leech || 0) + (cls.leech || 0) + talentSum('leech') / 100;
     const drain = dealt => { if (share) heal(dealt * share); };
     if (sk.kind === 'damage' || sk.kind === 'aoe' || sk.kind === 'heal' || sk.kind === 'shield') p.shots = (p.shots || 0) + 1;   // for the pictures
     // fighters hit with the weapon in their hands: the pictures swing it
-    if (id === 'knife') p.throws = (p.throws || 0) + 1;
+    if (id === 'knife' || id === 'throwaxe') p.throws = (p.throws || 0) + 1;      // thrown, not swung
     else if ((sk.kind === 'damage' || sk.kind === 'aoe') && ['paladin', 'warrior', 'rogue', 'enchanter'].includes(c.classId)) {
       p.swings = (p.swings || 0) + 1;
       p.swingHeavy = sk.kind === 'aoe' || sk.cd > 4;
@@ -1607,6 +1637,7 @@ function createSim(character, world = null, group = null) {
       mods.part = 1 / n;          // what a hit gives back or risks is shared between the shots
       const flight = () => Math.min(0.7, Math.max(0.1, dist(p, target) / 20));
       firing = last => {
+        if (sk.sparks) spark(sk.sparks);
         const time = flight();
         emit('bolt', { by: p, single: true, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time, id, aim: target });
         incoming.push({ t: time, land() {
@@ -1658,6 +1689,7 @@ function createSim(character, world = null, group = null) {
         const hits = within(centre, radius);
         for (const m of hits) dealt += hitWith(m, blow * share, id, sk, mods, centre);
         drain(dealt);
+        if (sk.chargeHits && share === 1 && hits.length) charge(1);
         if (share < 1) return;
         landed(mods, centre, hits);
         if (mods.linger) lingerAt(centre, radius, blow * mods.linger, id, drain, mods);
@@ -1700,28 +1732,43 @@ function createSim(character, world = null, group = null) {
       around(ally.p, mods, id, drain);
       fountain(mods);
     } else if (sk.kind === 'blink') {
-      // jump the way you are heading, or facing
-      const way = p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
+      // jump to where the mouse points (an option), or the way you are heading, or facing
+      const point = p.toward && dist(p, p.toward) > 0.5 ? p.toward : null, away = point ? dist(p, point) : 0;
+      const way = point ? { x: (point.x - p.x) / away, z: (point.z - p.z) / away } : p.dir || { x: Math.sin(p.face), z: Math.cos(p.face) };
       const from = { x: p.x, z: p.z };
       // Gap closers go to the target, or the nearest monster in reach. Running away from it jumps ahead instead.
       let foe = null;
-      if (sk.behind || sk.rush) {
-        const aim = p.target && p.target.deadT <= 0 && dist(p, p.target) <= sk.base + 1 && sight(p, p.target) ? p.target : nearestMonster(sk.base);
-        const fleeing = aim && p.dir && p.dir.x * (aim.x - p.x) + p.dir.z * (aim.z - p.z) < 0;
+      if ((sk.behind || sk.rush) && !(sk.aimed && p.toward)) {      // aimed, it lands where you aim
+        const near = m => m && m.deadT <= 0 && dist(p, m) <= sk.base + 1 && sight(p, m);
+        // pointed with the mouse, it takes only what lies that way (within 30 degrees), nearest the point
+        const ahead = m => way.x * (m.x - p.x) + way.z * (m.z - p.z) > 0.87 * dist(p, m);
+        const aim = point ? monsters.filter(m => near(m) && ahead(m)).sort((a, b) => dist(a, point) - dist(b, point))[0]
+          : near(p.target) ? p.target : nearestMonster(sk.base);
+        const fleeing = !point && aim && p.dir && p.dir.x * (aim.x - p.x) + p.dir.z * (aim.z - p.z) < 0;
         if (aim && !fleeing) foe = aim;
       }
       let spot;
-      if (foe && sk.behind) spot = reachable(foe.x + (foe.x - p.x) * 0.15, foe.z + (foe.z - p.z) * 0.15);
+      if (sk.aimed && p.toward) {      // exactly the spot asked for, as far as it reaches
+        let far = Math.min(sk.base, dist(p, p.toward));
+        const dx = dist(p, p.toward) > 0.01 ? (p.toward.x - p.x) / dist(p, p.toward) : 0, dz = dist(p, p.toward) > 0.01 ? (p.toward.z - p.z) / dist(p, p.toward) : 0;
+        do spot = reachable(p.x + dx * far, p.z + dz * far); while (crossesWall(from, spot, sealed()) && (far -= 1) > 0);
+        foe = null;
+        const landed = monsters.filter(m => m.deadT <= 0 && dist(spot, m) <= sk.hitRadius + reach()).sort((a, b) => dist(spot, a) - dist(spot, b))[0];
+        if (landed && !(p.target && p.target.deadT <= 0 && dist(spot, p.target) <= sk.hitRadius + reach())) p.target = landed;
+      }
+      else if (foe && sk.behind) spot = reachable(foe.x + (foe.x - p.x) * 0.15, foe.z + (foe.z - p.z) * 0.15);
       else if (foe) {           // stop just short of it
         const gap = dist(p, foe), short = Math.min(gap, 1 + foe.def.size * 0.5);
         spot = reachable(foe.x + (p.x - foe.x) / (gap || 1) * short, foe.z + (p.z - foe.z) / (gap || 1) * short);
       } else {
-        let far = sk.base;
+        let far = point ? Math.max(2, Math.min(sk.base, away)) : sk.base;
         do spot = reachable(p.x + way.x * far, p.z + way.z * far); while (crossesWall(from, spot, sealed()) && (far -= 2) > 1);
       }
       if (crossesWall(from, spot, sealed())) spot = from;   // no leaping through walls
       Object.assign(p, spot);
       if (foe) { p.target = foe; p.face = Math.atan2(foe.x - p.x, foe.z - p.z); }
+      else if (point) p.face = Math.atan2(way.x, way.z);
+      p.toward = null;
       p.dest = null;
       emit('cast', { id, x: p.x, z: p.z, from, hop: sk.rush ? sk.hop || 0.2 : undefined });
       if (mods.away) {
@@ -1781,6 +1828,7 @@ function createSim(character, world = null, group = null) {
     p.sureCrit = false;
     const guard = Math.round((mods.selfShield || 0) * (1 + 0.1 * (c.level - 1)));
     if (guard > p.shield) { p.shield = guard; p.shieldT = 8; p.thorns = 0; }
+    if (sk.fills) charge(CHARGE_MAX);
     if (p.instant === sk.id) p.instant = null;
     rollProcs(sk.id);
   }
@@ -1794,7 +1842,7 @@ function createSim(character, world = null, group = null) {
     if (p.autoT > 0 || !m || m.deadT > 0 || !m.angry || p.combatT <= 0 || p.casting || p.stealth > 0 || p.dash) return;
     if (dist(p, m) - m.def.size * 0.5 > auto.range || !sight(p, m)) return;
     p.autoT = auto.every / (1 + buffed('swing') / 100);
-    if (!p.dir) p.face = Math.atan2(m.x - p.x, m.z - p.z);
+    if (!p.dir && !(p.noTurn > 0)) p.face = Math.atan2(m.x - p.x, m.z - p.z);
     const s = stats(), crit = Math.random() * 100 < s.crit;
     const dmg = between(s.autoMin, s.autoMax) * (crit ? 1.5 * (1 + s.critdmg / 100) : 1);
     const land = () => { if (hurtMonster(m, dmg, crit, 'auto')) tapMana(); };
@@ -1841,7 +1889,10 @@ function createSim(character, world = null, group = null) {
     if (cast.ticks) {
       while (p.casting === cast && cast.done < cast.ticks && cast.t >= cast.total * (cast.done + 1) / cast.ticks - 1e-6) {
         const last = ++cast.done === cast.ticks;
-        if (cast.done === 1) resolve(cast.id, cast.target); else firing(last);
+        if (cast.done === 1) { resolve(cast.id, cast.target); continue; }
+        if (p.mana < cast.price) { p.casting = null; emit('msg', { text: 'Out of mana.' }); return; }
+        p.mana -= cast.price;
+        firing(last);
       }
       if (cast.done >= cast.ticks) p.casting = null;
       return;
@@ -2139,6 +2190,7 @@ function createSim(character, world = null, group = null) {
       const at = p.casting.target?.x !== undefined ? p.casting.target : p.target;
       if (at) { p.face = Math.atan2(at.x - p.x, at.z - p.z); return; }
     }
+    if (p.noTurn > 0) p.noTurn -= dt;
     if (!(p.lookT > 0)) return;
     p.lookT = Math.max(0, p.lookT - dt);
     p.face = p.lookAt;
@@ -2193,6 +2245,7 @@ function createSim(character, world = null, group = null) {
       p.hp = Math.min(s.maxHp, p.hp + p.hot.hps * dt);
       if ((p.hot.t -= dt) <= 0) p.hot = null;
     }
+    if (p.sparks && (p.chargeT -= dt) <= 0) p.sparks = p.charges = 0;
     p.shieldT -= dt;
     if (p.shieldT <= 0) {
       const wards = p.shield > 0 && p.wards?.length ? p.wards : null, left = p.shield;
@@ -2442,7 +2495,9 @@ function createSim(character, world = null, group = null) {
     for (const zone of busy) {
       if (DUNGEONS[zone] || !TILES.find(t => t.id === zone)?.levels) continue;
       const slot = shared.leads[zone] ||= { t: between2(PACK_TIMES.first), crew: null, age: 0 };
-      if (!slot.crew) { if ((slot.t -= dt) <= 0) gather(zone, slot); continue; }
+      // on the long road past 200, special packs gather twice as often for those walking it
+      const late = !slot.crew && present.some(a => a.c.level >= LATE_FROM && tileAt(a.p.x, a.p.z)?.id === zone);
+      if (!slot.crew) { if ((slot.t -= dt * (late ? 2 : 1)) <= 0) gather(zone, slot); continue; }
       const alive = slot.crew.filter(m => m.deadT <= 0 && m.pack);
       const leader = slot.crew[0];
       if (alive.some(m => m.angry)) slot.age = 0;

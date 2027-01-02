@@ -154,13 +154,18 @@ function belfryTick(m, inside, dt, group, adds = []) {
   const angleTo = a => Math.atan2(a.p.z - m.z, a.p.x - m.x);
   const live = shape => f.casts.some(c => c.shape === shape);
 
+  // what the great attacks of endfights.js work with
+  const ctx = { m, f, room, inside, group, adds, prey, say, cast, hit, drop: c => { const i = f.casts.indexOf(c); if (i >= 0) f.casts.splice(i, 1); } };
+
   // ---- the big one ----
   const threshold = [0.75, 0.5, 0.25][f.phase];
   if (threshold !== undefined && m.hp <= m.maxHp * threshold && !f.big) {
     const [big, call] = [].concat(BIG[kind][f.phase++]), shout = line => say(call || line);
     f.casts = []; f.volley = 0; f.quake = null; f.big = { name: big, t: 0 }; f.next = BELL_PAUSE;
     const centre = () => { m.x = room.x; m.z = room.z; };
-    if (big === 'whiteout') {
+    if (END_GREAT[big]) {
+      END_GREAT[big].start(Object.assign(ctx, { big: f.big, centre }));
+    } else if (big === 'whiteout') {
       const first = (Math.random() * 3) | 0, turn = Math.random() * TAU;
       const spots = room.theme ? [turn, turn + 2.3].map(a => ({ x: room.x + Math.cos(a) * 17, z: room.z + Math.sin(a) * 17 })) : [LAMPS[first], LAMPS[(first + 1) % 3]];
       cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.far, safe: spots.map(l => ({ x: l.x, z: l.z, r: WHITEOUT.safe })) });
@@ -247,8 +252,9 @@ function belfryTick(m, inside, dt, group, adds = []) {
       } else if (n % 2) cast('donut', rule.warn, { inner: 9, r: room.far, damage: rule.damage });
       else cast('slam', rule.warn, { r: 10, damage: rule.damage });
     }
+    END_GREAT[b.name]?.tick?.(Object.assign(ctx, { big: b }), dt);
     // it is over once nothing of it is left on the floor
-    const pending = b.waves > 0 || b.rings > 0 || f.tolls.length || ['haven', 'wall', 'beam', 'chain', 'tomb', 'soak', 'knell', 'crack'].some(live)
+    const pending = b.waves > 0 || b.rings > 0 || f.tolls.length || ['haven', 'wall', 'beam', 'chain', 'tomb', 'soak', 'knell', 'crack', ...Object.keys(END_CASTS)].some(live)
       || (!!DEEP_WAVES[b.name] && ['line', 'cone', 'slam', 'donut'].some(live));
     if (!pending && b.t > 1) { f.big = null; f.next = 1.5; }
   }
@@ -323,6 +329,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
       c.x = c.on.p.x; c.z = c.on.p.z;
     }
     c.t += dt;
+    if (END_CASTS[c.shape]) { END_CASTS[c.shape](c, ctx, dt); continue; }
     if (c.shape === 'chain') {
       const a = c.a.p, b = c.b.p;
       c.x = (a.x + b.x) / 2; c.z = (a.z + b.z) / 2;
@@ -444,7 +451,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
     if (k >= 1) f.dash = null;
     return true;
   }
-  const busy = f.casts.find(c => ['quake', 'line', 'cone', 'slam', 'donut', 'rings', 'beam', 'haven', 'knell', 'wall', 'soak', 'crack'].includes(c.shape));
+  const busy = f.casts.find(c => ['quake', 'line', 'cone', 'slam', 'donut', 'rings', 'beam', 'haven', 'knell', 'wall', 'soak', 'crack', 'avert', 'still', 'walk'].includes(c.shape));
   if (busy && (busy.shape === 'line' || busy.shape === 'cone' || busy.shape === 'beam') && !busy.cross && !busy.lanes) m.face = Math.atan2(Math.cos(busy.angle), Math.sin(busy.angle));
   return !!busy || !!f.tolls.length || f.big?.name === 'avalanche';
 }

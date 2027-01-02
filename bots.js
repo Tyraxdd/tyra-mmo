@@ -7,6 +7,7 @@ function use(bot, sk, target) {
   const { sim } = bot, p = sim.player, c = sim.character;
   const info = sim.skillInfo(sk.id);
   if (p.cds[sk.id] > 0 || p.mana < info.cost) return false;
+  if (sk.needs && (p.charges || 0) < sk.needs) return false;
   if (target && (sk.kind === 'damage' || sk.atTarget) && dist(p, target) - target.def.size * 0.5 > sk.range) return false;
   if (target && (sk.kind === 'damage' || sk.atTarget) && !sim.sees(target)) return false;
   c.bar[0] = sk.id;
@@ -103,8 +104,8 @@ function createParty(level = BOT_LEVEL) {
     }
     // strongest ready attack
     // (long casts are saved for targets with plenty of health left)
-    const quick = sk => sim.skillInfo(sk.id).castTime <= 1.3 || (enemies.length === 1 && target.hp > target.maxHp * 0.9);
-    for (const sk of of('damage').filter(quick).sort((a, b) => b.cd - a.cd || b.base - a.base)) if (use(bot, sk, target)) return true;
+    const quick = sk => sk.channel || sim.skillInfo(sk.id).castTime <= 1.3 || (enemies.length === 1 && target.hp > target.maxHp * 0.9);
+    for (const sk of of('damage').filter(quick).sort((a, b) => !!b.spends - !!a.spends || b.cd - a.cd || b.base - a.base)) if (use(bot, sk, target)) return true;
     return false;
   }
 
@@ -477,6 +478,36 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
     const round = Math.PI * 2, wrap = a => ((a % round) + round * 1.5) % round - Math.PI;
     const polar = (c, angle, radius) => ({ x: c.x + Math.cos(angle) * radius, z: c.z + Math.sin(angle) * radius });
     const angleOf = (c, e) => Math.atan2(e.z - c.z, e.x - c.x);
+    // ---- the attacks of the last six dungeons ----
+    // stillness: stop before the floor turns white, and stay stopped
+    const still = f.casts.find(c => c.shape === 'still' && c.t > c.warn - 0.5);
+    if (still) return { at: p, near: 99, hold: true };
+    // the eye: stop casting in good time, and turn away
+    const eye = f.casts.find(c => c.shape === 'avert' && c.total - c.t < 2.2);
+    if (eye) return { at: p, near: 99, hold: true, away: eye };
+    const mark = f.casts.find(c => c.shape === 'mark' && c.on.p === p);
+    if (mark) return { at: mark.to, near: mark.to.r - 2 };
+    const walk = seen.find(c => c.shape === 'walk');
+    if (walk) return { at: { x: walk.x, z: walk.z }, near: walk.r - 3 };
+    const hunted = seen.find(c => c.shape === 'hunt' && c.on.p === p);
+    if (hunted) {      // round the hall, away from it, whichever way opens the gap
+      const mine = angleOf(room, p), way = wrap(angleOf(room, hunted) - mine) > 0 ? -1 : 1;
+      return { at: inCircle(boss, polar(room, mine + way * 0.7, room.r - 9), 3), near: 0.5 };
+    }
+    const hunter = seen.find(c => c.shape === 'hunt' && dist(p, c) < c.r + 2);
+    if (hunter) return { at: inCircle(boss, polar(hunter, angleOf(hunter, p), hunter.r + 3), 2), near: 0.5 };
+    const orbs = seen.filter(c => c.shape === 'orb');
+    if (orbs.length) {
+      // each orb is one bot's to catch, the nearest free one
+      for (const c of orbs) {
+        if (c.taker && alive(c.taker)) continue;
+        const free = (auto ? everyone() : bots).filter(b => alive(b) && !orbs.some(o => o.taker === b));
+        const taker = free.sort((a, b) => dist(a.sim.player, c) - dist(b.sim.player, c))[0];
+        if (taker) Object.defineProperty(c, 'taker', { value: taker, writable: true, configurable: true });
+      }
+      const mine = orbs.find(c => c.taker === bot);
+      if (mine) return { at: { x: mine.x, z: mine.z }, near: 0.5 };
+    }
     const haven = seen.find(c => c.shape === 'haven');
     if (haven) return { at: [...haven.safe].sort((a, b) => dist(p, a) - dist(p, b))[0], near: 2.5 };
     // the wall that reaches you next
@@ -588,6 +619,10 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
       const escape = dodgeSpot(bot, boss);
       if (escape) {
         if (escape.late) sim.dodge();
+        if (escape.hold) {       // not a step and not a spell until it has passed
+          if (escape.away) p.face = Math.atan2(p.x - escape.away.x, p.z - escape.away.z);
+          return sim.setDir(null);
+        }
         if (dist(p, escape.at) <= escape.near) { sim.setDir(null); if (!p.casting) fight(bot, prey, swarm); return; }
         return go(bot, escape.at, escape.near);
       }

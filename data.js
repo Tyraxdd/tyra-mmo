@@ -2,7 +2,7 @@
 'use strict';
 
 const MOB_RATE = { hp: 1.8, dmg: 1.55, marked: 1.19 };   // hp: on every monster's health except dungeon bosses' (tuning.json can change it live). dmg: on blows in the open world; marked: on champions' and elites' warned attacks
-const MAX_LEVEL = 150;    // the finished game goes to 250; this is what is designed so far
+const MAX_LEVEL = 250;
 // The share of an ordinary hit that armor takes off. Past 50 it takes more armor for the same, or nothing would hurt.
 const armorCut = (armor, level) => armor / (armor + 40 + Math.max(0, level - 50) * 0.8);
 const BAG_SIZE = 36;
@@ -39,7 +39,9 @@ const SLOW_FROM = 30, SLOW_BY = 1.4;
 const XP_RATE = 0.85;     // share of all experience earned that you get
 const IGNITE_SECS = 10;   // every burn the wizard starts runs this long; a new one adds to what is left
 const FAR_GAP = 20;       // monsters this many levels above or below you are poor experience (see reward in sim.js)
-const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1));
+// The last fifty levels are a long road: each asks for a quarter more again.
+const LATE_FROM = 200, LATE_BY = 1.25;
+const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1) * (level >= LATE_FROM ? LATE_BY : 1));
 
 // kind: damage | aoe | heal | groupheal | taunt | shield
 // Area attacks unlock at levels 24-30: the early game is about killing one monster at a time.
@@ -75,21 +77,21 @@ const CLASSES = {
       skill('frostbolt', 'Frostbolt', 'damage', 1, 0, 11, 1.35, 0.27, 'A shard of ice that slows the target.', [
         sub('swift', 'Quick Ice', 'Cast time 25% shorter.', { castMult: 0.75 }),
         sub('hot', 'Deep Chill', '+40% damage.', { mult: 1.4 })], { slow: 3 }),
-      skill('blast', 'Arcane Blast', 'damage', 1, 0, 11, 2.8, 0.55, 'A heavy, costly burst of raw magic.', [
-        sub('swift', 'Swift Cast', 'Cast time 25% shorter.', { castMult: 0.75 }),
-        sub('hot', 'Overcharge', '+40% damage.', { mult: 1.4 })], { instantHit: true }),
+      skill('missiles', 'Arcane Missiles', 'damage', 1, 0, 11, 2.4, 0.44, 'Channeled: 5 missiles over the cast. Every third missile gives an Arcane Charge (3 at most, lost after 15s). You walk at 60% speed while channelling. Each missile costs 5% of your mana.', [
+        sub('swift', 'Rapid Fire', 'Cast time 25% shorter.', { castMult: 0.75 }),
+        sub('hot', 'Empowered', '+35% damage.', { mult: 1.35 })], { channel: 5, walk: 0.6, sparks: 1, costPct: 25 }),
       skill('bolt', 'Fireball', 'damage', 1, 0, 11, 1.5, 0.3, 'Throws a ball of fire.', [
         sub('swift', 'Quick Flame', 'Cast time 25% shorter.', { castMult: 0.75 }),
         sub('hot', 'White Heat', '+40% damage.', { mult: 1.4 })]),
       skill('fireblast', 'Fire Blast', 'damage', 5, 8, 11, 1.8, 0.35, 'An instant burst of flame. Usable on the move.', [
         sub('quick', 'Flashpoint', 'Cooldown 35% shorter.', { cdMult: 0.65 }),
         sub('exec', 'Cinder', 'Double damage below 35% health.', { execute: 2 })]),
+      skill('barrage', 'Arcane Barrage', 'damage', 5, 0, 12, 3.75, 0.7, 'Instant. Needs all 3 Arcane Charges and spends them, giving back 15% of your mana.', [
+        sub('quick', 'Rapid', 'Cooldown 35% shorter.', { cdMult: 0.65 }),
+        sub('hot', 'Dense', '+40% damage.', { mult: 1.4 })], { needs: 3, spends: true }),
       skill('barrier', 'Ice Barrier', 'shield', 10, 20, 0, 45, 22, 'A shell of ice that absorbs damage for 8s.', [
         sub('quick', 'Cold Focus', 'Cooldown 30% shorter.', { cdMult: 0.7 }),
         sub('bulk', 'Thick Ice', '+50% shield strength.', { mult: 1.5 })]),
-      skill('missiles', 'Arcane Missiles', 'damage', 10, 6, 11, 3, 0.55, 'Channeled: fires 5 arcane missiles over the cast. Break off early and you keep only those already fired.', [
-        sub('swift', 'Rapid Fire', 'Cast time 25% shorter.', { castMult: 0.75 }),
-        sub('hot', 'Empowered', '+35% damage.', { mult: 1.35 })], { channel: 5 }),
       skill('pyro', 'Pyroblast', 'damage', 15, 12, 12, 5.5, 1, 'A slow, enormous fireball.', [
         sub('swift', 'Kindled', 'Cast time 25% shorter.', { castMult: 0.75 }),
         sub('hot', 'Inferno', '+30% damage.', { mult: 1.3 })]),
@@ -108,25 +110,22 @@ const CLASSES = {
       skill('nova', 'Flame Nova', 'aoe', 30, 8, 0, 1.25, 0.25, 'A ring of fire around you.', [
         sub('wide', 'Wildfire', 'Larger radius.', { radiusAdd: 2.5 }),
         sub('quick', 'Kindling', 'Cooldown 35% shorter.', { cdMult: 0.65 })], { radius: 4.5 }),
-      skill('explosion', 'Arcane Explosion', 'aoe', 35, 4, 0, 0.9, 0.18, 'An instant blast all around you.', [
+      skill('explosion', 'Arcane Explosion', 'aoe', 35, 4, 0, 0.9, 0.18, 'An instant blast all around you. Gives an Arcane Charge if it hits anything.', [
         sub('wide', 'Shockwave', 'Larger radius.', { radiusAdd: 2 }),
-        sub('quick', 'Pulse', 'Cooldown 40% shorter.', { cdMult: 0.6 })], { radius: 5 }),
+        sub('quick', 'Pulse', 'Cooldown 40% shorter.', { cdMult: 0.6 })], { radius: 5, chargeHits: 1 }),
       skill('frostnova', 'Frost Nova', 'aoe', 40, 20, 0, 0.5, 0.1, 'Freezes monsters around you in place for 4s.', [
         sub('wide', 'Permafrost', 'Larger radius.', { radiusAdd: 2.5 }),
         sub('quick', 'Cold Snap', 'Cooldown 35% shorter.', { cdMult: 0.65 })], { radius: 5.5, freeze: 4 }),
       skill('firestorm', 'Firestorm', 'aoe', 45, 14, 12, 2.6, 0.45, 'Fire rains on your target and all around it.', [
         sub('wide', 'Conflagration', 'Larger radius.', { radiusAdd: 2 }),
         sub('hot', 'Searing', '+35% damage.', { mult: 1.35 })], { radius: 5.5, atTarget: true }),
-      skill('surge', 'Arcane Surge', 'damage', 50, 45, 12, 10, 1.8, 'Your strongest single blow.', [
+      skill('surge', 'Arcane Surge', 'damage', 50, 45, 12, 10, 1.8, 'Your strongest single blow. Fills your Arcane Charges.', [
         sub('quick', 'Recharge', 'Cooldown 30% shorter.', { cdMult: 0.7 }),
-        sub('exec', 'Annihilate', 'Double damage below 35% health.', { execute: 2 })]),
+        sub('exec', 'Annihilate', 'Double damage below 35% health.', { execute: 2 })], { fills: true }),
       // unlocked by talents
       skill('orb', 'Frozen Orb', 'aoe', 25, 18, 12, 2, 0.35, 'An orb of ice flies out, stops at the first enemy and fires ice chunks that slow.', [
         sub('wide', 'Great Orb', 'Larger radius.', { radiusAdd: 2 }),
         sub('quick', 'Spinning', 'Cooldown 30% shorter.', { cdMult: 0.7 })], { radius: 5, atTarget: true, slow: 4, orb: { time: 4, every: 0.5, share: 0.18 } }),
-      skill('barrage', 'Arcane Barrage', 'damage', 10, 6, 12, 1.6, 0.3, 'An instant volley of arcane force.', [
-        sub('quick', 'Rapid', 'Cooldown 35% shorter.', { cdMult: 0.65 }),
-        sub('hot', 'Dense', '+40% damage.', { mult: 1.4 })]),
       skill('lance', 'Sun Lance', 'damage', 3, 9, 13, 2.8, 0.55, 'A very hard hit.', [
         sub('exec', 'Finisher', 'Double damage below 35% health.', { execute: 2 }),
         sub('quick', 'Swift Lance', 'Cooldown 30% shorter.', { cdMult: 0.7 })]),
@@ -330,8 +329,10 @@ const DODGE_SAFE = 0.4;     // seconds you cannot be hit
 const DODGE_RECHARGE = 6;   // seconds to get one stamina charge back
 const CHASE_PACE = 0.8;    // how fast monsters give chase, against the speeds in MONSTERS
 const GCD = 0.5; // global cooldown in seconds, started by every spell press
+// The wizard's Arcane Charges: missiles build them, the barrage spends them.
+const CHARGE_MAX = 3, CHARGE_LAST = 15, CHARGE_SPARKS = 3, CHARGE_MANA = 5;     // sparks (missiles) to a charge; % mana back per charge spent
 // Seconds to cast. Spells not listed are instant. Lowered by cast speed.
-const CAST_TIME = { bolt: 1, frostbolt: 1.2, blast: 1.8, smite: 1, mend: 1.5, shadow: 1.2, missiles: 2, pyro: 3.5, blizzard: 2, firestorm: 2.5, surge: 3, imp: 2, demon: 3, reaver: 3 };
+const CAST_TIME = { bolt: 1, frostbolt: 1.2, smite: 1, mend: 1.5, shadow: 1.2, missiles: 2, pyro: 3.5, blizzard: 2, firestorm: 2.5, surge: 3, imp: 2, demon: 3, reaver: 3 };
 
 // Mana: every spell costs some, and it only comes back through regeneration.
 const manaMax = level => 100 + (level - 1) * 6;
@@ -339,9 +340,9 @@ const manaRegen = level => 5 + (level - 1) * 0.3;   // per second
 const REST_AFTER = 4, REST_MANA = 3;               // seconds out of a fight before mana starts to flow back this many times faster
 const MANA_COST = {
   strike: 9, taunt: 10, whirl: 30, wall: 25,
-  bolt: 12, frostbolt: 14, blast: 24, lance: 30, nova: 35, meteor: 45,
+  bolt: 12, frostbolt: 14, lance: 30, nova: 35, meteor: 45,
   cleave: 9, stab: 9, shadow: 13, staff: 10,
-  frostwave: 24, orb: 45, barrage: 18, fireblast: 20, barrier: 30, missiles: 30, pyro: 45, icelance: 14, blink: 15, blizzard: 50, explosion: 30,
+  frostwave: 24, orb: 45, barrage: 0, fireblast: 20, barrier: 30, pyro: 45, icelance: 14, blink: 15, blizzard: 50, explosion: 30,
   frostnova: 30, firestorm: 55, surge: 70,
   smite: 11, mend: 22, bloom: 35, aegis: 25,
 };

@@ -65,6 +65,10 @@ function questList(classId) {
     ['A king in the Tomb of Sands has refused to finish dying for four thousand years, and lately he has been getting up.', 'Take a group into his tomb: past Khepra and the Vizier to the Sun King himself.'],
     'Go in by the door beside me and, with a group of four, defeat Khepra, Vizier Ammun and the Sun King in one visit.',
     'He has finally set. I expect tomorrow to be pleasantly dim.');
+  for (const d of END_DEEPS) {
+    const [title, offer, doing, done] = d.story;
+    dive(d.id, title, d.id, d.level, d.rooms.map(r => r[0]), offer, doing, done);
+  }
   for (const q of list) {
     q.coins *= coinsFor(q.worth || q.level || 1);
     q.xp *= QUEST_XP;

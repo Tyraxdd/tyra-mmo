@@ -53,7 +53,7 @@ const SPELL_PATHS = {
   ],
   warrior: [
     ['throwaxe', 'Blade Throw', 'damage', 1, 6, 9, 1.5, 0.3, '🗡️', 8, 0, 'Throws a blade to start a pull.'],
-    ['leap', 'Heroic Leap', 'blink', 1, 10, 0, 11, 0, '🦘', 10, 0, 'Jump onto your target, ready to start spinning.', { rush: true, hit: 1, hitRadius: 3.5, fx: 'clap', hop: 3 }],
+    ['leap', 'Heroic Leap', 'blink', 1, 10, 0, 11, 0, '🦘', 10, 0, 'Leap to the spot you aim at and strike all around where you land, ready to start spinning.', { aimed: true, rush: true, hit: 1, hitRadius: 3.5, fx: 'clap', hop: 3 }],
     ['thirst', 'Red Feast', 'damage', 10, 8, 2.8, 2.5, 0.47, '🩸', 20, 0, 'Heals you for 40% of the damage.', { leech: 0.4 }],
     ['shout', 'War Cry', 'taunt', 15, 10, 0, 0, 0, '📣', 10, 0, 'Draws nearby monsters to you.', { radius: 7 }],
     ['cyclone', 'Blade Cyclone', 'aoe', 20, 0, 0, 1.1, 0.22, '🌀', 30, 0, 'Spin through everything around you.', { radius: 4.5, spin: true }],

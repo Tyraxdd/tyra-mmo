@@ -162,6 +162,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   marked `crew` in `zones.js` (`pack` also makes them fight as one).
 - Molten Ground (`reach`) widens every wizard area: `reach()` in `sim.js`, `x.wide` in `subkit.js`. A new area effect must
   add it.
+- Enemy models (2027-01-02) are built by `dev/enemies.py` (boars and beetles too, no longer code-built in `art.js`).
+  A new creature needs a line in `monsterlooks.js`, which gives each name its own set of parts.
 - `XP_RATE` (`data.js`) scales all experience earned (0.85 for now). Zone kill quests ask for 50 monsters.
   `dev/` is not in the repo: after changing `dev/leveler.js`, copy it to `C:\Users\user\TyraServer\game\dev\`.
 - Options > Game > "Run into range to cast" (`settings.approach`, off by default): the screen walks you (`approach` in `view.js`).
@@ -179,3 +181,11 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - A talent proc makes its spell instant and free of cooldown (`rollProcs`); its bar button glows.
 - You walk at `CAST_WALK` (30%) while casting, facing your target; moving never cancels a cast, a dodge or a jump does until `CAST_SAFE`
   (93%, marked on the cast bar). The server allows full speed for `CAST_GRACE` after a cast begins.
+- Levels 150-250: zones in `endlands.js`, dungeons in `enddeeps.js` (every 20 levels, last at 240) with mechanics in
+  `endfights.js`; from 200 each level asks 25% more XP (`LATE_FROM`). New biomes and dungeons need a sky mood (`camera.js`)
+  and a loading scene (`loading.js`).
+- Gear of level 150 and up is six sets (`END_SETS` in `gear.js`) with their own weapons, off-hands and armor ornaments,
+  made in Blender (`dev/endgear.py`).
+- Arcane wizard: Arcane Missiles (level 1) is channelled while walking at 60% and costs 5% mana a missile; every third
+  missile gives an Arcane Charge (3 at most), which Arcane Barrage spends. Arcane Blast is gone.
+- Options > Game > "Movement skills go towards the mouse"; Heroic Leap lands on the spot you aim at.

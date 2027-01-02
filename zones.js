@@ -14,6 +14,10 @@ const BIOME_LOOK = [
   { ground: [0xe8c47a, 0xdcb46a, 0xd0a45c], around: 0xc89c58 },     // the Desert
   { ground: [0x6c7a44, 0x606e3c, 0x546234], around: 0x3e4a2c },     // the Swamp
   { ground: [0x7a90c0, 0x6c80b0, 0x5e70a0], around: 0x384468 },     // the Crystal Caves
+  { ground: [0x6a4440, 0x5c3a38, 0x503232], around: 0x2a1614 },     // the Volcanic Waste
+  { ground: [0xa8c890, 0x9cc0a0, 0x90b4ac], around: 0x8cc0e8 },     // the Sky Isles
+  { ground: [0x4c4460, 0x423a56, 0x38304c], around: 0x18121f },     // the Shadowlands
+  { ground: [0x4a2a34, 0x40222e, 0x361c28], around: 0x0e050a },     // the Abyss
 ];
 const SPAWNS = [];        // [type, level, x, z, extra]
 const RANGED_REACH = 9;   // how far ranged monsters attack from
@@ -89,7 +93,7 @@ ZONE_NAMES.forEach((name, n) => {
   const leaders = mine.filter(s => s[0] === types[2] && !s[4]?.pack && !s[4]?.keen), chosen = leaders[(leaders.length / 2) | 0];
   if (chosen) chosen[4] = { ...chosen[4], champion: ZONE_MOBS[n][3] };
   SPAWNS.push(...mine);
-  const trees = [], wanted = [130, 90, 45, 40, 28, 18, 60, 22][biome];
+  const trees = [], wanted = [130, 90, 45, 40, 28, 18, 60, 22, 24, 55, 50, 20][biome];
   for (let i = 0; i < 900 && trees.length < wanted; i++) {
     const dz = (rand() * 2 - 1) * (apothem - 8), x = (rand() * 2 - 1) * halfWidth(dz);
     if (Math.abs(x) < 9 || Math.hypot(x - 8, dz) < 16 || nearLandmark(x, tile.z + dz, 2)) continue;

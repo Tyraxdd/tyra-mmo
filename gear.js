@@ -40,18 +40,33 @@ for (const [pick, path] of Object.entries(OWN_SHAPES)) { ICON_PATHS['own-' + pic
 // the same piece always draws the same way
 const lookOf = item => [...(item.name + JSON.stringify(item.stats) + item.level)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3;
 
+// From level 150 gear is made of six sets, each with shapes of its own (people.js draws them, endgear.py makes them).
+// A dungeon's boss pieces are their dungeon's set; other gear goes by its level. `cloth` and `metal` colour the armor.
+const END_SETS = {
+  mire:     { from: 150, cloth: 0x2a5a3a, metal: 0x8fae62, light: 0x7affb0, dim: 0x06180e },
+  prism:    { from: 160, cloth: 0x4a4a9a, metal: 0xdfe8ff, light: 0x7ae8ff, dim: 0x141028 },
+  caldera:  { from: 180, cloth: 0x3a2a2c, metal: 0xd8581a, light: 0xff8a10, dim: 0x241004 },
+  storm:    { from: 200, cloth: 0x3a5aa0, metal: 0xf0f4ff, light: 0x8ad8ff, dim: 0x101828 },
+  eclipse:  { from: 220, cloth: 0x2a1848, metal: 0xb8a0d8, light: 0xc860ff, dim: 0x180828 },
+  voidking: { from: 240, cloth: 0x3a0a14, metal: 0xd8b890, light: 0xff2848, dim: 0x200408 },
+};
+const endSet = item => !item ? null : END_SETS[item.skin] ? item.skin
+  : !item.skin && item.level >= END_SETS.mire.from ? Object.keys(END_SETS).filter(k => item.level >= END_SETS[k].from).pop() : null;
+
 // [main, shade, trim] for the Hive bosses' own pieces
 const HIVE_ART = { brood: ['#e8900f', '#2a1c14', '#ffd34a'], queen: ['#ffc51f', '#8a5a12', '#fff2a8'],
   frost: ['#6faee0', '#1c3350', '#e0a85a'], bell: ['#cfe8ff', '#5a6a9c', '#f0c060'],
   forge: ['#d8742c', '#2a2326', '#ffc43a'], crown: ['#7a4ac8', '#2a1e4a', '#f0d080'],
-  abyss: ['#1c2a5a', '#0c1024', '#40e0ff'], sun: ['#1c48b8', '#b07828', '#ffc83a'] };
+  abyss: ['#1c2a5a', '#0c1024', '#40e0ff'], sun: ['#1c48b8', '#b07828', '#ffc83a'],
+  mire: ['#3fae7a', '#2a4a34', '#b8f0a0'], prism: ['#8a6ae0', '#2a2458', '#a0f0ff'], caldera: ['#d8481a', '#2c2226', '#ffc040'],
+  storm: ['#4a78d0', '#24345a', '#fff890'], eclipse: ['#6a28b8', '#1c1030', '#e0a0ff'], voidking: ['#8a1028', '#1c080e', '#ff8090'] };
 // tile colours by rarity: [centre, edge, frame]. A dungeon's own pieces keep their set's colour on the shape only.
 const GEAR_TILES = { common: ['#55575a', '#17181a', '#a8aaae'], rare: ['#2a5c9e', '#081630', '#4fa8ff'], epic: ['#6a329c', '#1a0a30', '#d07bff'], legendary: ['#b0560c', '#301404', '#ff9a2e'] };
 
 function gearIcon(slot, item, classId) {
   const forClass = item?.forClass || classId;
   const look = item ? lookOf(item) : 0;
-  const hive = item?.skin && HIVE_ART[item.skin];
+  const hive = HIVE_ART[endSet(item) || item?.skin];
   const [centre, edge, frame] = GEAR_TILES[item?.rarity || 'common'];
   const last = item ? item.name.split(' ').pop() : '';
   let key, material = 'metal';

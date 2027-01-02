@@ -145,6 +145,8 @@ function subKit(d, cast) {
     bleed: amount => { p.hp = Math.max(1, p.hp - Math.round(amount)); },
     mana: pct => { p.mana = Math.min(d.manaMax(), p.mana + d.manaMax() * pct / 100); },
     giveMana: (a, pct) => { const most = manaMax(a.c.level); a.p.mana = Math.min(most, a.p.mana + most * pct / 100); },
+    charge: n => d.charge(n),      // Arcane Charges
+    spark: n => d.spark(n),        // and the thirds of one
     spend(amount) { const spent = Math.min(p.mana, amount); p.mana -= spent; return spent; },
     refund: share => { p.cds[id] = (p.cds[id] || 0) * share; },
     ready: () => { p.cds[id] = 0; },
