@@ -153,7 +153,7 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('battery', 'Arcane Battery', 'Your next Arcane spell deals 25% more damage.', { hit: x => { if (once(x)) x.empower('arcane', 0.25); } }),
     ],
     bolt: [
-      S('breath', "Dragon's Breath", 'A line of fire to the target deals 40% of your power each second for 4s.', { land: (x, at) => x.trail(x.p, at, 1.2, 4, x.power * 0.4) }),
+      S('breath', "Dragon's Breath", 'A line of fire to the target deals 40% of your power each second for 4s. Up to 3 lines burn at once.', { land: (x, at) => x.trail(x.p, at, 1.2, 4, x.power * 0.4, 3) }),
       S('starter', 'Firestarter', 'Crits set enemies within 4.5m on fire for 50% damage over 4s.', { hit: (x, m, done, was) => { if (x.crit) for (const o of x.foes(m, 4.5)) x.burn(o, x.blow * 0.5, 4); } }),
       S('molten', 'Molten Impact', '40% more damage to champions, bosses, special foes and shelled or shielded enemies.', { bonus: (x, m) => big(m) || m.shell > 0 ? 0.4 : 0 }),
       S('ignition', 'Ignition Point', 'Burns for 40% over 4s. A target already burning also explodes: 40% within 3.5m.', { hit: (x, m, done, was) => { if (was.burnt) x.burst(m, 3.5, x.blow * 0.4); x.burn(m, x.blow * 0.4, 4); } }),
@@ -184,7 +184,7 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('focused', 'Focused Barrage', '30% more damage if no other enemy is within 5m of the target.', { bonus: (x, m) => x.foes(m, 5).length < 2 ? 0.3 : 0 }),
       S('cascade', 'Mana Cascade', 'Your next spell costs 50% less mana.', { hit: x => { x.p.discount = 0.5; } }),
       S('pursuit', 'Arcane Pursuit', 'A kill sends a missile to another enemy within 10m for 80% damage.', { hit: (x, m) => { if (m.hp <= 0) { const o = x.others(m, 10, 1)[0]; if (o) x.bolt(m, o, 0.25, () => x.dmg(o, x.blow * 0.8)); } } }),
-      S('disruption', 'Disruption', "Delays the target's next attack by 2s.", { hit: (x, m) => x.stagger(m, 2) }),
+      S('disruption', 'Disruption', "Delays the target's next attack by 2s.", { hit: (x, m) => { if (!x.d.stunned) { x.d.stunned = true; x.stagger(m, 2); } } }),
       S('volley', 'Overwhelming Volley', 'One more missile 0.5s later for 70% damage.', { land: x => { const m = x.foe; if (m) x.later(0.5, () => { if (m.hp > 0) x.bolt(x.p, m, 0.25, () => x.dmg(m, x.blow * 0.7)); }); } }),
     ],
     barrage: [

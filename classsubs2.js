@@ -465,6 +465,13 @@
       S('iron', 'Iron Hide', 'It takes 30% less damage.', { cast: x => x.pet('iron', { tough: 0.3 }) }),
       S('devourer', 'Soul Devourer', 'It heals 4% of its health with each blow, and 25% on a kill.', { cast: x => x.pet('devour', { hit: (m, dmg, pet) => { pet.hp = Math.min(pet.maxHp, pet.hp + pet.maxHp * (m.hp <= 0 ? 0.25 : 0.04)); } }) }),
     ],
+    reaver: [
+      S('wide', 'Wide Swings', 'Each swing also cuts up to 3 other enemies within 3.5m for 70% of the damage.', { cast: x => x.pet('wide', { hit: (m, dmg) => { for (const o of x.others(m, 3.5, 3)) x.dmg(o, dmg * 0.7); } }) }),
+      S('headsman', 'Headsman', '80% more damage to enemies below 30% health.', { cast: x => x.pet('headsman', { hit: (m, dmg) => { if (m.hp > 0 && m.hp < m.maxHp * 0.3) x.dmg(m, dmg * 0.8); } }) }),
+      S('rend', 'Rending Axe', 'Each swing leaves a wound that takes 40% of the blow again over 3s.', { cast: x => x.pet('rend', { hit: (m, dmg) => { if (m.hp > 0) x.burn(m, dmg * 0.4, 3); } }) }),
+      S('rush', 'Bloodrush', 'A kill by its axe makes it swing 40% faster for 6s.', { cast: x => x.pet('rush', { hit: m => { if (m.hp <= 0) x.pet('rushing', { speed: 0.6 }, 6); } }) }),
+      S('quake', 'Earthsplitter', 'Every third swing splits the ground: 90% damage to every enemy within 4m, and their next attacks come 1s later.', { cast: x => x.pet('quake', { quake: true, hit: (m, dmg, pet) => { if (pet.hits % 3 === 0) x.burst(m, 4, dmg * 0.9, o => x.stagger(o, 1)); } }) }),
+    ],
     voidbolt: [
       passes('rending', 'Rending Lance', 'Pierces everything in its path.'),
       second('echo', 'Hollow Echo', 0.45, 'A second strike follows for 45% damage.'),

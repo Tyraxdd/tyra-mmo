@@ -987,7 +987,7 @@ function keepShaders(THREE) {
     if (petView && petView.userData.type !== pet?.type) { scene.remove(petView); petView = null; }
     if (pet) {
       if (!petView) { petView = art.makePet(pet.type); petView.userData.type = pet.type; }
-      walkPet(petView, pet, sim.player, time);
+      walkPet(petView, pet, sim.player);
       art.animatePet(petView, time, pet);
     }
     // the second imp, a little smaller, keeps to the other side of you
@@ -995,7 +995,7 @@ function keepShaders(THREE) {
     if (twinView && !twin) { scene.remove(twinView); twinView = null; }
     if (twin) {
       if (!twinView) { twinView = art.makePet(twin.type); twinView.scale.multiplyScalar(0.85); }
-      walkPet(twinView, twin, { x: sim.player.x + 1.9, z: sim.player.z + 0.8 }, time);
+      walkPet(twinView, twin, { x: sim.player.x + 1.9, z: sim.player.z + 0.8 });
       art.animatePet(twinView, time + 0.4, twin);
     }
     if (!hero) return;
@@ -1200,6 +1200,12 @@ function keepShaders(THREE) {
       fx.swipe(ev);
     } else if (ev.type === 'bolt') {
       fx.bolt(ev);
+    } else if (ev.type === 'petblow') {
+      const reaver = ev.pet === 'reaver';
+      spellFx.swipe({ x: ev.x, z: ev.z, from: ev.from, heavy: reaver, classId: 'warrior', turn: false });
+      spellFx.impact(reaver ? 'fire' : 'shadow', { x: ev.x, z: ev.z }, ev.big ? 1.8 : reaver ? 0.8 : 0.55);
+      const far = Math.hypot(ev.x - sim.player.x, ev.z - sim.player.z);
+      if (far < 30) sound.play(ev.big ? 'rumble' : 'thud', (1 - far / 30) * (reaver ? 0.9 : 0.6));
     } else if (ev.type === 'land') {
       fx.land(ev);
     } else if (ev.type === 'cast') {
@@ -1479,7 +1485,8 @@ function keepShaders(THREE) {
   addEventListener('keydown', e => { if (e.key === 'Alt' && behind()) { e.preventDefault(); freed = true; } });
   addEventListener('keyup', e => { if (e.key === 'Alt' && behind()) { e.preventDefault(); freed = false; } });
   addEventListener('blur', () => { freed = false; });
-  renderer.domElement.addEventListener('pointerdown', () => {
+  renderer.domElement.addEventListener('pointerdown', e => {
+    if (e.button > 2) return;
     wasFree = !rig.locked();
     if (wasFree && wantsMouse()) rig.lock();
   });
@@ -1546,10 +1553,37 @@ function keepShaders(THREE) {
     const id = sim.character.bar[slot];
     if (!id) return;
     const info = sim.skillInfo(id);
-    if (behind() || !info.sk.atTarget || !info.rank) { stopAiming(); return sim.cast(slot, true); }
+    chase = null;
+    if (behind() || !info.sk.atTarget || !info.rank) {
+      stopAiming();
+      const far = settings.approach && sim.farFrom(slot);
+      if (far) { chase = { slot, m: far, at: null, stuck: 0 }; return; }
+      return sim.cast(slot, true);
+    }
     aiming = aiming === slot ? null : slot;
   }
   pressSlot = slot => slotPressed(slot);
+  // ---- running into range (an option) ----
+  // You run at your target until the spell reaches, then it is cast. Any step of your own calls it off.
+  let chase = null;
+  function approach(own, dt) {
+    const p = sim.player, { slot, m } = chase, id = sim.character.bar[slot];
+    if (own || !id || !settings.approach || p.target !== m || m.deadT > 0 || p.deadT > 0 || p.travel || p.rooted > 0 || p.casting) { chase = null; return own; }
+    if (sim.inReach(m, sim.skillInfo(id).sk.range)) {
+      if (p.gcd > 0) return null;          // stand and wait out the last spell
+      chase = null;
+      sim.setDir(null);
+      sim.cast(slot, true);
+      return null;
+    }
+    // something in the way: give up rather than run on the spot
+    const moved = chase.at ? Math.hypot(p.x - chase.at.x, p.z - chase.at.z) : 1;
+    chase.stuck = moved < sim.runSpeed() * dt * 0.3 ? chase.stuck + dt : 0;
+    chase.at = { x: p.x, z: p.z };
+    if (chase.stuck > 0.6) { chase = null; return null; }
+    p.face = Math.atan2(m.x - p.x, m.z - p.z);
+    return { x: Math.sin(p.face), z: Math.cos(p.face) };
+  }
   function syncAim() {
     const id = aiming !== null && sim ? sim.character.bar[aiming] : null;
     if (aiming !== null && (!id || behind() || watch.on || sim.player.deadT > 0 || sim.player.travel || hud.openPanel())) stopAiming();
@@ -1651,36 +1685,34 @@ function keepShaders(THREE) {
   }
   // Your summoned pet. Beside you it is walked by your own screen, after where you are drawn; in a fight it glides from
   // one word of the rules to the next, so online it never moves in jerks.
-  function walkPet(view, pet, owner, time) {
+  // The minion as it is drawn: one spring carries it both behind you and into a fight, so it never jumps from one to
+  // the other, and the steps the server sends are smoothed over.
+  function walkPet(view, pet, owner) {
     const me = view.userData, now = performance.now() / 1000, dt = Math.min(0.1, now - (me.last ?? now));
     me.last = now;
-    if (me.x === undefined || Math.hypot(pet.x - me.x, pet.z - me.z) > 12 && pet.fighting || Math.hypot(owner.x - me.x, owner.z - me.z) > 30) {
-      Object.assign(me, { x: pet.x, z: pet.z, face: pet.face, toX: undefined });
+    if (me.x === undefined || Math.hypot(owner.x - me.x, owner.z - me.z) > 30) {
+      Object.assign(me, { x: pet.x, z: pet.z, vx: 0, vz: 0, face: pet.face });
     }
-    const was = { x: me.x, z: me.z };
-    if (pet.fighting) {
-      if (pet.x !== me.toX || pet.z !== me.toZ) {
-        const span = Math.max(0.03, Math.min(0.25, now - (me.heard ?? now)));
-        Object.assign(me, { fromX: me.x, fromZ: me.z, toX: pet.x, toZ: pet.z, span, since: 0, heard: now });
-      }
-      me.since += dt;
-      const k = Math.min(1, me.since / me.span);
-      me.x = me.fromX + (me.toX - me.fromX) * k;
-      me.z = me.fromZ + (me.toZ - me.fromZ) * k;
-    } else {
-      me.toX = undefined;
-      const dx = owner.x - me.x, dz = owner.z - me.z, far = Math.hypot(dx, dz);
+    let toX = pet.x, toZ = pet.z, ease = 0.14;
+    if (!pet.fighting) {
+      const dx = me.x - owner.x, dz = me.z - owner.z, far = Math.hypot(dx, dz);
       // it sets off when you are a few steps away and comes right up before it stops, so it never stutters after you
-      me.following = far > 2.5 || me.following && far > 1.8;
-      if (me.following) {
-        const step = Math.min(far - 1.8, Math.max(3, (far - 1.8) * 3) * dt);
-        me.x += dx / far * step; me.z += dz / far * step;
-      }
+      me.following = far > 2.6 || me.following && far > 2;
+      ease = 0.28;
+      toX = me.following ? owner.x + dx / far * 1.9 : me.x;
+      toZ = me.following ? owner.z + dz / far * 1.9 : me.z;
     }
-    const mx = me.x - was.x, mz = me.z - was.z;
-    const turn = (Math.hypot(mx, mz) > 0.005 ? Math.atan2(mx, mz) : pet.face) - me.face;
-    me.face += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
-    view.position.set(me.x, Math.abs(Math.sin(time * 5)) * 0.08, me.z);
+    // a critically damped spring: it gathers speed, and slows as it arrives
+    const w = 2 / ease, k = w * dt, decay = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k);
+    for (const [at, vel, to] of [['x', 'vx', toX], ['z', 'vz', toZ]]) {
+      const off = me[at] - to, push = (me[vel] + w * off) * dt;
+      me[vel] = (me[vel] - w * push) * decay;
+      me[at] = to + (off + push) * decay;
+    }
+    const speed = Math.hypot(me.vx, me.vz);
+    const want = speed > 1 ? Math.atan2(me.vx, me.vz) : pet.fighting ? pet.face : me.face;
+    me.face += Math.atan2(Math.sin(want - me.face), Math.cos(want - me.face)) * Math.min(1, dt * 10);
+    view.position.set(me.x, 0, me.z);
     view.rotation.y = me.face;
   }
   // Your pet is moved by your own screen, after where you are drawn, so it keeps up smoothly online too. Only when
@@ -1973,7 +2005,8 @@ function keepShaders(THREE) {
       focus = watch.focus;
     } else if (sim) {
       const p = sim.player;
-      const dir = direction(dt);
+      let dir = direction(dt);
+      if (chase) dir = approach(dir, dt);
       sim.setDir(dir);
       // turning on the spot turns you with the camera
       if (behind() && !dir && rig.turning && !p.casting && !(p.lookT > 0) && p.deadT <= 0) p.face = rig.yaw;

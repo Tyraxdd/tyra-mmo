@@ -546,7 +546,7 @@ function step(dt) {
   }
   // if anything but your own steps moved you (a leap, a knock back, a gate), your game is told to follow
   for (const client of playing()) {
-    const p = client.sim.player, speed = client.sim.runSpeed();
+    const p = client.sim.player, speed = client.sim.paceSpeed();
     client.allow = Math.min(client.allow + speed * dt * 1.25, Math.max(client.allow, speed * 0.6));
     if (Math.hypot(p.x - client.at.x, p.z - client.at.z) > 0.005) { client.epoch++; client.at = { x: p.x, z: p.z }; }
   }

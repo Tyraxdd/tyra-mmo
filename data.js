@@ -85,9 +85,9 @@ const CLASSES = {
       skill('barrier', 'Ice Barrier', 'shield', 10, 20, 0, 45, 22, 'A shell of ice that absorbs damage for 8s.', [
         sub('quick', 'Cold Focus', 'Cooldown 30% shorter.', { cdMult: 0.7 }),
         sub('bulk', 'Thick Ice', '+50% shield strength.', { mult: 1.5 })]),
-      skill('missiles', 'Arcane Missiles', 'damage', 10, 6, 11, 3, 0.55, 'A long channel of arcane bolts.', [
+      skill('missiles', 'Arcane Missiles', 'damage', 10, 6, 11, 3, 0.55, 'Channeled: fires 5 arcane missiles over the cast. Break off early and you keep only those already fired.', [
         sub('swift', 'Rapid Fire', 'Cast time 25% shorter.', { castMult: 0.75 }),
-        sub('hot', 'Empowered', '+35% damage.', { mult: 1.35 })]),
+        sub('hot', 'Empowered', '+35% damage.', { mult: 1.35 })], { channel: 5 }),
       skill('pyro', 'Pyroblast', 'damage', 15, 12, 12, 5.5, 1, 'A slow, enormous fireball.', [
         sub('swift', 'Kindled', 'Cast time 25% shorter.', { castMult: 0.75 }),
         sub('hot', 'Inferno', '+30% damage.', { mult: 1.3 })]),
@@ -97,7 +97,7 @@ const CLASSES = {
       skill('icelance', 'Ice Lance', 'damage', 20, 5, 11, 1.2, 0.24, 'Instant. Triple damage to slowed or frozen targets.', [
         sub('quick', 'Volley', 'Cooldown 40% shorter.', { cdMult: 0.6 }),
         sub('hot', 'Sharp Point', '+40% damage.', { mult: 1.4 })], { shatter: 3 }),
-      skill('blink', 'Blink', 'blink', 20, 15, 0, 9, 0, 'Jump forward, past monsters.', [
+      skill('blink', 'Blink', 'blink', 20, 15, 0, 18, 0, 'Jump far forward, past monsters.', [
         sub('quick', 'Flicker', 'Cooldown 40% shorter.', { cdMult: 0.6 }),
         sub('guard', 'Phase Shield', 'Also gives a shield.', { selfShield: 60 })]),
       skill('blizzard', 'Blizzard', 'aoe', 25, 0, 12, 1.6, 0.3, 'Ice storm on your target that slows everything in it.', [
@@ -306,6 +306,9 @@ const AUTO_BARE = 1.125, AUTO_WEAPON = 2.25;   // damage a second: with bare han
 const LEASH_LEVEL = 20, LEASH = 40;
 // From this far through, a cast can no longer be broken by moving (or dodging): it finishes. The cast bar marks it.
 const CAST_SAFE = 0.93;
+// While a spell is being cast you can still walk, at this share of your speed. CAST_GRACE is how long the server still
+// allows full speed after a cast begins, since your own game hears of it a moment later.
+const CAST_WALK = 0.3, CAST_GRACE = 0.5;
 const STEEP_FROM = 100, STEEP = 1.7;
 const talentPoints = level => Math.floor(level * 2 / 3);
 const TALENT_PLAN = 2;   // raise this to hand every character their talent points back once
@@ -326,7 +329,7 @@ const DODGE_RECHARGE = 6;   // seconds to get one stamina charge back
 const CHASE_PACE = 0.8;    // how fast monsters give chase, against the speeds in MONSTERS
 const GCD = 0.5; // global cooldown in seconds, started by every spell press
 // Seconds to cast. Spells not listed are instant. Lowered by cast speed.
-const CAST_TIME = { bolt: 1, frostbolt: 1.2, blast: 1.8, smite: 1, mend: 1.5, shadow: 1.2, missiles: 2, pyro: 3.5, blizzard: 2, firestorm: 2.5, surge: 3, imp: 2, demon: 3 };
+const CAST_TIME = { bolt: 1, frostbolt: 1.2, blast: 1.8, smite: 1, mend: 1.5, shadow: 1.2, missiles: 2, pyro: 3.5, blizzard: 2, firestorm: 2.5, surge: 3, imp: 2, demon: 3, reaver: 3 };
 
 // Mana: every spell costs some, and it only comes back through regeneration.
 const manaMax = level => 100 + (level - 1) * 6;

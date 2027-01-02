@@ -41,7 +41,7 @@ const SPELL_FX = {
   evade: ['steel', 'shield'], deathmark: ['blood', 'execute'], shadowstrike: ['shadow', 'twin'], plague: ['poison', 'wave'],
   flurry: ['steel', 'whirl'], nightfall: ['shadow', 'wave'],
   // warlock
-  shadow: ['shadow', 'shadowbolt'], imp: ['fire', 'summon'], wither: ['shadow', 'curse'], demon: ['shadow', 'summon'], drain: ['shadow', 'drain'],
+  shadow: ['shadow', 'shadowbolt'], imp: ['fire', 'summon'], wither: ['shadow', 'curse'], demon: ['shadow', 'summon'], reaver: ['fire', 'summon'], drain: ['shadow', 'drain'],
   darkrain: ['shadow', 'fall'], firerain: ['fire', 'fall'], demonskin: ['shadow', 'shield'], dread: ['shadow', 'dread'], voidstep: ['shadow', 'blink'],
   chaos: ['fel', 'chaos'], soulfire: ['fire', 'meteorbolt'], voidbolt: ['shadow', 'spear'], conflagrate: ['fire', 'blast'], felfury: ['fel', 'buff'],
   // enchanter
@@ -774,7 +774,7 @@ function createSpellFx(THREE, scene, assets, limit) {
     jolt(0.25);
   }
   // `hop`: sent on from one enemy to another (or back to you) by a sub-talent. It must be seen to travel.
-  function bolt({ from, to, time, id, by, aim, hop }) {
+  function bolt({ from, to, time, id, by, aim, hop, single }) {
     if (hop) by = null;      // it starts where it says, not at the caster's hand
     if (by?.style) from = muzzle(by);
     if (aim) to = homing(to, aim, Math.max(0.05, time || 0.18) + 0.7);
@@ -825,11 +825,11 @@ function createSpellFx(THREE, scene, assets, limit) {
         }        burst(to.x, 0.9, to.z, main, { count: 10, speed: 3, glow: true, gravity: -1, up: 2 });
       });
     } else if (kind === 'missiles' || kind === 'barrage') {
-      const many = kind === 'missiles' ? 6 : 3, gap = kind === 'missiles' ? 0.07 : 0.035;
+      const many = single ? 1 : kind === 'missiles' ? 6 : 3, gap = kind === 'missiles' ? 0.07 : 0.035;
       hand();
       for (let i = 0; i < many; i++) later(i * gap, () => {
         fly(from, to, t, g => churn(g, [[main, 1.3, 0, 0, 0.7, soft], [main, 0.8, 0.15, 12], [light, 0.75, -0.05, 6, 1, star]]),
-          { trail: [main, dark], trailSize: 0.6, side: (i % 2 ? -1 : 1) * rand(0.5, 1.8), arc: rand(-0.2, 0.9) });
+          { trail: [main, dark], trailSize: 0.6, side: (single ? (Math.random() < 0.5 ? -1 : 1) : i % 2 ? -1 : 1) * rand(0.5, 1.8), arc: rand(-0.2, 0.9) });
         later(t, () => impact(theme, to, 0.65));
       });
     } else if (kind === 'arrow') shoot(arrow(main), { trail: [theme === 'poison' ? main : 0xbfae8a], trailSize: theme === 'poison' ? 0.7 : 0.3, every: 0.012 }, 0.8);

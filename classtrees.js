@@ -158,7 +158,7 @@ const CLASS_SPECS = {
     ['Ember', '#f07a3a', ['firerain', 'soulfire', 'chaos'], [
       ['🔥', 'Kindled Soul', 5, { dmg: 4 }], ['🎯', 'Searing', 5, { crit: 2 }], ['♨️', 'Afterburn', 3, { burn: 10 }], ['⏩', 'Quick Flame', 3, { cast: 6 }], ['⭕', 'Wide Rain', 3, { radius: 0.6 }], 'conflagrate',
       ['⏳', 'Endless Rain', 3, { zonedur: 1 }], ['💧', 'Ember Thrift', 2, { mana: 10 }], ['💥', 'Devastation', 2, { critdmg: 20 }], ['😡', 'Burnout', 3, { exec: 8 }], ['👑', 'Infernal', 1, { dmg: 15, crit: 15 }]]],
-    ['Legion', '#5ac88a', ['imp', 'demon'], [
+    ['Legion', '#5ac88a', ['imp', 'demon', 'reaver'], [
       ['👺', 'Fel Training', 5, { petdmg: 6 }], ['❤️', 'Fel Vigor', 5, { pethp: 8 }], ['⛓️', 'Soul Armor', 3, { armor: 8 }], ['💧', 'Dark Pact', 3, { regen: 8 }], ['💪', 'Master Summoner', 3, { petdmg: 8 }], 'felfury',
       ['❤️', 'Shared Life', 3, { hp: 4 }], ['👹', 'Thick Hide', 2, { pethp: 15 }], ['💪', 'Dominion', 2, { power: 4 }], ['🔥', 'Savagery', 3, { petdmg: 8 }], ['👑', 'Legion Lord', 1, { petdmg: 30, pethp: 30 }]]],
   ],

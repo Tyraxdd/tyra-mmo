@@ -342,6 +342,7 @@ const ICON_PICK = {
   'imp': 'imp',
   'wither': 'dead-wood',
   'demon': 'daemon-skull',
+  'reaver': 'battle-axe',
   'drain': 'bleeding-heart',
   'darkrain': 'vortex',
   'firerain': 'small-fire',

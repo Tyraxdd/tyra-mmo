@@ -26,7 +26,7 @@ function monsterModel(def) {
 const MONSTER_FILES = ['Blob_PinkBlob', 'Blob_Mushnub', 'Blob_Mushnub_Evolved', 'Blob_Pigeon', 'Blob_Orc', 'Blob_Yeti',
   'Big_Yeti', 'Big_Orc', 'Big_Orc_Skull', 'Big_Tribal',
   'Wolf', 'Flying_Ghost', 'Flying_Goleling', 'Flying_Goleling_Evolved', 'Flying_Armabee', 'Flying_Armabee_Evolved',
-  'Flying_Demon', 'Big_Demon'];     // the warlock's imp and demon
+  'Flying_Demon', 'Big_Demon', 'Reaver_Demon'];     // the warlock's imp, demon and reaver
 
 // Reads the model files once. Each vertex gets its colour from the shared palette picture, so it can be repainted.
 async function loadMonsters(THREE, loader) {
@@ -234,7 +234,7 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
   }
 
   // Plays what the creature is doing. `m` is the monster itself.
-  function animate(view, time, angry, m) {
+  function animate(view, time, angry, m, minion) {
     const d = view.userData.model;
     const dt = d.at === null ? 0 : Math.min(0.1, Math.max(0, time - d.at));
     d.at = time;
@@ -242,13 +242,15 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
     d.was = { x: at.x, z: at.z };
     d.stride += ((moved > 0.005 ? 1 : 0) - d.stride) * 0.25;
     const casts = m?.fight?.casts.length || 0;
-    const struck = m && (m.attackT > d.attackT + 0.3 || casts > d.casts || ((m.champion || m.elite) && casts < d.casts));   // a champion bites again as its blow lands
+    const struck = !minion && m && (m.attackT > d.attackT + 0.3 || casts > d.casts || ((m.champion || m.elite) && casts < d.casts));   // a champion bites again as its blow lands
     d.attackT = m?.attackT || 0;
     d.casts = casts;
     const hurt = view.userData.hitAt !== d.hitAt;
     d.hitAt = view.userData.hitAt;
     d.busy = Math.max(0, d.busy - dt);
-    const calm = !angry && d.stride < 0.1 && !struck && !hurt;
+    const moving = d.moving ?? d.stride > 0.4;
+    if (minion && d.acts.attack) swingFor(d, m, moving);
+    const calm = !angry && (d.moving === undefined ? d.stride < 0.1 : !moving) && !struck && !hurt;
     if (d.idling && (!calm || !d.busy)) { d.idling = false; d.busy = 0; }      // drop it the moment something happens
     d.habitAt ??= time + Math.random() * 8;
     if (calm && !d.busy && time > d.habitAt && d.habits.length) {
@@ -258,7 +260,7 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
     }
     if (struck) once(d, d.acts.attack, 1.4);
     else if (hurt && !d.busy) once(d, d.acts.hit, 1.6);
-    else if (!d.busy) change(d, d.stride > 0.4 ? d.acts.move : d.acts.idle);
+    else if (!d.busy) change(d, moving ? d.acts.move : d.acts.idle);
     d.mixer.update(dt * (m?.freezeT > 0 ? 0.15 : calm ? d.pace : 1));
     // a model with no attack of its own dips forward as it strikes
     if (!d.acts.attack) {
@@ -266,6 +268,22 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
       const body = view.children[0];
       if (body) { body.rotation.x = Math.sin(d.lunge * Math.PI) * 0.45; body.position.z = Math.sin(d.lunge * Math.PI) * 0.5; }
     }
+  }
+
+  // A minion's attack starts before its blow, so the two land together: a slow draw back, then all at once.
+  const WIND = 0.42;
+  function swingFor(d, m, moving) {
+    const hits = m.hits || 0, attack = d.acts.attack;
+    d.hits ??= hits;
+    const start = () => { once(d, attack, 1); d.busy = 0.95; d.wound = true; };
+    if (m.fighting && !moving && !d.wound && m.attackT <= WIND && m.attackT > 0) start();
+    if (hits > d.hits) {
+      // the blow is now: if the arm is not just coming through (caught out, or wound up too early), put it there
+      if (d.now !== attack || attack.time < 0.2 || attack.time > 0.55) { start(); attack.time = 0.32; }
+      d.wound = false;
+    }
+    d.hits = hits;
+    if (d.now === attack) attack.timeScale = attack.time < 0.27 ? 0.72 : attack.time < 0.5 ? 2.1 : 0.85;
   }
 
   function fall(view) {

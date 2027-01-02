@@ -375,12 +375,13 @@ function createArt(THREE, scene, assets) {
   // Warlock minions: an imp that casts and a demon that holds the line. Their bodies were made in Blender, painted as they
   // are, on the skeletons of two models from the monster pack.
   function makePet(type) {
-    const g = new THREE.Group(), body = new THREE.Group(), demon = type === 'demon';
+    const g = new THREE.Group(), body = new THREE.Group();
+    const [model, size, light, halo] = { imp: ['Flying_Demon', 0.55, 0xff7a2a, 1.6], demon: ['Big_Demon', 1.3, 0x9a4aff, 2.6], reaver: ['Reaver_Demon', 1.25, 0xff5a1a, 2.2] }[type];
     g.add(body);
     creatures ||= createCreatures(THREE, scene, assets, { toonMaterial, glow, blob });
-    const height = creatures.build(g, body, { model: demon ? 'Big_Demon' : 'Flying_Demon' });
-    glow(body, demon ? 0x9a4aff : 0xff7a2a, demon ? 2.6 : 1.6, 0, height * 0.55, 0, 0.3);   // in the body, so it flies with it
-    g.scale.setScalar(demon ? 1.3 : 0.55);
+    const height = creatures.build(g, body, { model });
+    glow(body, light, halo, 0, height * 0.55, 0, 0.3);   // in the body, so it flies with it
+    g.scale.setScalar(size);
     scene.add(g);
     return g;
   }
@@ -392,12 +393,24 @@ function createArt(THREE, scene, assets) {
     me.was = { x: at.x, z: at.z };
     me.at = time;
     me.speed = (me.speed || 0) + (speed - (me.speed || 0)) * Math.min(1, dt * 8);
-    const flies = pet?.type !== 'demon';
+    const flies = pet?.type === 'imp';
+    // two thresholds each, so it never flickers between standing, walking and running
+    d.moving = me.speed > (d.moving ? 0.4 : 0.9);
+    me.running = me.speed > (me.running ? 2.8 : 3.8);
+    // a swing throws the whole weight forward and down as it lands
+    if (!flies) {
+      if ((pet?.hits || 0) > (me.hits ?? (pet?.hits || 0))) me.punch = 1;
+      me.hits = pet?.hits || 0;
+      me.punch = Math.max(0, (me.punch || 0) - dt * 3.5);
+      const slam = Math.sin(me.punch * Math.PI);
+      body.position.z = slam * 0.4;
+      body.scale.set(1 + slam * 0.05, 1 - slam * 0.08, 1 + slam * 0.05);
+    }
     if (flies) {
       body.position.y = 0.95 + Math.sin(time * 2.6) * 0.14 + Math.sin(time * 6.1) * 0.03;
       d.acts.idle.timeScale = 1 + Math.min(1.1, me.speed * 0.17);     // wings beat harder on the move
     } else {
-      const [walk, run] = d.gaits, gait = me.speed < 3.2 ? walk : run;
+      const [walk, run] = d.gaits, gait = me.running ? run : walk;
       if (gait) {
         gait.timeScale = Math.max(0.7, Math.min(1.6, me.speed / (gait === walk ? 2.2 : 5)));
         d.acts.move = gait;
@@ -405,7 +418,7 @@ function createArt(THREE, scene, assets) {
     }
     view.rotation.order = 'YXZ';
     view.rotation.x += (Math.min(flies ? 0.32 : 0.1, me.speed * (flies ? 0.05 : 0.014)) - view.rotation.x) * Math.min(1, dt * 7);
-    creatures.animate(view, time, !!pet?.fighting, pet);
+    creatures.animate(view, time, !!pet?.fighting, pet, true);
   }
 
   // ---- creatures ----

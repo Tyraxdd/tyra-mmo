@@ -12,11 +12,23 @@ const KEY_ACTIONS = [
 // these always mean what they mean
 const FIXED_KEYS = ['escape', 'enter', 'alt', 'control', 'meta', 'capslock', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
 
+// The side buttons of a mouse are keys like any other: each press is passed on as a key press, so it can be bound to
+// anything. (It no longer takes the browser back or forward.)
+const SIDE_BUTTONS = { 3: 'mouse4', 4: 'mouse5' };
+for (const type of ['mousedown', 'mouseup', 'auxclick']) addEventListener(type, e => {
+  const key = SIDE_BUTTONS[e.button];
+  if (!key) return;
+  e.preventDefault();
+  if (type === 'auxclick') return;
+  (document.activeElement || document.body).dispatchEvent(new KeyboardEvent(type === 'mousedown' ? 'keydown' : 'keyup', { key, bubbles: true, cancelable: true }));
+}, true);
+
 const KEYS = (() => {
   let settings = {}, changed = () => {};
   const bound = id => settings.keys?.[id] ?? id;
-  const label = id => {
+  const label = (id, long) => {
     const key = bound(id);
+    if (key.startsWith('mouse')) return (long ? 'Mouse ' : 'M') + key.slice(5);
     return key === ' ' ? 'Space' : key === 'tab' ? 'Tab' : key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1);
   };
   return {

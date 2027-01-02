@@ -36,6 +36,8 @@ button.chosen { background: linear-gradient(#b98d2b, #7d5c14); border-color: #ff
 button.slot.oom span { filter: saturate(.2) brightness(.6) hue-rotate(180deg); }
 #castbar { width: 260px; }
 #castfill { background: linear-gradient(#ffe08a, #e09a2b); }
+#castbar.channel #castfill { background: linear-gradient(#d9b8ff, #8a5ae0); }
+#castbar.channel::after { left: 0; right: 0; border: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--tick) - 2px), #ffffffaa calc(var(--tick) - 2px) var(--tick)); }
 .enemyhp i { background: linear-gradient(#ff7a68, #b7342c); }
 .xp i { background: linear-gradient(#b99cff, #6c4bd0); }
 

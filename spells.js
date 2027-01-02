@@ -81,6 +81,7 @@ const SPELL_PATHS = {
     ['imp', 'Summon Imp', 'summon', 1, 5, 0, 0, 0, '👺', 20, 2, 'A fragile imp that throws fire.', { pet: 'imp' }],
     ['wither', 'Wither', 'damage', 5, 6, 11, 0.5, 0.1, '🥀', 14, 0, 'A curse that eats away for 8s.', { poison: 0.25 }],
     ['demon', 'Summon Demon', 'summon', 10, 5, 0, 0, 0, '👹', 35, 2.5, 'A sturdy demon that holds monsters for you.', { pet: 'demon' }],
+    ['reaver', 'Summon Fel Reaver', 'summon', 20, 5, 0, 0, 0, '🪓', 40, 2.5, 'An axe-swinging demon. Takes an enemy off you only once it has hurt it more than you have.', { pet: 'reaver' }],
     ['drain', 'Soul Drain', 'damage', 15, 8, 10, 1.6, 0.3, '🩸', 22, 2, 'Heals you for all the damage.', { leech: 1 }],
     ['darkrain', 'Umbral Pool', 'aoe', 20, 10, 12, 0.45, 0.09, '🟣', 38, 1.5, 'Shadow spreads under your target for 8s.', { radius: 4.5, atTarget: true, zone: 8, color: 0x7a3ad0 }],
     ['firerain', 'Rain of Embers', 'aoe', 25, 0, 12, 0.7, 0.13, '🔥', 45, 2, 'Fire rains on your target for 6s.', { radius: 5, atTarget: true, zone: 6, color: 0xff6a2a }],

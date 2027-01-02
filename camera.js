@@ -37,6 +37,7 @@ function createRig(THREE, dom) {
   dom.addEventListener('contextmenu', e => e.preventDefault());
   dom.addEventListener('pointerdown', e => {
     rig.held = e.buttons;
+    if (e.button > 2) return;
     start = { x: e.clientX, y: e.clientY, at: performance.now() };
     rig.dragged = false;
     rig.combo = (e.buttons & 3) === 3;
@@ -49,7 +50,7 @@ function createRig(THREE, dom) {
       if ((e.movementX || e.movementY) && !wild(e.movementX, e.movementY)) { turn(e.movementX, e.movementY, 0.0028, 0.0022); rig.moved = true; }
       return;
     }
-    if (!e.buttons || !start) return;
+    if (!(e.buttons & 7) || !start) return;
     if (!rig.dragged && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
     rig.dragged = true;
     turn(e.movementX, e.movementY, 0.0055, 0.004);

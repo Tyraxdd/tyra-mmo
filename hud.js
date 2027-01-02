@@ -556,6 +556,8 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       section('Combat');
       percent("Other players' spells", 'others', 0.4);
       onOff('Screen shake', settings.shake !== false, on => { settings.shake = on; });
+      onOff('Run into range to cast', !!settings.approach, on => { settings.approach = on; });
+      element('dim', el).textContent = 'Casting at a target that is too far runs you there first. Moving yourself stops it.';
       if (!ONLINE) {
         section('Testing');
         button(el, 'Gain 5 levels', () => getSim().testLevels(5));
@@ -582,12 +584,12 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       percent('Background', 'ambience', 0.4);
     } else if (page === 'controls') {
       section('Key bindings');
-      element('dim', el).textContent = 'Click a key, then press the new one (Esc cancels). A key already in use swaps places. Esc, Alt, Enter, Shift, Ctrl and the arrows stay as they are.';
+      element('dim', el).textContent = 'Click a key, then press the new one or a side mouse button (Esc cancels). A key already in use swaps places. Esc, Alt, Enter, Shift, Ctrl and the arrows stay as they are.';
       const list = element('binds', el);
       for (const [id, name] of KEY_ACTIONS) {
         const line = element('row bind', list);
         element('', line).textContent = name;
-        const b = button(line, rebinding.id === id ? 'Press a key...' : KEYS.label(id), () => { rebinding.id = id; renderSettings(); });
+        const b = button(line, rebinding.id === id ? 'Press a key...' : KEYS.label(id, true), () => { rebinding.id = id; renderSettings(); });
         if (rebinding.id === id) b.className = 'chosen';
       }
       button(el, 'Back to the usual keys', () => { rebinding.id = null; KEYS.reset(); renderSettings(); });
@@ -1480,7 +1482,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       box.dataset.type = type;
       $('minionface').src = `assets/monsters/${type}_face.png`;
     }
-    $('minionname').textContent = type === 'demon' ? 'Demon' : p.twin ? 'Twin Imps' : 'Imp';
+    $('minionname').textContent = type === 'demon' ? 'Demon' : type === 'reaver' ? 'Fel Reaver' : p.twin ? 'Twin Imps' : 'Imp';
     $('minionhp').style.width = (pet ? Math.max(0, 100 * pet.hp / pet.maxHp) : 0) + '%';
     $('minionhpText').textContent = pet ? `${Math.ceil(Math.max(0, pet.hp))} / ${pet.maxHp}` : `Back in ${Math.ceil(p.petDown)}s`;
     box.classList.toggle('down', !pet);
@@ -1573,7 +1575,11 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     $('castbar').hidden = !p.casting;
     if (!p.casting) castShown = null;
     if (p.casting) {
-      $('castfill').style.width = 100 * castDone(p.casting) + '%';
+      // a channel runs down, marked where each shot leaves
+      const ticks = p.casting.ticks, done = castDone(p.casting);
+      $('castbar').classList.toggle('channel', !!ticks);
+      if (ticks) $('castbar').style.setProperty('--tick', 100 / ticks + '%');
+      $('castfill').style.width = 100 * (ticks ? 1 - done : done) + '%';
       $('castbar').style.setProperty('--safe', 100 * CAST_SAFE + '%');
       $('castname').textContent = sim.findSkill(p.casting.id).name;
     }

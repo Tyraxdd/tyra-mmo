@@ -112,9 +112,14 @@ function subKit(d, cast) {
       running[id + tag] = token;
       x.during(secs, () => { if (running[id + tag] === token) fn(); }, every);
     },
-    trail(a, b, width, secs, amount) {
+    // `most` lines of this spell can lie at once; one more puts out the oldest
+    trail(a, b, width, secs, amount, most = 1) {
       const from = { x: a.x, z: a.z }, to = { x: b.x, z: b.z }, n = Math.max(1, Math.round(gap(from, to) / 3));
-      x.only('trail', secs, () => {
+      const token = {}, lines = ((p.running ||= {})[id + 'lines'] ||= []);
+      lines.push(token);
+      while (lines.length > most) lines.shift();
+      x.during(secs, () => {
+        if (!lines.includes(token)) return;
         for (let i = 0; i <= n; i++) d.emit('land', { x: from.x + (to.x - from.x) * i / n, z: from.z + (to.z - from.z) * i / n, radius: width, id, faint: true });
         for (const m of x.line(from, to, width)) x.dmg(m, amount * 0.5);
       });

@@ -158,6 +158,11 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   many (`Start-Bots.bat` / `Stop-Bots.bat` on the host); progress in `data/bots-report.txt`. Switched on only when asked.
 - `XP_RATE` (`data.js`) scales all experience earned (0.85 for now). Zone kill quests ask for 50 monsters.
   `dev/` is not in the repo: after changing `dev/leveler.js`, copy it to `C:\Users\user\TyraServer\game\dev\`.
+- Options > Game > "Run into range to cast" (`settings.approach`, off by default): the screen walks you (`approach` in `view.js`).
+- Warlock minions: imp (1), demon tank (10), Fel Reaver (20, axe melee). The reaver only takes a monster off its owner once it has
+  done more damage to it than the owner has. Melee minions emit `petblow` for the impact effect.
+- Channeled spells (`channel: N` on the skill, cast time in `CAST_TIME`): N shots spread over the cast, damage split between them;
+  mana and cooldown are paid with the first. A dodge or another spell breaks it off. Arcane Missiles is the first.
 - Spells with nothing flying (bursts, beams, curses) go in `STRIKES_AT_ONCE` (`data.js`) so their damage lands as they are cast.
 - Esc opens the menu (`gamemenu`); every setting goes on a page of Options (`renderSettings` in `hud.js`).
 - A monster carrying any debuff wakes up (`AFFLICTIONS` in `sim.js`); a reset must `cleanse` it.
@@ -166,4 +171,5 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Warlock pets: the imp casts from the air, the demon tanks (it takes what comes for you, never what is on a tank).
   Their bodies are painted by vertex colour in Blender (`dev/demons.py`) on monster-pack skeletons. The pet's health bar is `#minion`.
 - A talent proc makes its spell instant and free of cooldown (`rollProcs`); its bar button glows.
-- The last part of a cast (from `CAST_SAFE`, 93%) is safe from moving and dodging; the cast bar marks it.
+- You walk at `CAST_WALK` (30%) while casting, facing your target; moving never cancels a cast, a dodge does until `CAST_SAFE`
+  (93%, marked on the cast bar). The server allows full speed for `CAST_GRACE` after a cast begins.

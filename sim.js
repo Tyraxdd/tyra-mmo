@@ -189,7 +189,10 @@ function createSim(character, world = null, group = null) {
   }
   let heir = null;                              // a bot's player: how to read their stats
   const inherit = of => { heir = of; };
-  const runSpeed = () => (p.rooted > 0 ? 0 : 1) * 6.5 * (1 + stats().speed / 100) * (p.mired > 0 ? 0.5 : 1);
+  const footSpeed = () => (p.rooted > 0 ? 0 : 1) * 6.5 * (1 + stats().speed / 100) * (p.mired > 0 ? 0.5 : 1);
+  const runSpeed = () => footSpeed() * (p.casting ? CAST_WALK : 1);
+  // what the server measures your steps against
+  const paceSpeed = () => (p.casting && p.casting.t < CAST_GRACE ? footSpeed() : runSpeed());
   let remote = false;
 
   shared.hazards ||= [];
@@ -594,6 +597,7 @@ function createSim(character, world = null, group = null) {
     if (m.prison) { m.prison = false; m.freezeT = 0; }
     m.angry = true;
     (m.threat ||= new Map()).set(me, (m.threat.get(me) || 0) + dmg * (cls.threat || 1));
+    if (petting) (m.byPet ||= new Map()).set(me, (m.byPet.get(me) || 0) + dmg);     // how much of that your minion did
     p.combatT = 5;
     emit('hit', { id: m.id, crit });
     emit('float', { x: m.x, z: m.z, text: crit ? dmg + '!' : String(dmg), color: crit ? '#ffd23f' : '#ffffff' });
@@ -941,12 +945,24 @@ function createSim(character, world = null, group = null) {
   // A button press: checks, then either starts a cast bar or fires at once.
   // `early` is for a player's key press: in the last moment of a cast or cooldown it is remembered and cast next.
   // x, z: a spot on the ground an area spell was aimed at (top down)
+  // The target of a spell that would be refused only for being too far away, so the screen can run you there.
+  function farFrom(slot) {
+    const id = c.bar[slot], m = p.target;
+    if (!id || !m || m.deadT > 0 || p.deadT > 0 || p.travel || p.casting || p.rooted > 0) return null;
+    const info = skillInfo(id), sk = info.sk;
+    if (!(sk.kind === 'damage' || sk.atTarget) || !info.rank || p.cds[sk.id] > 0 || (!p.free && p.mana < info.cost)) return null;
+    if (sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0)) return null;
+    return sight(p, m) && dist(p, m) - m.def.size * 0.5 > sk.range ? m : null;
+  }
+  // near enough to stop running: a little inside the range, so it still holds on the server
+  const inReach = (m, range) => dist(p, m) - m.def.size * 0.5 <= range - 0.5 && sight(p, m);
   function cast(slot, early, x, z) {
     if (p.deadT > 0 || !c.bar[slot]) return;
     if (p.rooted > 0) return;
     p.sitting = false;
-    if (p.casting || p.gcd > 0) {
-      const wait = Math.max(p.gcd, p.casting ? p.casting.total - p.casting.t : 0);
+    const busy = p.casting && !p.casting.ticks;      // a channel can be broken off for another spell
+    if (busy || p.gcd > 0) {
+      const wait = Math.max(p.gcd, busy ? p.casting.total - p.casting.t : 0);
       if (early && wait <= QUEUE_TIME) { p.queued = slot; p.queuedAt = Number.isFinite(x) ? { x, z } : null; }
       return;
     }
@@ -971,16 +987,16 @@ function createSim(character, world = null, group = null) {
       const gap = dist(p, target) - target.def.size * 0.5;
       if (gap > reach) return emit('msg', { text: 'Target is too far away.' });
     }
-    if (castTime && p.dir) return emit('msg', { text: "You can't cast while moving." });
     if (target) {
       if (!target.spot) p.target = target;
       p.face = p.lookAt = Math.atan2(target.x - p.x, target.z - p.z);
       p.lookT = LOOK_TIME;
     }
     p.gcd = GCD;
+    p.casting = null;
     if (castTime) {
       p.dest = null;
-      p.casting = { id: sk.id, target, t: 0, total: castTime };
+      p.casting = { id: sk.id, target, t: 0, total: castTime, ...(sk.channel && { ticks: sk.channel, done: 0 }) };
     } else resolve(sk.id, target);
   }
 
@@ -1006,6 +1022,7 @@ function createSim(character, world = null, group = null) {
     }
   }
   // A beat of your poison, burn or bleed. It can crit like anything else you do.
+  let petting = false;
   function tickHit(m, amount, by) {
     const s = stats(), crit = Math.random() * 100 < s.crit + buffed('crit') + (m.guiltyT > 0 ? 25 : 0);
     const done = hurtMonster(m, crit ? amount * 1.5 * (1 + s.critdmg / 100) : amount, crit, by);
@@ -1161,8 +1178,10 @@ function createSim(character, world = null, group = null) {
     // circles that mend you do so a little with each tick, while you stand inside
     if (zone.sk.selfHeal && dist(p, zone) <= zone.r) heal(mending(zone.sk, zone.id) / (zone.waves || 1));
   }
-  const petHit = type => stats().power * (type === 'demon' ? 0.4 : 0.65) * (1 + talentSum('petdmg') / 100);
-  const petHealth = type => Math.round(stats().maxHp * (type === 'demon' ? 1.5 : 0.5) * (1 + talentSum('pethp') / 100));
+  // each minion's blow and health, as shares of yours
+  const MINIONS = { imp: { blow: 0.65, hp: 0.5 }, demon: { blow: 0.4, hp: 1.5 }, reaver: { blow: 0.85, hp: 0.8 } };
+  const petHit = type => stats().power * MINIONS[type].blow * (1 + talentSum('petdmg') / 100);
+  const petHealth = type => Math.round(stats().maxHp * MINIONS[type].hp * (1 + talentSum('pethp') / 100));
 
   // Your companion fetches the loot lying near you. The little slime is given in the tutorial; the wisp is earned in the bestiary.
   // Hired bots have none: the finds are the players'.
@@ -1265,11 +1284,11 @@ function createSim(character, world = null, group = null) {
     if (demon) for (const m of living()) if (m.angry && (dist(m, pet) < 7 || (m.after?.p === p && dist(m, pet) < RANGED_RANGE))) m.taunt = true;
     const foe = p.target?.angry && p.target.deadT <= 0 ? p.target
       : living().filter(m => m.angry && dist(p, m) < RANGED_RANGE + 2 && sight(pet, m)).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
-    const range = demon ? 2.2 : RANGED_RANGE;
+    const range = pet.type === 'imp' ? RANGED_RANGE : 2.2;
     pet.fighting = !!foe;       // the screen walks it after its owner itself when there is nothing to fight
     pet.attackT -= dt;
     const goal = foe && dist(pet, foe) > range ? foe : !foe && dist(pet, p) > 2.5 ? p : null;
-    if (goal) move(pet, goal.x, goal.z, runSpeed() * 1.1 * dt);
+    if (goal) move(pet, goal.x, goal.z, footSpeed() * 1.1 * dt);
     if (foe) pet.face = Math.atan2(foe.x - pet.x, foe.z - pet.z);     // it follows its mark round, also between casts
     if (dist(pet, p) > 30) Object.assign(pet, { x: p.x + 1.5, z: p.z });
     petAttack(pet, foe, range, 1);
@@ -1281,11 +1300,15 @@ function createSim(character, world = null, group = null) {
     const traits = petTraits();
     for (const t of traits) if (t.speed) pet.attackT *= t.speed;
     pet.attackT /= 1 + stats().haste / 100;      // your haste, crit and armor are its own too
-    if (pet.type !== 'demon') emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a, aim: foe });
+    if (pet.type === 'imp') emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a, aim: foe });
     pet.hits = (pet.hits || 0) + 1;
     const blow = petHit(pet.type) * share * (MIGHT[c.classId] || 1) * weaponRoll() * swing();
+    // a melee demon's swing is seen and felt where it lands
+    if (pet.type !== 'imp') emit('petblow', { x: foe.x, z: foe.z, from: { x: pet.x, z: pet.z }, pet: pet.type, big: pet.hits % 3 === 0 && traits.some(t => t.quake) });
+    petting = true;
     tickHit(foe, blow, 'pet');
     for (const t of traits) t.hit?.(foe, blow, pet);
+    petting = false;
   }
   // A second minion, if a talent calls one. It only strikes: monsters go for the first.
   function updateTwin(pet, foe, range, dt) {
@@ -1296,7 +1319,7 @@ function createSim(character, world = null, group = null) {
     twin.fighting = !!foe;
     twin.attackT -= dt;
     const goal = foe && dist(twin, foe) > range - 1 ? foe : !foe && dist(twin, beside) > 1.5 ? beside : null;
-    if (goal) move(twin, goal.x, goal.z, runSpeed() * 1.1 * dt);
+    if (goal) move(twin, goal.x, goal.z, footSpeed() * 1.1 * dt);
     if (foe) twin.face = Math.atan2(foe.x - twin.x, foe.z - twin.z);
     if (dist(twin, p) > 30) Object.assign(twin, beside);
     petAttack(twin, foe, range, share);
@@ -1325,7 +1348,7 @@ function createSim(character, world = null, group = null) {
     if (mods.crowd) more += Math.min(40, mods.crowd * living().filter(o => o !== m && dist(o, m) < 6).length);
     if (mods.lone && !living().some(o => o !== m && dist(o, m) < 6)) more += mods.lone;
     if (mods.rush) p.buffs[id + ':rush'] = { t: 3, mods: { speed: mods.rush } };
-    if (mods.siphon) p.mana = Math.min(manaMax(c.level), p.mana + manaMax(c.level) * mods.siphon / 100);
+    if (mods.siphon) p.mana = Math.min(manaMax(c.level), p.mana + manaMax(c.level) * mods.siphon * (mods.part || 1) / 100);
     const hooks = mods.hooks || [], x = mods.ctx;
     if (x) x.target = m;
     for (const h of hooks) if (h.bonus) more += 100 * h.bonus(x, m);
@@ -1342,7 +1365,7 @@ function createSim(character, world = null, group = null) {
       if (mods.chill) m.slowT = Math.max(m.slowT || 0, mods.chill);
       if (mods.ice && Math.random() * 100 < mods.ice) m.freezeT = Math.max(m.freezeT || 0, 2);
       if (mods.venom) afflict(m, { id, poison: mods.venom }, id);
-      if (mods.daze && Math.random() * 100 < mods.daze) m.freezeT = Math.max(m.freezeT || 0, 1);
+      if (mods.daze && Math.random() * 100 < mods.daze * (mods.part || 1)) m.freezeT = Math.max(m.freezeT || 0, 1);
       if (mods.mark) m.markT = mods.mark;
       if (mods.weaken) m.weakT = mods.weaken;
       if (mods.ignite) {
@@ -1460,7 +1483,10 @@ function createSim(character, world = null, group = null) {
   }
 
   // The spell takes effect. Mana and cooldown are paid here, so a cancelled cast costs nothing.
+  // A channeled spell sends its shots over the length of its cast: the first pays for it, and each is one call of `firing`.
+  let firing = null;
   function resolve(id, target) {
+    const channel = p.casting?.id === id && p.casting.ticks;
     const info = skillInfo(id);
     const { sk, mods, radius, amount } = info;
     let power = stats().power;
@@ -1560,6 +1586,21 @@ function createSim(character, world = null, group = null) {
     } else if (sk.pierce || mods.pierce) {
       const dmg = power * amount * (sk.execute && target.hp < target.maxHp * 0.35 ? sk.execute : 1);
       pierce(sk, id, target, dmg, mods, drain, () => { followThrough(sk, id, target, dmg, mods, drain); landed(mods, { x: target.x, z: target.z }, [target]); });
+    } else if (sk.kind === 'damage' && sk.channel) {
+      const n = sk.channel, dmg = power * amount / n;
+      mods.part = 1 / n;          // what a hit gives back or risks is shared between the shots
+      const flight = () => Math.min(0.7, Math.max(0.1, dist(p, target) / 20));
+      firing = last => {
+        const time = flight();
+        emit('bolt', { by: p, single: true, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time, id, aim: target });
+        incoming.push({ t: time, land() {
+          if (target.deadT <= 0) drain(hitWith(target, dmg, id, sk, mods, p));
+          followThrough(sk, id, target, dmg, mods, drain);
+          if (last) landed(mods, { x: target.x, z: target.z }, [target]);
+        } });
+      };
+      if (channel) firing(false);
+      else for (let i = 0, shot = firing; i < n; i++) incoming.push({ t: i * 0.09, land: () => shot(i === n - 1) });    // made instant
     } else if (sk.kind === 'damage') {
       let dmg = power * amount;
       if (sk.shatter && (target.slowT > 0 || target.freezeT > 0)) dmg *= sk.shatter;
@@ -1656,7 +1697,10 @@ function createSim(character, world = null, group = null) {
       else if (foe) {           // stop just short of it
         const gap = dist(p, foe), short = Math.min(gap, 1 + foe.def.size * 0.5);
         spot = reachable(foe.x + (p.x - foe.x) / (gap || 1) * short, foe.z + (p.z - foe.z) / (gap || 1) * short);
-      } else spot = reachable(p.x + way.x * sk.base, p.z + way.z * sk.base);
+      } else {
+        let far = sk.base;
+        do spot = reachable(p.x + way.x * far, p.z + way.z * far); while (crossesWall(from, spot, sealed()) && (far -= 2) > 1);
+      }
       if (crossesWall(from, spot, sealed())) spot = from;   // no leaping through walls
       Object.assign(p, spot);
       if (foe) { p.target = foe; p.face = Math.atan2(foe.x - p.x, foe.z - p.z); }
@@ -1751,7 +1795,7 @@ function createSim(character, world = null, group = null) {
 
   const QUEUE_TIME = 0.4;  function updateCast(dt) {
     finishCast(dt);
-    if (p.queued != null && !p.casting && p.gcd <= 0) { const slot = p.queued, at = p.queuedAt; p.queued = p.queuedAt = null; cast(slot, false, at?.x, at?.z); }
+    if (p.queued != null && (!p.casting || p.casting.ticks) && p.gcd <= 0) { const slot = p.queued, at = p.queuedAt; p.queued = p.queuedAt = null; cast(slot, false, at?.x, at?.z); }
   }
   // Running up to a teleport stone is enough to attune to it. (Opening the map by it still takes a press of F.)
   const ATTUNE_RANGE = 7;
@@ -1772,12 +1816,18 @@ function createSim(character, world = null, group = null) {
     p.gcd = Math.max(0, p.gcd - dt);
     const cast = p.casting;
     if (!cast) return;
-    // Moving cancels the cast (and frees the global cooldown), except right at the end.
-    if ((p.dir || p.dest) && !castHeld()) { p.casting = null; p.gcd = 0; p.queued = null; return; }
-    if (cast.target && cast.target.deadT > 0) { p.casting = null; return; }
+        if (cast.target && cast.target.deadT > 0) { p.casting = null; return; }
     if (cast.target && !sight(p, cast.target)) { p.casting = null; p.gcd = 0; emit('msg', { text: 'Your target went out of sight.' }); return; }
     if (cast.target) p.face = Math.atan2(cast.target.x - p.x, cast.target.z - p.z);
     cast.t += dt;
+    if (cast.ticks) {
+      while (p.casting === cast && cast.done < cast.ticks && cast.t >= cast.total * (cast.done + 1) / cast.ticks - 1e-6) {
+        const last = ++cast.done === cast.ticks;
+        if (cast.done === 1) resolve(cast.id, cast.target); else firing(last);
+      }
+      if (cast.done >= cast.ticks) p.casting = null;
+      return;
+    }
     if (cast.t >= cast.total - 1e-6) { p.casting = null; resolve(cast.id, cast.target); }
   }
   // ---- talents, hotbar and items ----
@@ -2065,6 +2115,11 @@ function createSim(character, world = null, group = null) {
   // You take a moment to get up to speed and to stop: `drive` is how hard you are going, and which way.
   // Casting at something turns you to it for a moment, even as you run another way.
   function watch(dt) {
+    // you stay turned to what you are casting at, whichever way you walk
+    if (p.casting) {
+      const at = p.casting.target?.x !== undefined ? p.casting.target : p.target;
+      if (at) { p.face = Math.atan2(at.x - p.x, at.z - p.z); return; }
+    }
     if (!(p.lookT > 0)) return;
     p.lookT = Math.max(0, p.lookT - dt);
     p.face = p.lookAt;
@@ -2310,7 +2365,11 @@ function createSim(character, world = null, group = null) {
     // its doors only shut once every living player here has come in
     if (inside) m.allIn = present.every(a => a.area() !== m.area || a.p.deadT > 0 || pastDoor(m.def.boss, a.p));
     if (inside && bossTick(m, inside, dt, present.filter(a => a.area() === m.area).length, helpers(m))) return;
-    const foe = m.taunt && who.p.pet?.type === 'demon' ? who.p.pet : who.p;
+    // The demon takes whatever has come near it. The reaver only what it has hurt more than you have yourself.
+    if (m.hp >= m.maxHp) m.byPet?.clear();
+    const his = m.byPet?.get(who) || 0;
+    const turned = who.p.pet?.type === 'demon' ? m.taunt : who.p.pet?.type === 'reaver' && his > (m.threat?.get(who) || 0) - his;
+    const foe = turned ? who.p.pet : who.p;
     const d = dist(foe, m);
     if (m.def.still) return;          // a thing to be broken, not a creature
     const habit = m.type === 'soldierbee' || m.def.moves ? soldierTick : DUNGEONS[m.area] ? null : m.champion ? championTick : m.elite || m.keen ? eliteTick : creatureTick;
@@ -2323,7 +2382,7 @@ function createSim(character, world = null, group = null) {
     m.attackT -= dt;
     if (d > reach || walled) {
       // You outrun them, so a big group can be rounded up. Stragglers hurry, but never overtake you.
-      const chase = m.def.chase * CHASE_PACE, speed = d > 14 ? Math.max(chase, who.runSpeed() * 0.95) : chase;
+      const chase = m.def.chase * CHASE_PACE, speed = d > 14 ? Math.max(chase, who.footSpeed() * 0.95) : chase;
       const goal = walled ? hiveRoute(m, foe, sealed()) : foe;
       travel(m, goal, Math.min(speed * (m.freezeT > 0 || m.rootT > 0 ? 0 : m.mireT > 0 ? 0.25 : m.slowT > 0 ? 0.55 : 1) * dt, walled ? dist(m, goal) : d - reach * 0.9));
     } else {
@@ -2416,7 +2475,7 @@ function createSim(character, world = null, group = null) {
   p.mana = manaMax(c.level);
   // a blow landing on your minion: its talents answer, and say how much of it gets through
   me.petStruck = m => petTraits().reduce((through, t) => { t.struck?.(m); return through * (1 - (t.tough || 0)); }, 1);
-  Object.assign(me, { p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3 * held()); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2 * held()); }, root: t => { p.rooted = Math.max(p.rooted || 0, t * held()); }, take, tank: cls.tank || 0, group: team, hit: tickHit, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, readyRush: () => { for (const sk of cls.skills) if (sk.kind === 'blink' && (sk.rush || sk.behind)) p.cds[sk.id] = 0; }, forget: m => { if (p.target === m) p.target = null; } });
+  Object.assign(me, { footSpeed, p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3 * held()); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2 * held()); }, root: t => { p.rooted = Math.max(p.rooted || 0, t * held()); }, take, tank: cls.tank || 0, group: team, hit: tickHit, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, readyRush: () => { for (const sk of cls.skills) if (sk.kind === 'blink' && (sk.rush || sk.behind)) p.cds[sk.id] = 0; }, forget: m => { if (p.target === m) p.target = null; } });
   if (world) world.members.push(me);
 
   return {
@@ -2425,7 +2484,7 @@ function createSim(character, world = null, group = null) {
     // for a player's copy of the world: take in what the bestiary has earned
     refresh() { earned = bestiaryBonus(c); },
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
-    sees: m => sight(p, m), inherit, exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean),
+    sees: m => sight(p, m), inherit, exitDungeon, cast, farFrom, inReach, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean),
     // where the champion your bounty here asks for stands, however far off
     bounty: () => {
       if (c.quests['champ-' + area()]?.state !== 'active') return null;
@@ -2436,7 +2495,7 @@ function createSim(character, world = null, group = null) {
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },
     // ---- online ----
-    runSpeed,
+    runSpeed, paceSpeed,
     remoteControl() { remote = true; },                       // on the server: the player's game does the walking
     carry(x, z) { move(p, x, z, Math.hypot(x - p.x, z - p.z)); },   // on the server: a step the player's game took
     // in the player's game: walk and dodge now, without waiting to hear back
