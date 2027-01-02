@@ -87,9 +87,9 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - The first five zones are peaceful (`PEACEFUL_ZONES` in `events.js`): no hordes or world bosses. Special packs still gather there.
 - Dungeon walls and shut doors block sight: a new way of reaching a monster or ally must go through `sight` in `sim.js`.
   Boss doors shut only once every living player in the dungeon is inside (`pastDoor`).
-- The Ember Foundry and Hollow Cathedral (`deeps.js`, `deepsart.js`) are Belfry-shaped and fight through `belfry.js`; each boss
-  has three great attacks (`DEEP_GREAT`). Dungeon trash can have marked attacks of its own (`moves` on the monster). One quest per
-  dungeon, done in one clear. Their weapons and off-hands (`forge_*`, `crown_*`) were made in Blender.
+- The Ember Foundry and Hollow Cathedral (`deeps.js`, `deepsart.js`) are Belfry-shaped and fight through `belfry.js`; each boss
+  has three great attacks (`DEEP_GREAT`). Dungeon trash can have marked attacks of its own (`moves` on the monster). One quest per
+  dungeon, done in one clear. Their weapons and off-hands (`forge_*`, `crown_*`) were made in Blender.
 - A spell with `pierce: true` flies its full range towards the target and hits everything in its path.
 - Bots are deliberately weak in the Hive (`BOT_SOFT` in `hive.js`). Dungeons have a Leave dungeon button (`exitDungeon`).
 - Sub-talents (`twists.js`): every spell has five and takes up to three; all change behaviour and must stack, so a spell's five
@@ -122,7 +122,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   (`AOE_GROWTH`). A monster holds its facing while a marked attack winds up (`holdPose`).
 - A kill reward on a spell (reset, refund) uses `x.onKill`: it counts if anything finishes that enemy within `RESET_WINDOW`.
 - Spell book (N): every class spell, put on the bar by pressing or dragging, with its sub-talents (`subPicker` in `hud.js`).
-- Bounce sub-talents hit `BOUNCES` more enemies, each hop keeping `BOUNCE_KEEPS`. Poison stacks to `POISON_STACKS`.
+- Bounce sub-talents hit `BOUNCES` more enemies, each hop keeping `BOUNCE_KEEPS`. Poison stacks to `POISON_STACKS` (10), each dose biting
+  at `POISON_SHARE` (half) of its number; descriptions state the halved number.
   Reset-on-kill sub-talents halve the wait (movement skills keep a full reset). Poisoned Blade has a sixth sub-talent
   that makes it ranged (`reach`).
 - Online, what the screen draws must move smoothly between server news: boss warnings go through `glide`, the loot pet is

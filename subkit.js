@@ -64,7 +64,8 @@ function subKit(d, cast) {
     },
     bleedFoe(m, total, secs) {   // stacks up to five deep
       if (m.deadT > 0) return;
-      if (!(m.bleedT > 0)) { m.bleedTick = 1; m.bleedDps = 0; }
+      if (!(m.bleedT > 0)) { m.bleedTick = 1; m.bleedDps = 0; m.bleedStacks = 0; }
+      m.bleedStacks = Math.min(5, (m.bleedStacks || 0) + 1);     // it adds up to five bleeds' worth
       m.bleedT = secs; m.bleedBy = me; m.bleedDps = Math.min(5 * total / secs, m.bleedDps + total / secs);
     },
     poison(m, dps, secs = 8) {

@@ -19,10 +19,23 @@ const store = (key, value) => {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
 };
 
+// The graphics card builds a shader for each kind of material, and drops it when the last such material is thrown
+// away: a spell effect then stalled the game while it was built again on the next cast. One of each kind is kept.
+function keepShaders(THREE) {
+  const kept = new Set(), drop = THREE.Material.prototype.dispose;
+  THREE.Material.prototype.dispose = function () {
+    const m = this, kind = [m.type, m.blending, m.side, m.transparent, m.depthWrite, m.fog, m.toneMapped, m.vertexColors, m.flatShading, m.alphaTest > 0,
+      !!m.map, !!m.alphaMap, !!m.emissiveMap, !!m.gradientMap, m.vertexShader, m.fragmentShader, JSON.stringify(m.defines), m.customProgramCacheKey()].join('|');
+    if (kept.has(kind)) drop.call(this);
+    else kept.add(kind);
+  };
+}
+
 (async function main() {
   let THREE, assets;
   try {
     THREE = await import('three');
+    keepShaders(THREE);
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
     const SkeletonUtils = await import('three/addons/utils/SkeletonUtils.js');
     assets = await loadAssets(THREE, GLTFLoader, SkeletonUtils);
@@ -1373,8 +1386,8 @@ const store = (key, value) => {
     if (wasFree && wantsMouse()) rig.lock();
   });
   // The monster under the crosshair, or failing that the nearest one close to it.
-  function nearAim(alive) {
-    const at = aim(), v = new THREE.Vector3();
+  function nearAim(alive, at = aim()) {
+    const v = new THREE.Vector3();
     let best = null, reach = 70;
     for (const view of alive) {
       view.getWorldPosition(v).y += 0.8;
@@ -1388,11 +1401,10 @@ const store = (key, value) => {
   // With the cursor free, a press that turns into a drag moves the camera instead.
   renderer.domElement.addEventListener('pointerup', e => {
     if (!sim || watch.on || e.button > (behind() ? 2 : 0)) return;
-    const locked = rig.locked();
-    // the click that locked the mouse does nothing else
-    if (locked ? wasFree || rig.combo || e.button !== 0 : rig.dragged) return;
-    mouse = locked ? aim() : { x: e.clientX, y: e.clientY };
-    if (aiming !== null) {
+    const locked = rig.locked(), grabbing = locked && wasFree;     // this click took hold of the mouse
+    if (locked ? rig.combo || e.button !== 0 : rig.dragged) return;
+    mouse = locked && !grabbing ? aim() : { x: e.clientX, y: e.clientY };
+    if (aiming !== null && !grabbing) {
       const slot = aiming, spot = e.button === 0 && aimSpot(sim.skillInfo(sim.character.bar[slot]).sk.range);
       stopAiming();
       if (spot) sim.cast(slot, true, spot.x, spot.z);
@@ -1400,12 +1412,14 @@ const store = (key, value) => {
     }
     pointerRay();
     const alive = views.filter((v, i) => v && v?.visible && sim.monsters[i].deadT <= 0);
-    let hit = ray.intersectObjects(alive, true)[0];
+    const hit = ray.intersectObjects(alive, true).find(h => h.object.userData.monsterId !== undefined);
     const person = ray.intersectObjects(art.npcViews(), true)[0];
     const npc = person && NPCS.find(n => n.id === person.object.userData.npcId);
-    if (!hit && !npc && locked) { const close = nearAim(alive); if (close) return sim.setTarget(sim.monsters[close.userData.monsterId]); }
-    if (hit) sim.setTarget(sim.monsters[hit.object.userData.monsterId]);
-    else if (npc && dist(sim.player, npc) <= INTERACT_RANGE) sim.interact(npc);
+    // a near miss counts, with the crosshair or the cursor
+    const found = hit ? hit.object : npc ? null : nearAim(alive, mouse);
+    if (found) return sim.setTarget(sim.monsters[found.userData.monsterId]);
+    if (grabbing) return;      // otherwise that click only takes the mouse
+    if (npc && dist(sim.player, npc) <= INTERACT_RANGE) sim.interact(npc);
     else sim.setTarget(null);
   });
   // ---- aiming area spells, top down ----
@@ -1818,7 +1832,7 @@ const store = (key, value) => {
       const dir = direction(dt);
       sim.setDir(dir);
       // turning on the spot turns you with the camera
-      if (behind() && !dir && rig.turning && !p.casting && p.deadT <= 0) p.face = rig.yaw;
+      if (behind() && !dir && rig.turning && !p.casting && !(p.lookT > 0) && p.deadT <= 0) p.face = rig.yaw;
       sim.update(dt);
       sim.events.splice(0).forEach(ev => handleEvent(ev));
       updateGroup(dt);
@@ -1835,7 +1849,7 @@ const store = (key, value) => {
         else hero.position.set(rushing.from.x + (p.x - rushing.from.x) * k, Math.sin(k * Math.PI) * rushing.height, rushing.from.z + (p.z - rushing.from.z) * k);
       }
       // walking backwards, you keep facing the way you were looking
-      hero.rotation.y = art.turn(hero, behind() && rig.backing && moving && !p.casting ? p.face + Math.PI : p.face);
+      hero.rotation.y = art.turn(hero, behind() && rig.backing && moving && !p.casting && !(p.lookT > 0) ? p.face + Math.PI : p.face);
       hero.scale.y = hero.userData.height ??= hero.scale.y;
       if (p.dash) hero.scale.y *= 0.6;   // tucked in while dodging
       weigh(hero, p, moving, dt);

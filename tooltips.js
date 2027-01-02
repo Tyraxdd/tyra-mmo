@@ -82,7 +82,7 @@ function createTooltips(getSim) {
     if (v.shield) html += line(`Absorbs <b>${v.shield}</b> damage for 8s`, 'good');
     if (v.mods.selfShield) html += line(`Also shields you for ${v.mods.selfShield}`, 'good');
     if (v.buff) html += line(`${headline(v)} for ${secs(sk.dur)}`, 'good');
-    if (v.poison) html += line(`Poison: ${v.poison} a second for 8s`, 'num');
+    if (v.poison) html += line(`Poison: ${v.poison} a second for 8s, stacks ${POISON_STACKS} times`, 'num');
     if (v.finisher) html += line(`×${v.finisher} damage below 35% health`);
     if (v.low) html += line(`+${v.low}% damage below 35% health`);
     if (sk.shatter) html += line(`×${sk.shatter} damage to slowed or frozen enemies`);

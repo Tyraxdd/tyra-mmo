@@ -148,8 +148,8 @@ function createSim(character, world = null, group = null) {
     s.power += s.damage + s[cls.main] * STAT_POWER;
     s.healing = innate + s.intellect * STAT_POWER;
     s.maxHp += s.stamina * STAMINA_HP;
-    s.crit = 5 + s.luck * 0.3 * ATTR_WORTH;
-    s.critdmg = s.luck * 0.5 * ATTR_WORTH;
+    s.crit = 5 + s.luck * 0.3 * LUCK_WORTH;
+    s.critdmg = s.luck * 0.5 * LUCK_WORTH;
     const buff = key => Object.values(p.buffs).reduce((sum, b) => sum + (b.mods[key] || 0), 0);
     s.maxHp = Math.round(s.maxHp * (1 + (bonus('hp') + talentSum('hp') + buff('hp')) / 100) * (1 + earned.hp / 100));
     s.power = Math.round(s.power * (1 + (bonus('power') + talentSum('power') + buff('power')) / 100) * (1 + earned.dmg / 100));
@@ -857,7 +857,7 @@ function createSim(character, world = null, group = null) {
       out.burn = talentSum('burn', id);
       out.freezeChance = talentSum('frostbite', id);
       if (sk.slow) out.slow = sk.slow + talentSum('slowdur', id);
-      if (sk.poison) out.poison = Math.round(s.power * sk.poison * (1 + talentSum('poison', id) / 100));
+      if (sk.poison) out.poison = Math.round(s.power * sk.poison * POISON_SHARE * (1 + talentSum('poison', id) / 100));
       if (sk.zone) out.duration = sk.zone + talentSum('zonedur', id);
     }
     if (sk.kind === 'heal') {
@@ -923,7 +923,8 @@ function createSim(character, world = null, group = null) {
     if (castTime && p.dir) return emit('msg', { text: "You can't cast while moving." });
     if (target) {
       if (!target.spot) p.target = target;
-      p.face = Math.atan2(target.x - p.x, target.z - p.z);
+      p.face = p.lookAt = Math.atan2(target.x - p.x, target.z - p.z);
+      p.lookT = LOOK_TIME;
     }
     p.gcd = GCD;
     if (castTime) {
@@ -1001,11 +1002,11 @@ function createSim(character, world = null, group = null) {
     }
   }
 
-  // Each dose adds a stack, up to three; every stack bites as hard as the strongest dose on it.
+  // Each dose adds a stack, up to POISON_STACKS; every stack bites with half (POISON_SHARE) of the strongest dose on it.
   function addPoison(m, dps, secs) {
     if (!(m.poisonT > 0)) { m.poisonTick = 1; m.poisonDps = 0; m.poisonStacks = 0; }
     m.poisonStacks = Math.min(POISON_STACKS, (m.poisonStacks || 0) + 1);
-    m.poisonDps = Math.max(m.poisonDps, dps);
+    m.poisonDps = Math.max(m.poisonDps, dps * POISON_SHARE);
     m.poisonT = Math.max(m.poisonT || 0, secs); m.poisonBy = me;
   }
   // Slows, stuns and poison that a spell leaves on whoever it hits.
@@ -1929,6 +1930,12 @@ function createSim(character, world = null, group = null) {
   }
 
   // You take a moment to get up to speed and to stop: `drive` is how hard you are going, and which way.
+  // Casting at something turns you to it for a moment, even as you run another way.
+  function watch(dt) {
+    if (!(p.lookT > 0)) return;
+    p.lookT = Math.max(0, p.lookT - dt);
+    p.face = p.lookAt;
+  }
   function steer(speed, dt) {
     const going = p.dir || (p.dest ? null : { x: 0, z: 0 }), drive = p.drive ||= { x: 0, z: 0 };
     if (!going) drive.x = drive.z = 0;
@@ -2004,6 +2011,7 @@ function createSim(character, world = null, group = null) {
     // Online, your own game walks you (and the server checks it); the server only walks you when it is the one deciding.
     if (!remote || p.dest) steer(speed, dt);
     else p.drive = null;
+    watch(dt);
     updateCast(dt);
     if (!p.sitting) autoAttack(dt);      // spells are only ever cast by a key press
     // Only walking out through a gate counts: a dodge, a leap or stepping back into the zone does not.
@@ -2172,7 +2180,7 @@ function createSim(character, world = null, group = null) {
       if ((h.t -= dt) <= 0) { list.splice(i, 1); continue; }
       if ((h.tick -= dt) > 0) continue;
       h.tick = 0.9;
-      for (const a of standing()) if (dist(a.p, h) <= h.r) a.blast(h.share || 0.03);
+      for (const a of standing()) if (dist(a.p, h) <= h.r) a.blast((h.share || 0.03) * MOB_RATE.marked);
     }
   }
   // Which way something lies from someone, in words. North is towards smaller z.
@@ -2257,6 +2265,7 @@ function createSim(character, world = null, group = null) {
         if ((p.dash.left -= step) <= 0) p.dash = null;
       }
       steer(runSpeed(), dt);
+      watch(dt);
     },
     dodge, jump, airborne, freePoints, addAttr, resetAttrs, sit, maxDodges,
     setTarget(m) { p.target = m; p.dest = null; },

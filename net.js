@@ -265,6 +265,8 @@ function createMirror({ pid, character }, send) {
     if (Math.hypot(e.netX - e.x, e.netZ - e.z) > 6) { e.x = e.netX; e.z = e.netZ; }
     else { e.x += (e.netX - e.x) * k; e.z += (e.netZ - e.z) * k; }
   };
+  // What you just clicked. News sent before the server heard of it must not take it off you again.
+  let picked = null;
   function applyPlayer(target, fields, skip) {
     for (const k in fields) if (!skip?.(k)) target[k] = reader.read(fields[k]);
     delete target.netX;
@@ -345,7 +347,8 @@ function createMirror({ pid, character }, send) {
     epoch = s.mv;
     if (moved) { drivenUntil = now + 120; p.dash = null; p.drive = null; sentPos = ''; }
     const turning = now < holdFace || !!p.dir;
-    applyPlayer(p, s.p, k => ['x', 'z', 'drawn', 'dir', 'drive', 'dash', 'jump'].includes(k) || (k === 'face' && turning && !moved));
+    if (picked && (now > picked.until || (s.p.target?.$m ?? -1) === (picked.m?.id ?? -1))) picked = null;      // the server agrees, or has had time to
+    applyPlayer(p, s.p, k => ['x', 'z', 'drawn', 'dir', 'drive', 'dash', 'jump'].includes(k) || (k === 'face' && turning && !moved) || (k === 'target' && !!picked));
     shownFace = p.face;
     Object.assign(sim.potionCds, s.cds);
     if (s.party !== undefined) party = s.party;
@@ -410,7 +413,7 @@ function createMirror({ pid, character }, send) {
     if (p.deadT <= 0 && !p.travel && !p.dash && !(p.rooted > 0) && !(p.jump > 0)) { p.jump = JUMP_TIME; cmd('jump'); }
   };
   sim.moveTo = (x, z) => cmd('moveTo', x, z);
-  sim.setTarget = m => { p.target = m; cmd('setTarget', m ? m.id : -1); };
+  sim.setTarget = m => { p.target = m; picked = { m, until: performance.now() + rtt + 500 }; cmd('setTarget', m ? m.id : -1); };
   sim.dodge = () => {
     if (p.deadT <= 0 && !p.travel && !p.dash && !(p.rooted > 0) && p.dodges >= 1) {
       sendPos(true);

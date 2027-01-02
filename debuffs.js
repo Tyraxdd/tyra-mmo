@@ -25,7 +25,10 @@ function showDebuffs(box, m) {
     box.innerHTML = on.map(([, name, color, shape]) =>
       `<i title="${name}" style="color:${color}"><svg viewBox="0 0 16 16" fill="currentColor">${shape}</svg></i>`).join('');
   }
+  box.closest('.plate, #target')?.classList.toggle('poisoned', on.some(d => d[0] === 'poisonT'));     // its health turns green
   on.forEach(([key], i) => {
+    const stacks = key === 'poisonT' ? m.poisonStacks : key === 'bleedT' ? m.bleedStacks : 0, icon = box.children[i];
+    if (stacks > 1) icon.dataset.stacks = stacks + 'x'; else delete icon.dataset.stacks;
     if (!(most[key] >= m[key])) most[key] = m[key];
     box.children[i].style.setProperty('--left', Math.round(100 * m[key] / most[key]) + '%');
   });

@@ -21,7 +21,7 @@ function createRig(THREE, dom) {
   dom.addEventListener('contextmenu', e => e.preventDefault());
   dom.addEventListener('pointerdown', e => {
     rig.held = e.buttons;
-    start = { x: e.clientX, y: e.clientY };
+    start = { x: e.clientX, y: e.clientY, at: performance.now() };
     rig.dragged = false;
     rig.combo = (e.buttons & 3) === 3;
     try { dom.setPointerCapture(e.pointerId); } catch { /* a made-up pointer has nothing to capture */ }
@@ -37,6 +37,10 @@ function createRig(THREE, dom) {
     if (!rig.dragged && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
     rig.dragged = true;
     turn(e.movementX, e.movementY, 0.0055, 0.004);
+  });
+  // a quick press that slid a little was a click, not a wish to turn the camera
+  dom.addEventListener('pointerup', e => {
+    if (rig.dragged && start && performance.now() - start.at < 250 && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 18) rig.dragged = false;
   });
   for (const type of ['pointerup', 'pointercancel']) dom.addEventListener(type, e => { rig.held = e.buttons; });
   addEventListener('blur', () => { rig.held = 0; });

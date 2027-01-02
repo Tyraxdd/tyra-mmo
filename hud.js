@@ -364,7 +364,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     row('Damage', range(s.powerMin, s.powerMax), `Your spells hit for a share of this number: the higher it is, the harder every damage spell hits. It comes from your level, your weapon, ${main} and percentage bonuses.`);
     row('Healing', s.healing, 'Your heals and shields grow with this. It comes from your level, Intellect and percentage bonuses.');
     if (s.autoMax) row('Auto attack', range(s.autoMin, s.autoMax), `One swing or shot every ${auto.every}s once a fight has started. It grows only with your weapon's damage.`);
-    row('Critical chance', pct(s.crit), 'The chance that a hit is a critical one. You always have 5%, and each point of Luck adds 0.3%. Talents can add more to single spells.');
+    row('Critical chance', pct(s.crit), `The chance that a hit is a critical one. You always have 5%, and each point of Luck adds ${+(0.3 * LUCK_WORTH).toFixed(2)}%. Talents can add more to single spells.`);
     row('Critical damage', pct(150 * (1 + s.critdmg / 100)), 'What a critical hit does, compared with a normal one. It starts at 150%, and Luck raises it.');
     row('Haste', pct(s.haste), `Shortens spell cooldowns and cast times. Right now they are ${faster} shorter.`);
     title('Defence');
@@ -387,7 +387,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     attr('Agility', 'agility', perPoint('agility'));
     attr('Intellect', 'intellect', perPoint('intellect', '+' + +STAT_POWER.toFixed(2) + ' healing'));
     attr('Stamina', 'stamina', perPoint('stamina', '+' + +STAMINA_HP.toFixed(2) + ' health'));
-    attr('Luck', 'luck', `Each point gives +${+(0.3 * ATTR_WORTH).toFixed(2)}% critical chance and +${+(0.5 * ATTR_WORTH).toFixed(2)}% critical damage.`);
+    attr('Luck', 'luck', `Each point gives +${+(0.3 * LUCK_WORTH).toFixed(2)}% critical chance and +${+(0.5 * LUCK_WORTH).toFixed(2)}% critical damage.`);
     button(sheet, 'Reset points', () => { sim.resetAttrs(); renderBag(); }, !Object.values(sim.character.attrs).some(Boolean)).className = 'resetattr';
     tips.refresh();
   }

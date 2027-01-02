@@ -145,7 +145,7 @@
       ally('lasting', 'Lasting Inspiration', 'When it ends, 5% power and 5% haste stay for 10s.', (x, a) => { const b = a.p.buffs[x.id]; if (b) b.end = () => x.buff(a, 'echoed', 10, { power: 5, haste: 5 }); }),
     ],
     bloom: [
-      S('nightshade', 'Nightshade', 'Poisons for 18% of your power each second. The dying spread 25% within 5m.', { hit: (x, m) => { x.poison(m, x.power * 0.18); x.onDeath(m, 'nightshade', () => { x.ring(m, 5); for (const o of x.foes(m, 5)) x.poison(o, x.power * 0.25); }); } }),
+      S('nightshade', 'Nightshade', 'Poisons for 9% of your power each second. The dying spread 12.5% within 5m.', { hit: (x, m) => { x.poison(m, x.power * 0.18); x.onDeath(m, 'nightshade', () => { x.ring(m, 5); for (const o of x.foes(m, 5)) x.poison(o, x.power * 0.25); }); } }),
       S('pollen', 'Life Pollen', 'Each enemy hit heals your most hurt ally for 35% of your healing power.', { hit: x => { const a = x.neediest(); if (a) x.heal(a, x.st().healing * 0.35); } }),
       ground('overgrowth', 'Overgrowth', 'Leaves brambles for 5s: slows and deals 40% of your power each second.', (x, m) => { x.slow(m, 1); x.dmg(m, x.power * 0.2); }, 5),
       mark('withering', 'Withering Petals', 'noHealT', 8, 'Enemies hit cannot be healed for 8s.'),
@@ -304,7 +304,7 @@
       bounce('ricochet', 'Ricochet Knife', 'Bounces to up to 5 more enemies within 8m. Each bounce does 25% less than the one before.'),
       back('returning', 'Returning Knife', 'Flies back 0.15s later, dealing 60% damage to enemies in its path.'),
       pinned('pinning', 'Pinning Knife', 'Roots the target for 2s.'),
-      S('venom', 'Venom Tip', 'Poisons for 20% of your power each second for 8s, 40% from behind.', { hit: (x, m) => x.poison(m, x.power * (behind(x, m) ? 0.4 : 0.2)) }),
+      S('venom', 'Venom Tip', 'Poisons for 10% of your power each second for 8s, 20% from behind.', { hit: (x, m) => x.poison(m, x.power * (behind(x, m) ? 0.4 : 0.2)) }),
       interrupt('distract', 'Distracting Throw', "Delays the target's next attack by 3s.", 3),
     ],
     shadowstep: [
@@ -326,14 +326,14 @@
       S('backstab', 'Backstab', '50% more damage from behind.', { bonus: (x, m) => behind(x, m) ? 0.5 : 0 }),
       mark('phantom', 'Phantom Cut', 'sunderT', 5, 'The target takes 15% more damage for 5s.'),
       mark('terror', 'Night Terror', 'blindT', 5, 'The target misses a third of its attacks for 5s.'),
-      S('blood', 'Blood in Darkness', 'Poisons for 12% of your power each second. Heals you 12% if it was already poisoned.', { hit: (x, m, done, was) => { if (was.poisoned) x.heal(x.me, x.maxHp * 0.12); x.poison(m, x.power * 0.12); } }),
+      S('blood', 'Blood in Darkness', 'Poisons for 6% of your power each second. Heals you 12% if it was already poisoned.', { hit: (x, m, done, was) => { if (was.poisoned) x.heal(x.me, x.maxHp * 0.12); x.poison(m, x.power * 0.12); } }),
     ],
     poisonblade: [
       bounce('leaping', 'Leaping Toxin', 'Bounces with its poison to up to 5 more enemies within 8m. Each bounce does 25% less than the one before.'),
       mark('nerve', 'Nerve Toxin', 'sluggishT', 8, 'The target attacks 35% slower for 8s.'),
       S('hurled', 'Thrown Blade', 'Poisoned Blade is thrown: it reaches enemies up to 20m away.', {}, { reach: RANGED_RANGE }),
       stacking('wound', 'Venomous Wound', '20% more damage for each earlier cut on the enemy, up to 80%. Resets after 12s.', 0.2, 4),
-      S('toxic', 'Toxic Blood', 'If it dies within 8s, enemies within 5m are poisoned for 25% of your power.', { hit: (x, m) => x.onDeath(m, 'toxic', () => { x.ring(m, 5); for (const o of x.foes(m, 5)) x.poison(o, x.power * 0.25); }) }),
+      S('toxic', 'Toxic Blood', 'If it dies within 8s, enemies within 5m are poisoned for 12.5% of your power.', { hit: (x, m) => x.onDeath(m, 'toxic', () => { x.ring(m, 5); for (const o of x.foes(m, 5)) x.poison(o, x.power * 0.25); }) }),
       S('paralytic', 'Paralytic Dose', 'Every third dose roots for 3s. Other doses slow for 1s.', { hit: (x, m) => { if (x.stack(m, 'dose', 20) % 3 === 0) x.root(m, 3); else x.slow(m, 1); } }),
     ],
     fan: [
@@ -344,8 +344,8 @@
       S('spread', 'Perfect Spread', '8% more damage per enemy in reach, up to 48%.', { bonus: x => Math.min(6, x.foes(x.p, x.radius).length) * 0.08 }),
     ],
     plague: [
-      ground('miasma', 'Miasma', 'Leaves a cloud for 4s that poisons for 15% of your power each second.', (x, m) => x.poison(m, x.power * 0.15, 3)),
-      S('carrier', 'Plague Carrier', 'For 3s, each sick enemy passes the poison to one within 5m each second.', { hit: (x, m) => x.during(3, () => { if (m.poisonT > 0) { const o = x.others(m, 5, 5).find(o => !(o.poisonT > 0)); if (o) x.poison(o, m.poisonDps); } }, 1) }),
+      ground('miasma', 'Miasma', 'Leaves a cloud for 4s that poisons for 7.5% of your power each second.', (x, m) => x.poison(m, x.power * 0.15, 3)),
+      S('carrier', 'Plague Carrier', 'For 3s, each sick enemy passes the poison to one within 5m each second.', { hit: (x, m) => x.during(3, () => { if (m.poisonT > 0) { const o = x.others(m, 5, 5).find(o => !(o.poisonT > 0)); if (o) x.poison(o, m.poisonDps / POISON_SHARE); } }, 1) }),
       S('collapse', 'Nerve Collapse', 'Enemies move 45% slower and attack 35% slower for 6s.', { hit: (x, m) => { x.slow(m, 6); x.set(m, 'sluggishT', 6); } }),
       deathBlast('detonation', 'Toxic Detonation', 'Enemies that die within 8s explode: 55% damage within 3.5m.'),
       S('antidote', 'Antidote Theft', 'Each enemy hit heals you 4% of your health.', { hit: x => x.heal(x.me, x.maxHp * 0.04) }),
@@ -372,7 +372,7 @@
       S('window', 'Execution Window', '60% more damage to stunned or rooted enemies.', { bonus: (x, m) => held(m) ? 0.6 : 0 }),
     ],
     cheapshot: [
-      venom('dirty', 'Dirty Poison', 'Poisons for 18% of your power each second for 8s.'),
+      venom('dirty', 'Dirty Poison', 'Poisons for 9% of your power each second for 8s.'),
       S('crippling', 'Crippling Strike', 'The target moves 75% slower for 7s.', { hit: (x, m) => x.set(m, 'mireT', 7) }),
       mark('kidney', 'Kidney Shot', 'weakT', 8, 'The target deals 25% less damage for 8s.'),
       S('cheap', 'Cheap Shot', '80% more damage to an enemy at full health.', { bonus: (x, m) => m.hp >= m.maxHp ? 0.8 : 0 }),
@@ -383,7 +383,7 @@
       S('disappear', 'Disappearing Act', 'You slip into stealth for 4s.', { cast: x => { x.p.stealth = 4; } }),
       mark('blind', 'Blind Spot', 'blindT', 8, 'Enemies caught miss a third of their attacks for 8s.'),
       onSelf('clone', 'Smoke Clone', 'A decoy blocks the next 2 blows within 8s.', 'clone', 8, { nullify: 2 }),
-      venom('toxic', 'Toxic Smoke', 'Poisons for 18% of your power each second for 8s.'),
+      venom('toxic', 'Toxic Smoke', 'Poisons for 9% of your power each second for 8s.'),
     ],
     evade: [
       ward('riposte', 'Riposte', 'Each blow on the shield adds 25% damage to your next attack, up to 150%.', x => ({ struck: () => { x.p.rage = Math.min(1.5, (x.p.rage || 0) + 0.25); } })),
@@ -621,7 +621,7 @@
       S('counter', 'Counter Shot', 'Your next attack deals 60% more.', { cast: x => x.empower('any', 0.6) }),
     ],
     piercer: [
-      venom('poisoned', 'Poisoned Path', 'Poisons everything it passes for 18% of your power each second for 8s.'),
+      venom('poisoned', 'Poisoned Path', 'Poisons everything it passes for 9% of your power each second for 8s.'),
       S('splinter', 'Splintering Arrow', 'Splits at the target: 4 enemies within 7m take 35% damage.', { land: (x, at) => { for (const m of x.others(at, 7, 4)) x.bolt(at, m, 0.2, () => x.dmg(m, x.blow * 0.35)); } }),
       mark('armour', 'Armour Piercer', 'sunderT', 6, 'Those hit take 15% more damage for 6s.'),
       back('returning', 'Returning Wind', 'The arrow comes back, dealing 60% damage.'),
@@ -632,7 +632,7 @@
       S('paralytic', 'Paralytic', 'Every second arrow roots for 3s. Others slow for 2s.', { hit: (x, m) => { if (x.stack(m, 'dose', 20) % 2 === 0) x.root(m, 3); else x.slow(m, 2); } }),
       mark('neurotoxin', 'Neurotoxin', 'sluggishT', 8, 'The poisoned attack 35% slower for 8s.'),
       deathBlast('burst', 'Venom Burst', 'If it dies within 8s it bursts: 105% damage within 3.5m.', undefined, 1.05),
-      S('predator', "Predator's Venom", 'Below 50% health, poison deals 45% of your power each second.', { hit: (x, m) => { if (low(m, 0.5)) x.poison(m, x.power * 0.45); } }),
+      S('predator', "Predator's Venom", 'Below 50% health, poison deals 22.5% of your power each second.', { hit: (x, m) => { if (low(m, 0.5)) x.poison(m, x.power * 0.45); } }),
     ],
     volley: [
       inward('herding', 'Herding Arrows', 'Each pulse pulls enemies 2m to the middle.', 2),
@@ -644,7 +644,7 @@
     spiketrap: [
       twin('twin', 'Twin Spikes', 'Places two traps at once.'),
       inward('pit', 'Spike Pit', 'Drags enemies up to 4m to the middle.', 4),
-      venom('poisoned', 'Poisoned Spikes', 'Stronger poison: 55% of your power each second for 8s.', 0.55),
+      venom('poisoned', 'Poisoned Spikes', 'Stronger poison: 27.5% of your power each second for 8s.', 0.55),
       S('shattering', 'Shattering Trap', 'Explodes 0.3s after springing: 105% of your power, 1.5m wider.', { land: (x, at) => x.later(0.3, () => x.burst(at, x.radius + 1.5, x.power * 1.05)) }),
       S('preparation', "Hunter's Preparation", 'Your next attack after it springs deals 60% more.', { land: x => x.empower('any', 0.6) }),
     ],

@@ -39,12 +39,14 @@ const iconPaint = (() => {
   };
 })();
 
+// shapes that only read right tilted (degrees): the band lies flat and looks like a bowl
+const ICON_TILT = { ring: -45 };
 // The tile for the shape `pick` names (a key of ICON_PICK).
 function iconTile(pick, [centre, edge, top, bottom, frame], { extra = '', faint = false } = {}) {
-  const shape = ICON_PATHS[ICON_PICK[pick]] || '';
+  const shape = ICON_PATHS[ICON_PICK[pick]] || '', turn = `rotate(${ICON_TILT[ICON_PICK[pick]] || 0} 256 256)`;
   return `<svg class="spellart" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="${iconPaint('r', centre, edge)}"/>`
-    + `<g transform="translate(8 8) scale(.09375)" ${faint ? 'opacity=".4"' : ''}><path d="${shape}" transform="translate(12 20)" fill="#000" opacity=".5"/>`
-    + `<path d="${shape}" fill="${iconPaint('l', top, bottom)}" stroke="#14091f" stroke-width="12" paint-order="stroke"/></g>`
+    + `<g transform="translate(8 8) scale(.09375)" ${faint ? 'opacity=".4"' : ''}><path d="${shape}" transform="translate(12 20) ${turn}" fill="#000" opacity=".5"/>`
+    + `<path d="${shape}" transform="${turn}" fill="${iconPaint('l', top, bottom)}" stroke="#14091f" stroke-width="12" paint-order="stroke"/></g>`
     + `<path d="M6 30V13Q6 6 13 6H51Q58 6 58 13" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="2" stroke-linecap="round"/>`
     + `<rect x="1.5" y="1.5" width="61" height="61" rx="11" fill="none" stroke="${frame}" stroke-width="3"/>${extra}</svg>`;
 }

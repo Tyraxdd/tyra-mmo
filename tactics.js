@@ -110,7 +110,7 @@ function championTick(m, target, dt, world) {
     if ((pool.t -= dt) <= 0) { f.pools.splice(i, 1); continue; }
     if ((pool.tick -= dt) > 0) continue;
     pool.tick = 0.9;
-    for (const a of world.players) if (inShape(pool, a.p)) a.blast(MOVE_SHARE.pools * (m.level <= 8 ? 0.6 : m.level <= 15 ? 0.8 : 1), { low: pool.low });
+    for (const a of world.players) if (inShape(pool, a.p)) a.blast(MOVE_SHARE.pools * MOB_RATE.marked * (m.level <= 8 ? 0.6 : m.level <= 15 ? 0.8 : 1), { low: pool.low });
   }
   const queue = f.later ||= [];
   if (f.casts.length || queue.length) {
@@ -138,7 +138,7 @@ function championTick(m, target, dt, world) {
   const strike = c => {
     for (const a of world.players) {
       if (!inShape(c, a.p)) continue;
-      a.blast((special ? SIGNATURE_SHARE[mv.kind] : MOVE_SHARE[mv.kind]) * soft, { low: c.low });
+      a.blast((special ? SIGNATURE_SHARE[mv.kind] : MOVE_SHARE[mv.kind]) * soft * MOB_RATE.marked, { low: c.low });
       if (mv.chill) a.chill();
     }
   };
@@ -168,7 +168,11 @@ function championTick(m, target, dt, world) {
       if (mv.kind === 'pools') c.land = () => f.pools.push({ x: s.x, z: s.z, r: mv.r, t: 7, tick: 0.5, tint: mv.tint });
     });
   } else if (mv.kind === 'lines') {
-    for (const off of [-0.55, 0, 0.55]) warn({ shape: 'line', x: m.x, z: m.z, angle: face + off, length: 16, width: mv.width });
+    // side by side, not fanned out from one spot: there is always a gap as wide as a rake to stand in
+    for (const off of [-2, 0, 2]) {
+      const side = off * mv.width;
+      warn({ shape: 'line', x: m.x - Math.sin(face) * side, z: m.z + Math.cos(face) * side, angle: face, length: 16, width: mv.width });
+    }
   } else if (mv.kind === 'harden') { m.shell = 4; f.shield = true; }
   else if (mv.kind === 'summon') {
     warn({ shape: 'doom', x: m.x, z: m.z, r: 1 }, 0.9, () => {
@@ -320,7 +324,7 @@ function eliteTick(m, target, dt, world) {
     : mv.shape === 'leap' ? { shape: 'circle', x: p.x, z: p.z, r: mv.r } : { shape: 'circle', x: m.x, z: m.z, r: mv.r };
   Object.assign(c, { t: 0, total: mv.warn, low: mv.low });
   c.land = () => {
-    for (const a of world.players) if (inShape(c, a.p)) a.blast(mv.share * soft, { low: c.low });
+    for (const a of world.players) if (inShape(c, a.p)) a.blast(mv.share * soft * MOB_RATE.marked, { low: c.low });
     if (mv.shape === 'leap') Object.assign(m, clampToWorld(c.x, c.z));
     else if (mv.shape === 'line') Object.assign(m, clampToWorld(c.x + Math.cos(angle) * (c.length - 1.2), c.z + Math.sin(angle) * (c.length - 1.2)));
   };
