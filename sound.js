@@ -28,6 +28,10 @@ const SOUNDS = (() => {
     thud: [many('impactSoft_heavy_00', [0, 1]), 0.9, 0.5],      rumble: [['stones_01', 'stones_02'], 0.8, 0.5],
     roar: [['spell_fire_06'], 0.8, 0.5],                        deep: [['spell_01', 'spell_02'], 0.75, 0.45],
     crack: [many('impactGlass_medium_00', [0, 2]), 0.6, 0.55],  toll: [['impactBell_heavy_000'], 0.6, 0.7],
+    // a rare find: a bright chord for epic, deeper and fuller for legendary
+    epic_ring: [['impactBell_heavy_000'], 0.5, 1.75],           epic_shine: [['magic4'], 0.7, 1.35],
+    legend_toll: [['impactBell_heavy_000'], 0.85, 0.85],        legend_shine: [['magic4'], 0.85, 0.95],
+    legend_gem: [['item_gem_02'], 0.9, 0.8],
     chime: [['magic4'], 0.6, 0.7],                              gather: [['magic7'], 0.4, 0.45],
     slash: [['knifeSlice', 'knifeSlice2'], 0.75, 0.65],
     click: [['click_002'], 0.4],                                open: [['open_001'], 0.35],
@@ -141,12 +145,15 @@ function createSound(settings) {
     else if (ev.type === 'msg' && ev.text.startsWith('Picked up ')) play('pickup');
   }
 
+  // the sound of a rare find: [sound, seconds after]
+  const FINDS = { epic: [['epic_ring', 0], ['epic_shine', 0.08]], legendary: [['legend_toll', 0], ['legend_shine', 0.15], ['legend_gem', 0.3], ['epic_ring', 0.55]] };
+
   // What can be told only by watching: steps, swings, the start of a cast, being hurt, loot and deaths.
   let seen = null;
   function frame(sim, dt, tile) {
     const p = sim.player, c = sim.character;
-    setPlace(tile.dungeon || tile.biome >= 3 ? 'dungeon' : tile.biome === 1 ? 'wind' : tile.biome === 2 ? 'crickets' : 'birds');
-    if (!seen || seen.sim !== sim) seen = { sim, x: p.x, z: p.z, walked: 0, dead: new Map(), hp: p.hp, coins: c.coins, drops: sim.drops.length, casting: null, dash: false, swings: p.swings };
+    setPlace(tile.dungeon || [3, 4, 7].includes(tile.biome) ? 'dungeon' : tile.biome === 1 || tile.biome === 5 ? 'wind' : tile.biome === 2 || tile.biome === 6 ? 'crickets' : 'birds');
+    if (!seen || seen.sim !== sim) seen = { sim, x: p.x, z: p.z, walked: 0, dead: new Map(), hp: p.hp, coins: c.coins, drops: sim.drops.length, casting: null, dash: false, swings: p.swings, found: new Set(sim.drops.map(d => d.id)) };
     const moved = Math.hypot(p.x - seen.x, p.z - seen.z);
     seen.x = p.x; seen.z = p.z;
     if (moved < 2 && !p.dash && p.deadT <= 0 && (seen.walked += moved) > 2.1) {
@@ -164,6 +171,11 @@ function createSound(settings) {
     if (p.hp < seen.hp - sim.stats().maxHp * 0.02) play('hurt');
     if (c.coins > seen.coins) play('coins');
     if (sim.drops.length > seen.drops) play('loot');
+    for (const d of sim.drops) {
+      if (seen.found.has(d.id)) continue;
+      seen.found.add(d.id);
+      for (const [name, delay] of FINDS[d.item.rarity] || []) play(name, 1, delay);
+    }
     for (const m of sim.monsters) {
       const dead = m.deadT > 0;
       if (dead && seen.dead.get(m) === false) play('death', near(m, p));

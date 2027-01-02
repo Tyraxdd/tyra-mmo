@@ -27,7 +27,7 @@
       seen.push(next);
       x.bolt(from, next, 0.22, () => {
         x.dmg(next, x.blow * share); x.afflict(next);
-        x.d.hopEnd = next;
+        x.d.hopEnd = next; x.d.hopPrev = from;
         if (left > 1) hop(next, left - 1, share * BOUNCE_KEEPS); else x.d.hopping = false;
       });
     };
@@ -36,12 +36,22 @@
   const second = (id, name, share, desc) =>
     S(id, name, desc, { land: (x, at) => { if (once(x, id)) x.later(0.35, () => { for (const m of x.foes(at, x.sk.kind === 'aoe' ? x.radius : 0.8)) x.dmg(m, x.blow * share); x.ring(at, x.sk.kind === 'aoe' ? x.radius : 1.2); }); } });
   const explode = (id, name, desc, share = 0.35, r = 3.5) => S(id, name, desc, { land: (x, at) => x.later(0.05, () => x.burst(at, r, x.blow * share)) });
+  const OVERSHOOT = 3.5;     // metres
   // back: flies home once it has finished bouncing, from wherever the last bounce took it
   const back = (id, name, desc) => S(id, name, desc, { land: (x, at) => x.later(0.15, function home() {
     if (x.d.hopping) return x.later(0.05, home);
-    const from = x.d.hopEnd || at;
-    x.bolt(from, x.p, 0.35);
-    for (const m of x.line(from, x.p, 1)) x.dmg(m, x.blow * 0.6);
+    const from = (x.id === 'knife' && (x.d.hopEnd || x.foe)) || x.d.hopEnd || at;     // the knife's last target, wherever it is now
+    const fly = (start, last) => {
+      x.bolt(start, x.p, 0.35);
+      const hits = x.line(start, x.p, 1);
+      if (last && !(last.deadT > 0) && !hits.includes(last)) hits.push(last);     // the way home always takes in the last target
+      for (const m of hits) x.dmg(m, x.blow * 0.6);
+    };
+    if (x.id !== 'knife') return fly(from);
+    // the knife carries on a little way past, the way it was going, before it turns for home
+    const before = x.d.hopPrev || x.from, dx = from.x - before.x, dz = from.z - before.z, far = Math.hypot(dx, dz) || 1;
+    const past = { x: from.x + dx / far * OVERSHOOT, z: from.z + dz / far * OVERSHOOT, past: true };
+    x.bolt(from, past, 0.18, () => x.bolt(past, { x: from.x, z: from.z, past: true }, 0.14, () => fly(from, from.def ? from : null)));
   }) });
   const passes = (id, name, desc, fade = 0) => S(id, name, desc, fade ? { bonus: x => -Math.min(0.5, (x.d.passed || 0) * fade), hit: x => { x.d.passed = (x.d.passed || 0) + 1; } } : {}, { pierce: true });
   const bleed = (id, name, desc, share = 0.5, secs = 6) => S(id, name, desc, { hit: (x, m) => x.bleedFoe(m, x.blow * share, secs) });
@@ -314,7 +324,7 @@
     ],
     knife: [
       bounce('ricochet', 'Ricochet Knife', 'Bounces to up to 5 more enemies within 8m. Each bounce does 25% less than the one before.'),
-      back('returning', 'Returning Knife', 'Flies back 0.15s later, after any bounces, dealing 60% damage to enemies in its path.'),
+      back('returning', 'Returning Knife', 'After any bounces it flies past the last target and comes back through it, dealing 60% damage to it and to enemies in its path.'),
       pinned('pinning', 'Pinning Knife', 'Roots the target for 2s.'),
       S('venom', 'Venom Tip', 'Poisons for 10% of your power each second for 8s, 20% from behind.', { hit: (x, m) => x.poison(m, x.power * (behind(x, m) ? 0.4 : 0.2)) }),
       interrupt('distract', 'Distracting Throw', "Delays the target's next attack by 3s.", 3),

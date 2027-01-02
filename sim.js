@@ -173,13 +173,22 @@ function createSim(character, world = null, group = null) {
     s.armor = Math.round(s.armor * (1 + (bonus('armor') + talentSum('armor') + buff('armor')) / 100));
     s.haste += buff('haste');
     s.speed += buff('speed');
-    if (c.bot && tileAt(p.x, p.z)?.id === 'hive') {
-      s.maxHp = Math.round(s.maxHp * BOT_SOFT.health);
-      for (const k of ['power', 'powerMin', 'powerMax', 'autoMin', 'autoMax']) if (s[k]) s[k] = Math.max(1, Math.round(s[k] * BOT_SOFT.power));
-      s.healing = Math.round(s.healing * BOT_SOFT.healing);
+    const deep = c.bot && tileAt(p.x, p.z)?.id;
+    if (deep && DUNGEONS[deep]) {
+      const soft = deep === 'hive' ? BOT_SOFT : { power: 1, healing: 1, health: 1 };
+      s.maxHp = Math.round(s.maxHp * soft.health * BOT_BOOST);
+      for (const k of ['power', 'powerMin', 'powerMax', 'autoMin', 'autoMax']) if (s[k]) s[k] = Math.max(1, Math.round(s[k] * soft.power * BOT_BOOST));
+      s.healing = Math.round(s.healing * soft.healing * BOT_BOOST);
+      // and a share of the stats of the player they came along with, so they stay worth bringing as you grow
+      if (heir) {
+        const yours = heir(), share = BOT_SHARE * soft.power;
+        for (const k of ['maxHp', 'power', 'powerMin', 'powerMax', 'autoMin', 'autoMax', 'healing', 'armor']) if (s[k] && yours[k]) s[k] += Math.round(yours[k] * share);
+      }
     }
     return s;
   }
+  let heir = null;                              // a bot's player: how to read their stats
+  const inherit = of => { heir = of; };
   const runSpeed = () => (p.rooted > 0 ? 0 : 1) * 6.5 * (1 + stats().speed / 100) * (p.mired > 0 ? 0.5 : 1);
   let remote = false;
 
@@ -188,12 +197,13 @@ function createSim(character, world = null, group = null) {
   shared.leads ||= {};     // the special pack of each hunting ground
   shared.clock ||= 0;
   const monsters = shared.monsters || SPAWNS.map(([type, level, x, z, extra], i) => {
-    const def = MONSTERS[type];
-    const scale = 1 + 0.22 * (level - 1), big = extra?.champion ? CHAMPION : extra?.elite ? ELITE : { hp: 1, dmg: 1 };
-    const rawHp = def.hp * scale * big.hp * (extra?.tough || 1), maxHp = Math.round(rawHp * (def.boss ? 1 : MOB_RATE.hp));
+    const plain = MONSTERS[type], def = extra?.keen ? { ...plain, size: plain.size * KEEN.size } : plain;
+    const scale = 1 + 0.22 * (level - 1), big = extra?.champion ? CHAMPION : extra?.elite ? ELITE : extra?.keen ? KEEN : { hp: 1, dmg: 1 };
+    const steep = level >= STEEP_FROM && !DUNGEONS[tileAt(x, z)?.id] ? STEEP : 1;
+    const rawHp = def.hp * scale * big.hp * (extra?.tough || 1) * steep, maxHp = Math.round(rawHp * (def.boss ? 1 : MOB_RATE.hp));
     return {
       id: i, type, level, def, area: tileAt(x, z)?.id, homeX: x, homeZ: z, x, z, face: def.boss || DUNGEONS[tileAt(x, z)?.id] ? 0 : Math.random() * Math.PI * 2, maxHp, fullHp: maxHp, hp: maxHp, rawHp,
-      dmg: def.dmg * (1 + 0.1 * (level - 1)) * big.dmg, angry: false, attackT: 0, deadT: 0, ...extra,
+      dmg: def.dmg * (1 + 0.1 * (level - 1)) * big.dmg * steep, angry: false, attackT: 0, deadT: 0, ...extra,
     };
   });
   shared.monsters = monsters;
@@ -304,7 +314,7 @@ function createSim(character, world = null, group = null) {
 
   // ---- town services ----
   function nearestInteract() {
-    const crystal = CRYSTALS.find(k => dist(p, k) <= INTERACT_RANGE) || PORTALS.find(k => dist(p, k) <= INTERACT_RANGE);
+    const crystal = CRYSTALS.find(k => dist(p, k) <= INTERACT_RANGE) || PORTALS.find(k => dist(p, k) <= INTERACT_RANGE && portalOpen(k, monsters));
     if (crystal) return crystal;
     if (area() !== 'town') return null;
     const npc = NPCS.filter(n => dist(p, n) <= INTERACT_RANGE).sort((a, b) => dist(p, a) - dist(p, b))[0];   // whoever is closest
@@ -313,15 +323,15 @@ function createSim(character, world = null, group = null) {
   }
   function interact(npc = nearestInteract()) {
     if (p.deadT > 0 || !npc) return;
-    if (npc.role === 'portal') return DUNGEONS[npc.to] ? emit('open', { npc }) : startTravel(npc.to, npc.at);
+    if (npc.role === 'portal') {
+      if (DUNGEONS[npc.to]) return emit('open', { npc });
+      if (npc.exit) emit('unparty', {});
+      return startTravel(npc.to, npc.at);
+    }
     const talk = npc.role && npc.id !== 'fountain' && log.talk(npc.id);
     if (talk) return emit('open', { npc, talk });
     if (npc.role === 'crystal') {
-      if (!c.crystals.includes(npc.id)) {
-        c.crystals.push(npc.id);
-        emit('ring', { x: npc.x, z: npc.z, radius: 4, color: 0x9ff4ff });
-        emit('msg', { text: `You attune to the ${npc.name}.` });
-      }
+      attune(npc);
       emit('open', { npc });
     } else if (npc.role === 'heal') {
       p.hp = stats().maxHp;
@@ -379,6 +389,7 @@ function createSim(character, world = null, group = null) {
   function testLevels(count) {
     const gained = Math.min(count, MAX_LEVEL - c.level);
     c.level += gained;
+    if (c.level >= STEEP_FROM && c.level - gained < STEEP_FROM) emit('steep', {});
     c.points += talentPoints(c.level) - talentPoints(c.level - gained);
     c.coins += gained * 50;
     c.xp = 0;
@@ -611,7 +622,7 @@ function createSim(character, world = null, group = null) {
       for (const a of players.length ? players : [near[0]]) a.loot(m);
       return;
     }
-    if (near.length && !m.summon && (m.def.boss || m.champion || m.rare || Math.random() < (m.elite ? ELITE.drop : DROP_CHANCE))) rollFor(m, takers);
+    if (near.length && !m.summon && (m.def.boss || m.champion || m.rare || Math.random() < (m.elite ? ELITE.drop : m.keen ? KEEN.drop : DROP_CHANCE))) rollFor(m, takers);
   }
   // One of you: the find is made for them and only they can take it. In a party the players roll for it, in the open.
   function rollFor(m, takers) {
@@ -649,7 +660,7 @@ function createSim(character, world = null, group = null) {
     log.killed(m);
     // Monsters far below your level give much less experience.
     const gap = c.level - m.level;
-    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1) * (m.level >= OUTER_FROM && !DUNGEONS[m.area] ? OUTER_XP : 1))));
+    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : m.keen ? KEEN.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1) * (m.level >= OUTER_FROM && !DUNGEONS[m.area] ? OUTER_XP : 1))));
     // the first time you bring a zone's champion down, its bounty is yours
     if (m.champion && !m.event && gap < 6 && !c.bounties.includes(m.area)) {
       c.bounties.push(m.area);
@@ -673,6 +684,7 @@ function createSim(character, world = null, group = null) {
     while (c.level < MAX_LEVEL && c.xp >= xpToNext(c.level)) {
       c.xp -= xpToNext(c.level);
       c.level++;
+      if (c.level === STEEP_FROM) emit('steep', {});
       const point = talentPoints(c.level) - talentPoints(c.level - 1);
       c.points += point;
       p.hp = stats().maxHp;
@@ -1691,7 +1703,20 @@ function createSim(character, world = null, group = null) {
     finishCast(dt);
     if (p.queued != null && !p.casting && p.gcd <= 0) { const slot = p.queued, at = p.queuedAt; p.queued = p.queuedAt = null; cast(slot, false, at?.x, at?.z); }
   }
+  // Running up to a teleport stone is enough to attune to it. (Opening the map by it still takes a press of F.)
+  const ATTUNE_RANGE = 7;
+  function attune(npc) {
+    if (c.crystals.includes(npc.id)) return;
+    c.crystals.push(npc.id);
+    emit('ring', { x: npc.x, z: npc.z, radius: 4, color: 0x9ff4ff });
+    emit('msg', { text: `You attune to the ${npc.name}.` });
+    emit('saved', {});
+  }
   function finishCast(dt) {
+    if (!c.bot && p.deadT <= 0 && !p.travel) {
+      const stone = CRYSTALS.find(k => dist(p, k) <= ATTUNE_RANGE);
+      if (stone) attune(stone);
+    }
     p.gcd = Math.max(0, p.gcd - dt);
     const cast = p.casting;
     if (!cast) return;
@@ -2100,7 +2125,7 @@ function createSim(character, world = null, group = null) {
       if (m.deadT <= 0) {
         Object.assign(m, { ...home, hp: m.maxHp });
         // sometimes what comes back is something special
-        if (!m.champion && !m.elite && !m.def.boss && !m.summon && !DUNGEONS[m.area] && rollRare(m)) announce(m);
+        if (!m.champion && !m.elite && !m.keen && !m.def.boss && !m.summon && !DUNGEONS[m.area] && rollRare(m)) announce(m);
       }
       return;
     }
@@ -2171,7 +2196,7 @@ function createSim(character, world = null, group = null) {
     const foe = m.taunt && who.p.pet?.type === 'demon' ? who.p.pet : who.p;
     const d = dist(foe, m);
     if (m.def.still) return;          // a thing to be broken, not a creature
-    const habit = m.type === 'soldierbee' || m.def.moves ? soldierTick : DUNGEONS[m.area] ? null : m.champion ? championTick : m.elite ? eliteTick : creatureTick;
+    const habit = m.type === 'soldierbee' || m.def.moves ? soldierTick : DUNGEONS[m.area] ? null : m.champion ? championTick : m.elite || m.keen ? eliteTick : creatureTick;
     if (!m.def.boss && habit) {
       const here = { players: up.filter(a => a.area() === m.area), monsters, clock: shared.clock, travel, say: (text, x, z) => emit('float', { x, z, text, color: '#ffe0a0' }) };
       if (habit(m, who, dt, here)) return;
@@ -2281,7 +2306,7 @@ function createSim(character, world = null, group = null) {
     // for a player's copy of the world: take in what the bestiary has earned
     refresh() { earned = bestiaryBonus(c); },
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
-    sees: m => sight(p, m), exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
+    sees: m => sight(p, m), inherit, exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
     area, arrive, enterDungeon, leave, spot, resume, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },

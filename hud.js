@@ -959,7 +959,21 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       g.beginPath(); g.arc(ex, ez, r, 0, Math.PI * 2); g.fillStyle = '#c22a1e'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#ffe2a0'; g.stroke();
       g.font = `bold ${here ? 13 : 11}px sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(e.boss ? '★' : '⚔', ex, ez + 4.5);
     }
-    if (goal) {       // held on the rim of the map when it is further off than the map shows
+    // the champion your quest here asks for is always marked, followed or not: on the rim, with an arrow, when off the map
+    if (sim.character.quests['champ-' + sim.area()]?.state === 'active') for (const m of sim.monsters) {
+      if (!m.champion || m.event || m.deadT > 0 || m.area !== sim.area()) continue;
+      const dx = sx(m.x) - w / 2, dz = sz(m.z) - h / 2, d = Math.hypot(dx, dz), rim = w / 2 - 16, off = d > rim;
+      const ex = off ? w / 2 + dx / d * rim : sx(m.x), ez = off ? h / 2 + dz / d * rim : sz(m.z);
+      if (off) {
+        g.save(); g.translate(ex, ez); g.rotate(Math.atan2(dz, dx));
+        g.beginPath(); g.moveTo(15, 0); g.lineTo(6, -6); g.lineTo(6, 6); g.closePath();
+        g.fillStyle = '#ffd34a'; g.strokeStyle = '#1b1530'; g.lineWidth = 2; g.stroke(); g.fill();
+        g.restore();
+      }
+      g.beginPath(); g.arc(ex, ez, 8, 0, Math.PI * 2); g.fillStyle = '#ff6a2a'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#ffd34a'; g.stroke();
+      g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText('!', ex, ez + 4);
+    }
+    if (goal && !(goal.champion && sim.character.quests['champ-' + sim.area()]?.state === 'active')) {       // held on the rim of the map when it is further off than the map shows
       const dx = sx(goal.x) - w / 2, dz = sz(goal.z) - h / 2, far = Math.max(Math.abs(dx) / (w / 2 - 12), Math.abs(dz) / (h / 2 - 12), 1);
       const gx = w / 2 + dx / far, gz = h / 2 + dz / far;
       dot(view.cx + (gx - w / 2) / view.scale, view.cz + (gz - h / 2) / view.scale, 7, '#1b1530');
@@ -1170,6 +1184,19 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
 
   // ---- hotbar ----
   let builtBar = '';
+  // A spell coming off its wait flashes on the bar, and its picture rises over it for a moment.
+  const readyRow = element('', $('hotbar').parentElement);
+  readyRow.id = 'ready';
+  const waiting = new Map();      // spells being waited for
+  function showReady(id, slot) {
+    const sk = getSim().skillInfo(id).sk, card = element('readycard', readyRow);
+    card.innerHTML = `<span>${ICONS[id]}</span><b>${sk.name}</b>`;
+    card.addEventListener('animationend', e => { if (e.target === card) card.remove(); });
+    while (readyRow.children.length > 4) readyRow.firstChild.remove();
+    slot.classList.remove('isready');
+    void slot.offsetWidth;        // so the flash starts over
+    slot.classList.add('isready');
+  }
   function buildHotbar() {
     builtBar = getSim().character.bar.join();
     const sim = getSim(), bar = $('hotbar');
@@ -1369,7 +1396,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     const t = p.target;
     $('target').hidden = !t;
     if (t) {
-      $('tName').textContent = t.champion || t.def.name;
+      $('tName').textContent = t.champion || (t.keen ? 'Veteran ' : '') + t.def.name;
       $('tLevel').textContent = t.level;
       $('tHp').style.width = 100 * t.hp / t.maxHp + '%';
       showDebuffs($('tDebuffs'), t);
@@ -1387,6 +1414,9 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       const shade = Math.max(cd ? cd / info.cd : 0, info.rank ? p.gcd / GCD : 0);
       b.querySelector('i').style.height = 100 * shade + '%';
       b.querySelector('em').textContent = cd > 0 ? Math.ceil(cd) : '';
+      // only waits long enough to be worth announcing
+      if (cd > 0 && info.cd >= 3) waiting.set(id, true);
+      else if (cd <= 0 && waiting.delete(id) && p.deadT <= 0) showReady(id, b);
     });
     for (const { type, b } of potionSlots) {
       const cd = sim.potionCds[type];
@@ -1413,8 +1443,17 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     else { mapTip.hidden = true; mapRegion = null; }
   }
 
+  // Said once, on reaching the level where the open world turns hard.
+  function steep() {
+    closeAll();
+    $('talk').hidden = false;
+    const el = panel('talk', `Level ${STEEP_FROM}: the road gets steeper`);
+    element('', el).textContent = 'From here the difficulty rises sharply. Monsters outside dungeons are far tougher and hit much harder. You may need to farm better gear or change your build to push further.';
+    button(el, 'I understand', closeAll);
+  }
+
   return {
-    update, refresh, toggle, closeAll, openPanel, message, banner, openNpc, meter, toggleMeter,
+    steep, update, refresh, toggle, closeAll, openPanel, message, banner, openNpc, meter, toggleMeter,
     loading(area) {
       const tile = tiles.find(t => t.id === area);
       paintLoading($('loadingArt'), area);

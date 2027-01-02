@@ -6,6 +6,10 @@ TILES.push(HIVE);
 const HIVE_LEVEL = 25, HIVE_PLAYERS = 4;
 // Bots are helpers, not carries: in the first dungeon they hit, heal and hold out for this much of what a player would.
 const BOT_SOFT = { power: 0.65, healing: 0.65, health: 0.8 };
+// In every dungeon bots get this much on top (the Hive's figures above included).
+const BOT_BOOST = 1.15;
+// ...and take this much of their player's health, power, healing and armor with them.
+const BOT_SHARE = 0.6;
 
 // ---- the maze ----
 // Square cells laid over the hexagon. Rows run north (0) to south (8), columns west (0) to east (8).

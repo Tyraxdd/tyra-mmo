@@ -1,11 +1,19 @@
 // How the Ember Foundry and the Hollow Cathedral look: the Belfry's three round halls and bridges, one hung over a
 // lake of molten iron among chimneys and great wheels, the other over a violet void among spires and coloured glass.
+// The Starless Vault hangs in a night sky among crystal shards, the Sun King's tomb over a sea of sand.
 // Pictures only; deeps.js and belfry.js decide what is solid.
 'use strict';
 
 function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow, instanced, softPatches, canvasTexture, rand, choose, assets }, dungeon) {
   const TAU = Math.PI * 2, X = dungeon.start.x, look = dungeon.theme.floor, theme = dungeon.theme, forge = dungeon.id === 'foundry';
   const rooms = dungeon.order.map(id => BELL_ROOMS[id]);
+  const style = theme.style || dungeon.id, abyss = style === 'abyss', tomb = style === 'tomb';
+  // the colours of everything built of stone where there is no iron
+  const C = {
+    cathedral: { below: 0x0c0618, cliffA: 0x342a50, cliffB: 0x4a3e68, cap: 0xc8a860, pillar: 0xb4a4d8, rock: 0x322850, root: 0x221a3a, runner: 0x6a1a3a, pylon: 0x282040, lights: ['#9a5aff30', '#5ab0ff28', '#ff8ac828', '#ffd27a28'] },
+    abyss: { below: 0x02030a, cliffA: 0x121a38, cliffB: 0x1c2a52, cap: 0x4ad0f0, pillar: 0x7aa8d8, rock: 0x161e3c, root: 0x0c1226, runner: 0x0e3a6a, pylon: 0x101834, lights: ['#40e0ff30', '#2a6aff28', '#a060ff24', '#ffffff18'] },
+    tomb: { below: 0x5a3a10, cliffA: 0x8a6a34, cliffB: 0xa88448, cap: 0xffd860, pillar: 0xe8c078, rock: 0x7a5a2a, root: 0x4a3414, runner: 0x0e6a68, pylon: 0x6a4e22, lights: ['#ffd04030', '#20d0c024', '#ff902a24', '#ffffff1c'] },
+  }[style] || {};
   const shine = (color, opacity, side = THREE.DoubleSide) =>
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side, blending: THREE.AdditiveBlending });
   const flatOn = (mesh, y) => { mesh.rotation.x = -Math.PI / 2; mesh.position.y = y; mesh.castShadow = false; return mesh; };
@@ -38,7 +46,7 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
         g.restore();
         for (let i = 0; i < 120; i++) {       // coloured light from the windows
           const x = rand(0, s), y = rand(0, s), r = rand(14, 60), light = g.createRadialGradient(x, y, 0, x, y, r);
-          light.addColorStop(0, choose(['#9a5aff30', '#5ab0ff28', '#ff8ac828', '#ffd27a28'])); light.addColorStop(1, '#00000000');
+          light.addColorStop(0, choose(C.lights)); light.addColorStop(1, '#00000000');
           g.fillStyle = light; g.fillRect(x - r, y - r, r * 2, r * 2);
         }
       }
@@ -53,7 +61,44 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
     for (let i = 0; i < teeth * 4; i++) { const a = i / (teeth * 4) * TAU, k = i % 4 < 2 ? r : r * 0.84; g.lineTo(Math.cos(a) * k, Math.sin(a) * k); }
     g.closePath(); g.stroke();
   };
-  const motifs = forge ? [
+  const star = (g, x, y, points, out, inn) => { g.beginPath(); for (let i = 0; i < points * 2; i++) { const a = i / (points * 2) * TAU - Math.PI / 2, k = i % 2 ? inn : out; g.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k); } g.closePath(); };
+  const ownMotifs = abyss ? [
+    (g, mid) => {             // a whirlpool of light drawing inward
+      g.strokeStyle = look.inlay; g.lineWidth = 6;
+      for (let i = 0; i < 7; i++) { g.rotate(TAU / 7); g.beginPath(); for (let t = 0; t <= 1; t += 0.05) { const r = mid * (0.06 + t * 0.44), a = t * 2.4; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.stroke(); }
+      g.fillStyle = '#000000d0'; g.beginPath(); g.arc(0, 0, mid * 0.1, 0, TAU); g.fill(); g.stroke();
+    },
+    (g, mid) => {             // a chart of the sky
+      g.strokeStyle = look.inlay + 'b0'; g.fillStyle = '#ffffff'; g.lineWidth = 2;
+      for (const r of [0.18, 0.3, 0.42]) { g.beginPath(); g.arc(0, 0, mid * r, 0, TAU); g.stroke(); }
+      let x = mid * 0.4, y = 0;
+      for (let i = 1; i <= 14; i++) { const a = i * 2.4, r = mid * (0.12 + (i * 5 % 7) * 0.05), nx = Math.cos(a) * r, ny = Math.sin(a) * r; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); star(g, nx, ny, 4, 14, 4); g.fill(); x = nx; y = ny; }
+    },
+    (g, mid) => {             // a crown broken apart
+      g.strokeStyle = look.inlay; g.lineWidth = 9;
+      for (let i = 0; i < 3; i++) { g.rotate(TAU / 3); g.beginPath(); g.moveTo(-mid * 0.16, -mid * 0.2); g.lineTo(-mid * 0.18, -mid * 0.44); g.lineTo(-mid * 0.07, -mid * 0.32); g.lineTo(0, -mid * 0.5); g.lineTo(mid * 0.07, -mid * 0.32); g.lineTo(mid * 0.18, -mid * 0.44); g.lineTo(mid * 0.16, -mid * 0.2); g.closePath(); g.stroke(); }
+      star(g, 0, 0, 8, mid * 0.16, mid * 0.06); g.stroke();
+    },
+  ] : tomb ? [
+    (g, mid) => {             // a scarab with its wings spread
+      g.fillStyle = '#128a80'; g.strokeStyle = look.inlay; g.lineWidth = 7;
+      for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(s * mid * 0.08, 0); g.quadraticCurveTo(s * mid * 0.28, -mid * (0.06 + i * 0.05), s * mid * (0.5 - i * 0.03), -mid * (0.02 + i * 0.07)); g.stroke(); }
+      g.beginPath(); g.ellipse(0, mid * 0.04, mid * 0.11, mid * 0.17, 0, 0, TAU); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(0, -mid * 0.12); g.lineTo(0, mid * 0.2); g.stroke();
+      g.beginPath(); g.arc(0, -mid * 0.22, mid * 0.07, 0, TAU); g.stroke();
+    },
+    (g, mid) => {             // a great eye
+      g.strokeStyle = look.inlay; g.lineWidth = 11;
+      g.beginPath(); g.moveTo(-mid * 0.42, 0); g.quadraticCurveTo(0, -mid * 0.3, mid * 0.42, 0); g.quadraticCurveTo(0, mid * 0.22, -mid * 0.42, 0); g.stroke();
+      g.fillStyle = '#128a80'; g.beginPath(); g.arc(0, -mid * 0.02, mid * 0.12, 0, TAU); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(-mid * 0.05, mid * 0.13); g.lineTo(-mid * 0.1, mid * 0.36); g.moveTo(mid * 0.1, mid * 0.12); g.quadraticCurveTo(mid * 0.22, mid * 0.4, mid * 0.4, mid * 0.28); g.stroke();
+    },
+    (g, mid) => {             // the sun and its rays
+      g.fillStyle = look.inlay; for (let i = 0; i < 24; i++) { g.rotate(TAU / 24); g.beginPath(); g.moveTo(-9, mid * 0.2); g.lineTo(0, mid * (i % 2 ? 0.38 : 0.52)); g.lineTo(9, mid * 0.2); g.fill(); }
+      g.beginPath(); g.arc(0, 0, mid * 0.18, 0, TAU); g.fill(); g.fillStyle = '#c86a10'; g.beginPath(); g.arc(0, 0, mid * 0.12, 0, TAU); g.fill();
+    },
+  ] : null;
+  const motifs = ownMotifs || (forge ? [
     (g, mid) => { g.strokeStyle = look.inlay; g.lineWidth = 8; cog(g, mid * 0.42, 14); cog(g, mid * 0.2, 8); },
     (g, mid) => {
       g.strokeStyle = look.inlay; g.lineWidth = 7;
@@ -87,7 +132,7 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
         g.beginPath(); g.moveTo(0, mid * 0.08); g.quadraticCurveTo(mid * 0.16, mid * 0.28, 0, mid * 0.5); g.quadraticCurveTo(-mid * 0.16, mid * 0.28, 0, mid * 0.08); g.fill(); g.stroke();
       }
     },
-  ];
+  ]);
   function disc(inner, outer, whole, map, x, z, y) {
     const geo = new THREE.RingGeometry(inner, outer, 96, 8), at = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < at.count; i++) uv.setXY(i, at.getX(i) / whole / 2 + 0.5, at.getY(i) / whole / 2 + 0.5);
@@ -97,7 +142,7 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
   }
 
   // ---- far below ----
-  const below = add(scene, new THREE.CircleGeometry(520, 48), flat(forge ? 0x2a0a02 : 0x0c0618), X, -46, 0);
+  const below = add(scene, new THREE.CircleGeometry(520, 48), flat(forge ? 0x2a0a02 : C.below), X, -46, 0);
   below.rotation.x = -Math.PI / 2; below.castShadow = false;
   const mist = (count, small, big) => Array.from({ length: count }, () => ({ x: X + rand(-170, 170), z: rand(-220, 190), s: rand(small, big), stretch: rand(0.5, 1), r: rand(0, 6) }));
   softPatches(mist(90, 20, 55), theme.deep, forge ? 0.55 : 0.3, -34);
@@ -113,13 +158,13 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
     cliffs.push({ x, y: -46 + h / 2, z, sx: r, sy: h, r: rand(0, 6) });
     caps.push({ x, y: -46 + h * (forge ? 0.5 : 0.94), z, sx: forge ? r * 0.56 : r * 0.3, sy: forge ? 1.4 : h * 0.2, r: cliffs[i].r });
   }
-  instanced(forge ? cyl(0.55, 1, 1, 7) : cone(1, 1, 4), forge ? 0x2a1c1a : 0x342a50, cliffs.filter((_, i) => i % 2), { shadow: false });
-  instanced(forge ? cyl(0.45, 1, 1, 6) : cyl(0.55, 0.8, 1, 8), forge ? 0x3a2622 : 0x4a3e68, cliffs.filter((_, i) => !(i % 2)), { shadow: false });
-  instanced(forge ? cyl(1, 1, 1, 7) : cone(1, 1, 8), forge ? 0x8a2a0a : 0xc8a860, caps, { shadow: false });
+  instanced(forge ? cyl(0.55, 1, 1, 7) : cone(1, 1, 4), forge ? 0x2a1c1a : C.cliffA, cliffs.filter((_, i) => i % 2), { shadow: false });
+  instanced(forge ? cyl(0.45, 1, 1, 6) : cyl(0.55, 0.8, 1, 8), forge ? 0x3a2622 : C.cliffB, cliffs.filter((_, i) => !(i % 2)), { shadow: false });
+  instanced(forge ? cyl(1, 1, 1, 7) : cone(1, 1, 8), forge ? 0x8a2a0a : C.cap, caps, { shadow: false });
 
   const pillar = (x, z, scale, y = 0) => {
     const model = assets.portal.pillar_decorated.clone();
-    model.material = toonMaterial({ map: model.material.map, color: forge ? 0xb87a62 : 0xb4a4d8 });
+    model.material = toonMaterial({ map: model.material.map, color: forge ? 0xb87a62 : C.pillar });
     model.position.set(x, y, z); model.scale.setScalar(scale);
     model.castShadow = model.receiveShadow = true;
     scene.add(model);
@@ -131,9 +176,9 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
     const map = floor(motifs[n]);
     const whole = room.r + 1.6, falls = n === 2, core = falls ? 23 : whole;
     scene.add(disc(0.01, core, whole, map, room.x, room.z, 0));
-    const rock = add(scene, cyl(core, core * 0.45, 24, 36), forge ? 0x35221e : 0x322850, room.x, -12.06, room.z);
+    const rock = add(scene, cyl(core, core * 0.45, 24, 36), forge ? 0x35221e : C.rock, room.x, -12.06, room.z);
     rock.castShadow = false;
-    add(scene, cyl(core * 0.45, 1, 18, 18), forge ? 0x241614 : 0x221a3a, room.x, -33, room.z).castShadow = false;
+    add(scene, cyl(core * 0.45, 1, 18, 18), forge ? 0x241614 : C.root, room.x, -33, room.z).castShadow = false;
     add(scene, cyl(core + 0.15, core + 0.15, 1.1, 72), theme.cap, room.x, -0.62, room.z).castShadow = false;
     if (falls) {
       // the outer floor, in eighteen wedges that drop one after another
@@ -187,11 +232,11 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
     const south = Math.max(a, b), north = Math.min(a, b), length = south - north, mid = (south + north) / 2;
     const top = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_HALF * 2 + 1.6, length + 3), toonMaterial({ map: paving }));
     flatOn(top, -0.04); top.position.set(X, -0.04, mid); top.receiveShadow = true; scene.add(top);
-    const runner = new THREE.Mesh(new THREE.PlaneGeometry(6, length + 3), toonMaterial({ color: forge ? 0x5a2a18 : 0x6a1a3a, transparent: true, opacity: 0.8 }));
+    const runner = new THREE.Mesh(new THREE.PlaneGeometry(6, length + 3), toonMaterial({ color: forge ? 0x5a2a18 : C.runner, transparent: true, opacity: 0.8 }));
     flatOn(runner, 0.0); runner.position.set(X, 0.0, mid); scene.add(runner);
     for (const side of [-1, 1]) add(scene, box(0.25, 0.08, length + 3), theme.cap, X + side * 3.2, 0.02, mid);
     add(scene, box(DOOR_HALF * 2, 2.4, length), theme.wall, X, -1.3, mid).castShadow = false;
-    for (let z = north + 5; z < south - 3; z += 12) add(scene, cyl(3.5, 1.2, 20, 8), forge ? 0x2a1a18 : 0x282040, X, -12, z).castShadow = false;
+    for (let z = north + 5; z < south - 3; z += 12) add(scene, cyl(3.5, 1.2, 20, 8), forge ? 0x2a1a18 : C.pylon, X, -12, z).castShadow = false;
     for (let z = north + 3; z < south; z += 11) {
       for (const side of [-1, 1]) {       // braziers over the iron, candelabra over the marble
         const x = X + side * (DOOR_HALF + 1);
@@ -254,6 +299,79 @@ function buildDeep({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow
       }
     });
     wheel(X, 14, lastRoom.z - lastRoom.r - 16, 15, 0.08);
+  } else if (abyss) {
+    const crystal = (x, y, z, s, color) => {
+      const c = group(x, y, z, rand(0, 6));
+      add(c, new THREE.OctahedronGeometry(1), flat(color), 0, 0, 0).scale.set(s * 0.45, s * 1.5, s * 0.45);
+      const shell = add(c, new THREE.OctahedronGeometry(1), shine(color, 0.3), 0, 0, 0); shell.scale.set(s * 0.7, s * 2, s * 0.7); shell.castShadow = false;
+      glow(c, color, s * 4, 0, 0, 0, 0.35);
+      floating.push({ g: c, y, phase: rand(0, 6) });
+    };
+    // stars, far below and all about
+    for (let i = 0; i < 260; i++) glow(scene, choose([0xffffff, 0x80e8ff, 0xb090ff]), rand(0.6, 2.4), X + rand(-180, 180), rand(-42, -8), rand(-230, 190), 0.8);
+    rooms.forEach((room, n) => {
+      for (let i = -4; i <= 4; i++) {
+        if (Math.abs(i) < 1 && n < 2) continue;
+        const a = Math.PI * 1.5 + i * 0.25, r = room.r + rand(7, 13);
+        crystal(room.x + Math.cos(a) * r, rand(3, 11), room.z + Math.sin(a) * r, rand(1.2, 3), [0x40d0ff, 0x5a7aff, 0x9a6aff][(i + 4 + n) % 3]);
+      }
+      for (let i = 0; i < 18; i++) { const a = rand(0, TAU), r = room.r + rand(4, 14); crystal(room.x + Math.cos(a) * r, rand(-14, 0), room.z + Math.sin(a) * r, rand(0.5, 1.3), 0x60e8ff); }
+    });
+    // the orrery: great rings turning about a dead sun, behind the last hall and beside the second
+    const orrery = (x, y, z, size) => {
+      add(scene, new THREE.SphereGeometry(size * 0.28, 24, 16), flat(0x05060c), x, y, z).castShadow = false;
+      glow(scene, 0x40c0ff, size * 1.6, x, y, z, 0.45);
+      [1, 0.75, 0.52].forEach((k, i) => {
+        const g = group(x, y, z, i * 1.1), spin = new THREE.Group(); g.add(spin); g.rotation.x = 0.5 - i * 0.45;
+        add(spin, new THREE.TorusGeometry(size * k, size * 0.018, 6, 64), C.cap, 0, 0, 0).castShadow = false;
+        add(spin, new THREE.SphereGeometry(size * 0.06, 12, 8), flat([0xffffff, 0x80f0ff, 0xc090ff][i]), size * k, 0, 0);
+        turning.push({ spin, speed: 0.12 * (i + 1) * (i % 2 ? -1 : 1) });
+      });
+    };
+    orrery(X, 16, lastRoom.z - lastRoom.r - 18, 17);
+    for (const side of [-1, 1]) orrery(rooms[1].x + side * (rooms[1].r + 16), 6, rooms[1].z - 6, 8);
+  } else if (tomb) {
+    const gold = 0xffd860, stone = 0xc8a464;
+    const obelisk = (x, z, h) => {
+      add(scene, box(4, 2, 4), 0x9a7a42, x, -1, z);
+      add(scene, cyl(0.9, 1.5, h, 4), stone, x, h / 2, z).rotation.y = Math.PI / 4;
+      add(scene, cone(1.3, 2.4, 4), gold, x, h + 1.2, z).rotation.y = Math.PI / 4;
+      for (let y = 3; y < h - 2; y += 2.4) add(scene, box(1.2, 0.3, 2.4 - y / h), 0x128a80, x, y, z);
+      flicker.push(glow(scene, 0xffc840, 7, x, h + 2.4, z, 0.6));
+    };
+    rooms.forEach((room, n) => {
+      for (const side of [-1, 1]) {
+        obelisk(room.x + side * (room.r + 7), room.z - 10, 15 + n * 2);
+        obelisk(room.x + side * (room.r + 5), room.z + 12, 9);
+        // sand pouring off into the dark
+        const x = room.x + side * (room.r + 12), z = room.z - 24;
+        add(scene, box(6, 3, 5), stone, x, 9, z);
+        const fall = add(scene, cyl(1, 2.2, 46, 10), shine(0xe8b040, 0.4), x, -15, z + 2); fall.castShadow = false;
+        flicker.push(glow(scene, 0xe8a030, 8, x, 8, z + 3, 0.4));
+      }
+      for (let i = 0; i < 14; i++) {      // lamps of oil beyond the walls
+        const a = rand(0, TAU), r = room.r + rand(3, 8), c = group(room.x + Math.cos(a) * r, rand(2, 7), room.z + Math.sin(a) * r);
+        add(c, cyl(0.35, 0.2, 0.3, 8), gold, 0, 0, 0);
+        add(c, cone(0.16, 0.6, 5), flat(0xffa030), 0, 0.45, 0);
+        glow(c, 0xffb040, 2.4, 0, 0.5, 0, 0.6);
+        floating.push({ g: c, y: c.position.y, phase: rand(0, 6) });
+      }
+    });
+    // pyramids on the far sand
+    for (const [x, z, s] of [[-75, -150, 34], [40, -185, 48], [95, -90, 26], [-100, -40, 30]]) {
+      add(scene, cone(s, s * 1.15, 4), 0xa88444, X + x, -46 + s * 0.57, z).rotation.y = Math.PI / 4;
+      add(scene, cone(s * 0.18, s * 0.2, 4), gold, X + x, -46 + s * 1.06, z).rotation.y = Math.PI / 4;
+    }
+    // the sun itself, set in the dark behind the king
+    const sun = group(lastRoom.x, 20, lastRoom.z - lastRoom.r - 14), spin = new THREE.Group(); sun.add(spin);
+    add(sun, new THREE.CircleGeometry(6, 48), shine(0xffd860, 0.85), 0, 0, 0).castShadow = false;
+    for (let i = 0; i < 24; i++) {
+      const long = i % 2 ? 4 : 7, a = i * TAU / 24;
+      const ray = add(spin, cone(0.9, long, 4), gold, Math.cos(a) * (8 + long / 2), Math.sin(a) * (8 + long / 2), 0); ray.rotation.z = a - Math.PI / 2; ray.castShadow = false;
+    }
+    for (const r of [6.4, 7.8]) add(sun, new THREE.TorusGeometry(r, 0.4, 8, 64), gold, 0, 0, 0.2).castShadow = false;
+    glow(sun, 0xffc040, 42, 0, 0, 1, 0.5);
+    turning.push({ spin, speed: 0.07 });
   } else {
     const arch = (x, y, z, yaw, w, h, glass) => {
       const g = group(x, y, z, yaw);

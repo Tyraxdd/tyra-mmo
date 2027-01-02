@@ -424,7 +424,7 @@ const server = createSocketServer(conn => {
 });
 
 // ---- the heartbeat ----
-const PRIVATE = new Set(['msg', 'saved', 'open', 'travel', 'banner', 'queue']);
+const PRIVATE = new Set(['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep']);
 const areaOfPoint = at => (game.tileAt(at.x, at.z) || game.nearestTile(at.x, at.z)).id;
 
 // Who hears of what happened: your own things go to you, what can be seen goes to everyone near.
@@ -437,6 +437,8 @@ function shareEvents(outbox) {
       if (PRIVATE.has(ev.type)) {
         const client = from.client;
         if (!client) continue;
+        // through a way home: a party of one with bots goes back to being one (friends keep theirs)
+        if (ev.type === 'unparty') { client.wantsBots = false; if (client.party.humans.length === 1) disbandCrew(client.party); continue; }
         if (ev.type === 'travel') client.travelT = TRAVEL;
         if (ev.type === 'queue') client.wantsBots = ev.bots;
         outbox.get(client).push({ e: writer.write(ev), now: 1 });

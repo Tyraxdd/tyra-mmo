@@ -211,12 +211,40 @@ function queueRoles(classId) {
   need.splice(need.indexOf(roleOf(classId)), 1);
   return need;
 }
+// Dungeon bots are built the way a player would build: the talent trees that fit their part, filled in this order,
+// every spell trained as far as their level allows, and sub-talents on each.
+const BOT_BUILDS = {
+  paladin: ['Bulwark', 'Hallowed', 'Fury'],
+  warrior: ['Bloodstorm', 'Twin Blades', 'Guardian'],
+  rogue: ['Blades', 'Venom', 'Shadow'],
+  wizard: ['Fire', 'Arcane', 'Frost'],
+  warlock: ['Ember', 'Shadow', 'Legion'],
+  hunter: ['Marksman', 'Ranger', 'Trapper'],
+  priest: ['Mercy', 'Radiance', 'Warding'],
+  enchanter: ['Harmony', 'Runes', 'Monkey Staff'],
+};
+// Returns the spells the bot can use.
+function buildBot(sim, level) {
+  const c = sim.character, trees = TREES[c.classId];
+  for (const tree of BOT_BUILDS[c.classId].map(name => trees.find(t => t.name === name))) {
+    const nodes = [...tree.nodes].sort((a, b) => a.tier - b.tier);
+    for (let next; (next = nodes.find(n => !sim.blocked(n.id)));) sim.learn(next.id);
+  }
+  const fromTree = new Set(trees.flatMap(t => t.nodes).filter(n => n.spell).map(n => n.id));
+  // (bots do not lay traps, call demons or sneak)
+  const known = CLASSES[c.classId].skills.filter(sk => sk.level <= level && !sk.trap && sk.kind !== 'summon' && sk.kind !== 'stealth'
+    && (!fromTree.has(sk.id) || c.ranks[sk.id]));
+  for (const sk of known) c.ranks[sk.id] = Math.min(SKILL_MAX, 1 + Math.floor((level - sk.level) / RANK_GAP));
+  // (not the ones that drag monsters about, which a group would not thank them for)
+  for (const sk of known) for (const sub of (sk.subs || []).filter(s => !s.mods?.pull).slice(0, subSlots(c.ranks[sk.id]))) sim.chooseSub(sk.id, sub.id);
+  return known;
+}
+
 function createBot(classId, name, world, group, level = HIVE_LEVEL) {
   const c = newCharacter(classId);
   Object.assign(c, { name, level, look: randomLook(), bot: true });
-  const known = CLASSES[classId].skills.filter(sk => sk.level <= level && !sk.trap && sk.kind !== 'summon' && sk.kind !== 'stealth');
-  for (const sk of known) c.ranks[sk.id] = 2;
   const sim = createSim(c, world, group);
+  const known = buildBot(sim, level);
   sim.testGear();                              // gear of the dungeon's level, for every slot
   for (const item of [...c.bag]) sim.equip(item.id);
   sim.events.length = 0;
@@ -242,10 +270,14 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
     drift: { x: 0, z: 0, t: 0 }, sawBoss: 0, following: false,
   });
   [you, ...bots].forEach(habits);
+  // Bots that came with a player carry a share of that player's strength.
+  const follow = b => { if (!leader.character.bot) b.sim.inherit(leader.stats); };
+  bots.forEach(follow);
   // Someone joins beside the leader, or leaves.
   function add(classId, name, queued = false) {
     const bot = createBot(classId, name, world, group, dungeon ? dungeon.level : leader.character.level);
     habits(bot, bots.length + 1);
+    follow(bot);
     bot.queued = queued;
     Object.assign(bot.sim.player, { x: leader.player.x + (bots.length - 1) * 2, z: leader.player.z + 2 });
     bots.push(bot);

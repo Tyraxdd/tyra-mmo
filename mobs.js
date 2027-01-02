@@ -78,4 +78,6 @@ const ZONE_MOBS = [
 ];
 const CHAMPION = { hp: 7, dmg: 1.35, xp: 6, size: 1.45, respawn: 150, bounty: 0.2 };
 // A bigger creature at the head of a couple of packs in every ground, with attacks that have to be dodged.
+// Veterans: one here and there in the packs, a bit tankier than the rest and with one warned blow of its own.
+const KEEN = { hp: 1.7, dmg: 1.1, xp: 1.8, drop: 0.2, size: 1.15, every: 3 };
 const ELITE = { hp: 3.5, dmg: 1.25, xp: 3.5, size: 1.35, respawn: 90, drop: 0.22, packs: 2 };

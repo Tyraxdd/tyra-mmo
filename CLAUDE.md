@@ -132,3 +132,14 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - The sun's shadows redraw at most 60 times a second (`view.js`), which is what lets a fast screen reach high frame rates.
 - Spells with `fromShadow` (rogue's Nightfall) work only in stealth or `SHADOW_AFTER` seconds after it.
 - Gear numbers have one decimal and are `GEAR_TRIM` (0.75) of what they were; round sums and differences with `tenth`.
+- The game runs to level 150 (`MAX_LEVEL`). Lands past 42 are in `lands.js` (`FAR_LANDS`). Six dungeons: the Starless Vault (100)
+  and the Tomb of the Sun King (120) are in `deeps.js`. Every dungeon boss piece is legendary.
+- From level 100 (`STEEP_FROM`) monsters outside dungeons have 70% more health and damage, packs are 10-15 strong and every
+  pack has an elite; a window says so on reaching 100 (`steep` event).
+- Veterans (`KEEN`, `KEEN_MOVES`): a slightly tougher monster with a skill check, standing in some packs.
+- Dungeon bots have preset builds (`BOT_BUILDS` in `bots.js`: talents, trained ranks, sub-talents), are 15% stronger
+  (`BOT_BOOST`) and add 60% of their player's health, power, healing and armor (`BOT_SHARE`). A new class needs a build.
+- A dead last boss opens two doorways: back to the entrance, and to town. Both leave a bot party (`unparty` event).
+- Teleport stones attune when you run up to them. Spells with a cooldown of 3s or more announce themselves over the bar
+  when ready. The minimap always marks the champion your active quest asks for.
+- The FPS counter is top left. Your spells' effects are built on entering an area (`warmSpells`), so none stalls on first use.

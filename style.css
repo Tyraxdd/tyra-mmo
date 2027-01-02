@@ -637,3 +637,21 @@ button.booksubs { display: block; margin: -2px 0 6px auto; padding: 2px 10px; fo
 /* what an elite left behind */
 .elitetag { display: inline-block; padding: 0 4px; border-radius: 4px; background: #ff6a2a; color: #1c0a00; font: bold 9px/13px inherit; font-size: 9px; font-weight: 800; }
 button.cell > .elitetag { position: absolute; left: 50%; top: -5px; transform: translateX(-50%); pointer-events: none; }
+
+/* a spell is ready again: its picture rises over the bar, and its slot flashes */
+.barrow { position: relative; }
+#ready { position: absolute; left: 0; right: 0; bottom: calc(100% + 92px); display: flex; justify-content: center; gap: 12px; pointer-events: none; }
+.readycard { display: flex; flex-direction: column; align-items: center; gap: 4px; animation: readycard 1.5s ease-out forwards; }
+.readycard span { position: relative; width: 50px; height: 50px; border-radius: 50%; overflow: visible; display: grid; place-items: center; font-size: 28px;
+  background: radial-gradient(circle at 50% 35%, #2b4446, #0a1214); border: 2px solid #ffe09a; box-shadow: 0 0 16px 3px #ffd36b99, inset 0 0 10px #ffd36b66; }
+.readycard span .spellart { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.readycard span::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid #fff3c8; animation: readyring .7s ease-out forwards; }
+.readycard b { font-size: 11px; color: #ffe9ae; text-shadow: 0 1px 3px #000, 0 0 6px #000; white-space: nowrap; }
+button.slot.isready { animation: slotready .7s ease-out; }
+@keyframes readycard { 0% { opacity: 0; transform: translateY(14px) scale(.5); } 14% { opacity: 1; transform: translateY(0) scale(1.22); } 26% { transform: scale(1); }
+  72% { opacity: 1; transform: translateY(-4px); } 100% { opacity: 0; transform: translateY(-20px) scale(.92); } }
+@keyframes readyring { from { transform: scale(.8); opacity: 1; } to { transform: scale(1.9); opacity: 0; } }
+@keyframes slotready { 25% { box-shadow: 0 0 18px 6px #ffd36bcc, inset 0 0 16px #fff3c8cc; filter: brightness(1.5); } }
+#fps { position: fixed; left: 3px; top: 0; z-index: 50; font: 10px/11px monospace; color: #cfe9d8; text-shadow: 0 1px 2px #000, 0 0 3px #000; pointer-events: none; }
+.plate.exit { font-size: 16px; font-weight: bold; color: #ffe9ae; }
+.plate.exit small { display: block; font-size: 11px; font-weight: normal; color: #fff; }

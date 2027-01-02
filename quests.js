@@ -46,6 +46,14 @@ function questList(classId) {
     ['There is singing under Chapelyard Hill, and no one has held a service there in three hundred years.', 'Take a group down into the Hollow Cathedral: still the Choirmother, answer the Confessor and end the Saint they sing for.'],
     'Find the door on Chapelyard Hill and, with a group of four, defeat the Choirmother, the Confessor and the Hollow Saint in one visit.',
     'Quiet under the hill. I shall sleep with the window open again.');
+  dive('vault', 'No Stars Below', 'vault', DUNGEONS.vault.level, ['maw', 'seer', 'tyrant'],
+    ['Something under the Hollow Throne has been putting out the stars, one at a time, in a sky nobody can see.', 'Take a group into the Starless Vault: silence the Voidmaw, blind Seer Ilvane and unseat the Null Tyrant.'],
+    'Find the door at the Hollow Throne and, with a group of four, defeat the Voidmaw, Seer Ilvane and the Null Tyrant in one visit.',
+    'There, a star. Small, but it is ours.');
+  dive('suntomb', 'The Sun That Never Set', 'suntomb', DUNGEONS.suntomb.level, ['scarab', 'vizier', 'pharaoh'],
+    ['A king in the Tomb of Sands has refused to finish dying for four thousand years, and lately he has been getting up.', 'Take a group into his tomb: past Khepra and the Vizier to the Sun King himself.'],
+    'Find the door in the Tomb of Sands and, with a group of four, defeat Khepra, Vizier Ammun and the Sun King in one visit.',
+    'He has finally set. I expect tomorrow to be pleasantly dim.');
   for (const q of list) q.coins *= coinsFor(q.level || 1);
   return list;
 }

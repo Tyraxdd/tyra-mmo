@@ -2,7 +2,7 @@
 'use strict';
 
 const MOB_RATE = { hp: 1.8, dmg: 1.55, marked: 1.19 };   // hp: on every monster's health except dungeon bosses' (tuning.json can change it live). dmg: on blows in the open world; marked: on champions' and elites' warned attacks
-const MAX_LEVEL = 100;    // the finished game goes to 250; this is what is designed so far
+const MAX_LEVEL = 150;    // the finished game goes to 250; this is what is designed so far
 // The share of an ordinary hit that armor takes off. Past 50 it takes more armor for the same, or nothing would hurt.
 const armorCut = (armor, level) => armor / (armor + 40 + Math.max(0, level - 50) * 0.8);
 const BAG_SIZE = 36;
@@ -33,7 +33,7 @@ const XP_TABLE = [160, 290, 420, 545, 675, 850, 955, 1075, 1095, 1190, 1435, 159
   3070, 3245, 3275, 3420, 3610, 3750, 3960, 4165, 4185, 4340, 4580, 4840, 4945, 5065, 5260, 5360, 5480, 5675, 5785, 5910, 5930, 6120,
   6380, 6400, 6575, 6825, 6845, 7025];
 // Past 50 creatures give more for each level, so the levels ask for more as well.
-for (let level = 50; level < MAX_LEVEL; level++) XP_TABLE.push(8000 + 785 * (level - 50));   // about two hours of hunting from 50 to 100
+for (let level = 50; level < MAX_LEVEL; level++) XP_TABLE.push(8000 + 785 * (level - 50));   // about two hours of hunting for each fifty levels past 50
 // From level 30 the area spells are in and hunting goes far faster, so those levels ask for 40% more (2027-01-01).
 const SLOW_FROM = 30, SLOW_BY = 1.4;
 const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1));
@@ -253,7 +253,7 @@ const POTIONS = {
 };
 const POTION_RANKS = [{ level: 1, pct: 0.15 }, { level: 20, pct: 0.2 }, { level: 35, pct: 0.25 }, { level: 50, pct: 0.3 }];
 const POTION_CD = 30;
-const JUMP_TIME = 0.6;   // seconds in the air
+const JUMP_TIME = 0.9;   // seconds in the air (0.6 until 2027-01-02: too short to clear things with)
 const JUMP_CLEAR = 0.07;   // at take-off and landing your feet are still in reach of a `low` attack
 
 const SPREAD = 0.1;   // hits and heals vary this much either way, on top of the weapon's range
@@ -296,6 +296,8 @@ const AUTO = {
 const AUTO_BARE = 1.125, AUTO_WEAPON = 2.25;   // damage a second: with bare hands, and for each point of weapon damage
 // Talent points: two every three levels (66 at level 100). That fills one tree of 44 to its last talent and
 // half of another.
+// From here the open world hits harder: monsters outside dungeons have this much more health and damage.
+const STEEP_FROM = 100, STEEP = 1.7;
 const talentPoints = level => Math.floor(level * 2 / 3);
 const TALENT_PLAN = 2;   // raise this to hand every character their talent points back once
 // Each level gives attribute points to spend yourself. Gear carries less of them than it used to, so a geared
@@ -384,63 +386,94 @@ const ZONE_LEANS = ['stamina', 'luck', 'haste', 'speed', 'armor', 'main'];
 const JEWELLERY = ['necklace', 'ring', 'earring'];     // the only places "+1 to a spell" can turn up
 const SPELL_PLUS_CHANCE = { common: 0.3, rare: 1, epic: 1, legendary: 1 };
 // Dungeon creatures drop nothing; each boss drops one of its own pieces, which look the part.
+// Everything a dungeon boss drops is legendary: it all has a look of its own.
 // `{weapon}` and `{offhand}` become the looter's kinds. A `personal` boss drops for every player in the group, each made for
 // their class, and only they can see or pick up their own. An `always` piece drops on every kill, on top of one of the others.
 const BOSS_LOOT = {
-  charger: { rarity: 'rare', skin: 'brood', personal: true, items: [
+  charger: { rarity: 'legendary', skin: 'brood', personal: true, items: [
     { slot: 'offhand', name: "Broodguard's Honeycomb {offhand}", always: true },
     { slot: 'shoulders', name: "Broodguard's Pincers" },
     { slot: 'chest', name: "Broodguard's Carapace" },
   ] },
-  queen: { rarity: 'epic', skin: 'queen', personal: true, items: [
+  queen: { rarity: 'legendary', skin: 'queen', personal: true, items: [
     { slot: 'weapon', name: "The Queen's Royal {weapon}", always: true },
     { slot: 'helmet', name: 'Crown of the Hive Queen' },
     { slot: 'cloak', name: "The Queen's Wings" },
   ] },
-  keeper: { rarity: 'rare', skin: 'frost', personal: true, items: [
+  keeper: { rarity: 'legendary', skin: 'frost', personal: true, items: [
     { slot: 'weapon', name: "Frostkeeper's Lantern {weapon}", always: true },
     { slot: 'cloak', name: "Frostkeeper's Pelt Cloak" },
     { slot: 'gloves', name: "Frostkeeper's Mitts" },
   ] },
-  warden: { rarity: 'rare', skin: 'frost', personal: true, items: [
+  warden: { rarity: 'legendary', skin: 'frost', personal: true, items: [
     { slot: 'offhand', name: "The Warden's Frostbound {offhand}", always: true },
     { slot: 'shoulders', name: "The Warden's Chain Pauldrons" },
     { slot: 'chest', name: "The Warden's Shackled Mail" },
     { slot: 'belt', name: "The Warden's Chainbelt" },
   ] },
-  smith: { rarity: 'rare', skin: 'forge', personal: true, items: [
+  smith: { rarity: 'legendary', skin: 'forge', personal: true, items: [
     { slot: 'weapon', name: "Brakk's Forgebound {weapon}", always: true },
     { slot: 'gloves', name: "Brakk's Hammer Mitts" },
     { slot: 'belt', name: "Brakk's Tool Belt" },
   ] },
-  furnace: { rarity: 'rare', skin: 'forge', personal: true, items: [
+  furnace: { rarity: 'legendary', skin: 'forge', personal: true, items: [
     { slot: 'offhand', name: 'Heartfire {offhand}', always: true },
     { slot: 'chest', name: 'Furnaceplate Vest' },
     { slot: 'shoulders', name: 'Furnaceplate Pauldrons' },
   ] },
-  magnate: { rarity: 'epic', skin: 'forge', personal: true, items: [
+  magnate: { rarity: 'legendary', skin: 'forge', personal: true, items: [
     { slot: 'weapon', name: "The Magnate's Gilded {weapon}", always: true },
     { slot: 'helmet', name: "The Magnate's Top Plate" },
     { slot: 'ring', name: "The Magnate's Signet" },
   ] },
-  choir: { rarity: 'rare', skin: 'crown', personal: true, items: [
+  choir: { rarity: 'legendary', skin: 'crown', personal: true, items: [
     { slot: 'weapon', name: "Choirmother's {weapon}", always: true },
     { slot: 'cloak', name: "Choirmother's Veil" },
     { slot: 'necklace', name: "Choirmother's Chime" },
   ] },
-  confessor: { rarity: 'rare', skin: 'crown', personal: true, items: [
+  confessor: { rarity: 'legendary', skin: 'crown', personal: true, items: [
     { slot: 'offhand', name: "The Confessor's {offhand}", always: true },
     { slot: 'shoulders', name: "The Confessor's Mantle" },
     { slot: 'belt', name: "The Confessor's Cord" },
   ] },
-  saint: { rarity: 'epic', skin: 'crown', personal: true, items: [
+  saint: { rarity: 'legendary', skin: 'crown', personal: true, items: [
     { slot: 'weapon', name: "The Hollow Saint's {weapon}", always: true },
     { slot: 'helmet', name: 'Halo of the Hollow Saint' },
     { slot: 'chest', name: 'Vestment of the Hollow Saint' },
   ] },
-  wraith: { rarity: 'epic', skin: 'bell', personal: true, items: [
+  wraith: { rarity: 'legendary', skin: 'bell', personal: true, items: [
     { slot: 'weapon', name: "The Bellringer's {weapon}", always: true },
     { slot: 'helmet', name: 'Crown of the Silent Bell' },
     { slot: 'necklace', name: "The Wraith's Chime" },
+  ] },
+  maw: { rarity: 'legendary', skin: 'abyss', personal: true, items: [
+    { slot: 'weapon', name: "Voidmaw's {weapon}", always: true },
+    { slot: 'chest', name: "Voidmaw's Hide" },
+    { slot: 'belt', name: "Voidmaw's Girdle" },
+  ] },
+  seer: { rarity: 'legendary', skin: 'abyss', personal: true, items: [
+    { slot: 'offhand', name: "Ilvane's {offhand}", always: true },
+    { slot: 'helmet', name: "Ilvane's Star Circlet" },
+    { slot: 'necklace', name: 'The Orrery Pendant' },
+  ] },
+  tyrant: { rarity: 'legendary', skin: 'abyss', personal: true, items: [
+    { slot: 'weapon', name: "The Null Tyrant's {weapon}", always: true },
+    { slot: 'shoulders', name: "The Tyrant's Mantle" },
+    { slot: 'ring', name: 'Ring of the Sunken Throne' },
+  ] },
+  scarab: { rarity: 'legendary', skin: 'sun', personal: true, items: [
+    { slot: 'offhand', name: 'Scarab-shell {offhand}', always: true },
+    { slot: 'chest', name: "Khepra's Carapace" },
+    { slot: 'gloves', name: "Khepra's Claws" },
+  ] },
+  vizier: { rarity: 'legendary', skin: 'sun', personal: true, items: [
+    { slot: 'weapon', name: "The Vizier's {weapon}", always: true },
+    { slot: 'cloak', name: "The Vizier's Drape" },
+    { slot: 'earring', name: 'Eye of Ammun' },
+  ] },
+  pharaoh: { rarity: 'legendary', skin: 'sun', personal: true, items: [
+    { slot: 'weapon', name: "The Sun King's {weapon}", always: true },
+    { slot: 'helmet', name: 'Nemes of the Sun King' },
+    { slot: 'necklace', name: 'Collar of the Sun King' },
   ] },
 };

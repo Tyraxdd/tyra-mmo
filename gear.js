@@ -43,7 +43,8 @@ const lookOf = item => [...(item.name + JSON.stringify(item.stats) + item.level)
 // [main, shade, trim] for the Hive bosses' own pieces
 const HIVE_ART = { brood: ['#e8900f', '#2a1c14', '#ffd34a'], queen: ['#ffc51f', '#8a5a12', '#fff2a8'],
   frost: ['#6faee0', '#1c3350', '#e0a85a'], bell: ['#cfe8ff', '#5a6a9c', '#f0c060'],
-  forge: ['#d8742c', '#2a2326', '#ffc43a'], crown: ['#7a4ac8', '#2a1e4a', '#f0d080'] };
+  forge: ['#d8742c', '#2a2326', '#ffc43a'], crown: ['#7a4ac8', '#2a1e4a', '#f0d080'],
+  abyss: ['#1c2a5a', '#0c1024', '#40e0ff'], sun: ['#1c48b8', '#b07828', '#ffc83a'] };
 // tile colours by rarity: [centre, edge, frame]. A dungeon's own pieces keep their set's colour on the shape only.
 const GEAR_TILES = { common: ['#55575a', '#17181a', '#a8aaae'], rare: ['#2a5c9e', '#081630', '#4fa8ff'], epic: ['#6a329c', '#1a0a30', '#d07bff'], legendary: ['#b0560c', '#301404', '#ff9a2e'] };
 

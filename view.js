@@ -999,7 +999,51 @@ function keepShaders(THREE) {
     });
   }
 
+  // Epic and legendary finds stand in a pillar of light, seen across the field. It stays a few seconds even when
+  // your pet has already snatched the piece up, so you always see that something fell.
+  const BEAMS = { epic: { tall: 7, wide: 0.42, strong: 0.85 }, legendary: { tall: 12, wide: 0.7, strong: 1 } };
+  const BEAM_STAYS = 4;      // seconds, at least
+  function beamFor(rarity) {
+    const kind = BEAMS[rarity];
+    if (!kind) return null;
+    const group = new THREE.Group(), parts = [];
+    for (const [width, strength, white] of [[kind.wide, 0.55, 0], [kind.wide * 0.28, 1, 0.6]]) {
+      const material = new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: { colour: { value: new THREE.Color(RARITY_COLOR[rarity]).lerp(new THREE.Color(0xffffff), white) }, strength: { value: strength * kind.strong }, time: { value: 0 } },
+        vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform vec3 colour; uniform float strength, time; varying vec2 at; void main() { float up = pow(1.0 - at.y, 1.4), run = 0.8 + 0.2 * sin(at.y * 26.0 - time * 5.0); gl_FragColor = vec4(colour, up * run * strength); }',
+      });
+      const geometry = new THREE.CylinderGeometry(width * 0.6, width, kind.tall, 16, 1, true).translate(0, kind.tall / 2, 0);
+      const part = new THREE.Mesh(geometry, material);
+      group.add(part);
+      parts.push({ part, strength: strength * kind.strong });
+    }
+    const halo = flatRing(0, 0, kind.wide * 1.6, kind.wide * 2.3, RARITY_COLOR[rarity], 0.7);
+    halo.position.set(0, 0.08, 0);
+    group.add(halo);
+    return { group, parts, halo, age: 0, at: null };
+  }
+  function shine(beam, time, fade) {
+    for (const { part, strength } of beam.parts) { part.material.uniforms.time.value = time; part.material.uniforms.strength.value = strength * fade; }
+    beam.halo.scale.setScalar(1 + Math.sin(time * 4) * 0.12);
+    beam.halo.material.opacity = 0.7 * fade;
+  }
+  function dropBeam(beam) {
+    scene.remove(beam.group);
+    for (const { part } of beam.parts) { part.geometry.dispose(); part.material.dispose(); }
+    dispose(beam.halo);
+  }
+  const fading = new Set();      // beams whose piece has already been taken
+
   function syncLoot(time) {
+    const step = Math.min(0.1, Math.max(0, time - (syncLoot.at ?? time)));
+    syncLoot.at = time;
+    for (const beam of fading) {
+      beam.age += step;
+      shine(beam, time, Math.min(1, (BEAM_STAYS - beam.age) / 1));
+      if (beam.age >= BEAM_STAYS || Math.hypot(beam.group.position.x - sim.player.x, beam.group.position.z - sim.player.z) > 60) { dropBeam(beam); fading.delete(beam); }
+    }
     const near = watch.on ? null : sim.nearestDrop(), from = watch.on ? watch.focus : sim.player;
     const live = new Set();
     for (const d of sim.drops) {
@@ -1013,11 +1057,13 @@ function keepShaders(THREE) {
         glow.position.set(0, -0.3, 0);
         model.position.set(d.x, 0.45, d.z);
         scene.add(model);
-        v = { model, glow, label: element('loot ' + d.item.rarity) };
+        v = { model, glow, label: element('loot ' + d.item.rarity), beam: beamFor(d.item.rarity) };
+        if (v.beam) { v.beam.group.position.set(d.x, 0, d.z); scene.add(v.beam.group); }
         lootViews.set(d.id, v);
       }
       v.model.children[0].position.y = Math.sin(time * 3 + d.id) * 0.12 + 0.1;
       v.model.children[0].rotation.y = time * 1.5;
+      if (v.beam) { v.beam.age += step; shine(v.beam, time, 1); }
       const s = project(d.x, 1.1, d.z);
       v.label.style.display = s.visible && Math.hypot(d.x - from.x, d.z - from.z) < 42 ? '' : 'none';
       v.label.textContent = (d === near ? `[${KEYS.label('f')}] ` : '') + d.item.name;
@@ -1033,6 +1079,7 @@ function keepShaders(THREE) {
     dispose(v.glow);
     v.model.children[0]?.geometry.dispose();
     v.label.remove();
+    if (v.beam) { if (v.beam.age < BEAM_STAYS) fading.add(v.beam); else dropBeam(v.beam); }
     lootViews.delete(id);
   }
 
@@ -1182,6 +1229,12 @@ function keepShaders(THREE) {
         requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(hud.loaded)));
       };
       setTimeout(landed, 1900);
+    } else if (ev.type === 'steep') {
+      if (!ally) hud.steep();
+    } else if (ev.type === 'unparty') {
+      // through a way home: the bots stay behind (online, the server sees to it)
+      wantsBots = false;
+      if (group && !mirror) for (const bot of [...group.bots]) group.remove(bot);
     } else if (ev.type === 'queue') {
       wantsBots = ev.bots;
     } else if (ev.type === 'msg') {
@@ -1213,7 +1266,7 @@ function keepShaders(THREE) {
     }, () => { scene.remove(m); m.material.dispose(); });
   }
   // how high off the ground a jumping figure is
-  const hop = p => { const k = 1 - (p.jump || 0) / JUMP_TIME; return p.jump > 0 ? 4 * k * (1 - k) * 1.1 : 0; };
+  const hop = p => { const k = 1 - (p.jump || 0) / JUMP_TIME; return p.jump > 0 ? 4 * k * (1 - k) * 1.7 : 0; };
   function weigh(figure, p, moving, dt) {
     const w = figure.userData.weight ||= { lean: 0, bank: 0, face: figure.rotation.y, dust: 0, dashing: false };
     const ease = 1 - Math.exp(-10 * dt), dead = p.deadT > 0, turned = Math.atan2(Math.sin(figure.rotation.y - w.face), Math.cos(figure.rotation.y - w.face));
@@ -1286,7 +1339,7 @@ function keepShaders(THREE) {
     book?.update(dt);
     group.update(dt);
     for (const bot of group.bots) {
-      for (const ev of bot.sim.events.splice(0)) if (!['msg', 'saved', 'open', 'travel', 'banner', 'queue'].includes(ev.type)) handleEvent(ev, { bot });
+      for (const ev of bot.sim.events.splice(0)) if (!['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep'].includes(ev.type)) handleEvent(ev, { bot });
     }
   }
   function drawGroup() {
@@ -1324,8 +1377,24 @@ function keepShaders(THREE) {
     plate.style.display = 'none';
     return { npc, plate, text: null };
   });
+  // The two ways home after a dungeon's last boss say which is which.
+  const exitPlates = PORTALS.filter(k => k.exit).map(k => {
+    const plate = element('plate exit');
+    plate.innerHTML = `<span>${k.name}<small>${k.to === 'town' ? 'Tyra Town' : k.title}</small></span>`;
+    plate.style.display = 'none';
+    return { k, plate };
+  });
+  function drawExitPlates() {
+    for (const { k, plate } of exitPlates) {
+      const open = !!sim && !watch.on && sim.area() === k.area && portalOpen(k, sim.monsters);
+      const s = open && project(k.x, 4.1, k.z);
+      plate.style.display = s && s.visible ? '' : 'none';
+      if (s && s.visible) place(plate, s);
+    }
+  }
   let trainerRing = null;
   function drawTownPlates() {
+    drawExitPlates();
     const inTown = sim && !watch.on && sim.area() === 'town', mine = sim && myTrainer(sim.character.classId);
     if (inTown && !trainerRing) { trainerRing = flatRing(0, 0, 0.82, 1, 0xffd34a, 0.85); trainerRing.scale.setScalar(1.6); }
     if (trainerRing) {
@@ -1695,7 +1764,7 @@ function keepShaders(THREE) {
     plate.classList.add('monster');
     if (m.champion || m.elite) plate.classList.add('champion');
     if (m.rare) plate.classList.add(m.rare);
-    plate.innerHTML = `<i class="debuffs"></i><span><small>${m.level}</small>${m.champion || (m.elite ? 'Elite ' : m.rare ? RARES[m.rare].label + ' ' : '') + (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
+    plate.innerHTML = `<i class="debuffs"></i><span><small>${m.level}</small>${m.champion || (m.elite ? 'Elite ' : m.keen ? 'Veteran ' : m.rare ? RARES[m.rare].label + ' ' : '') + (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
     v.userData.plate = plate;
     return v;
   }
@@ -1709,6 +1778,14 @@ function keepShaders(THREE) {
       views[i].position.set(m.x, 0, m.z);
       views[i].userData.plate.style.display = 'none';
     });
+    warmSpells();
+  }
+  // The first time the graphics card meets an effect it stops to build it, which showed as a drop the first time
+  // you used a spell. So each of your spells is thrown once, far out of sight, and everything is built ahead.
+  function warmSpells() {
+    const from = { x: -9000, z: 0 }, to = { x: -9000, z: 6 };
+    for (const id of sim.character.bar) if (id && !BIG_SPELLS[id]) spellFx.bolt({ from, to, time: 0.3, id });
+    spellFx.impact('steel', to);
     renderer.compile(scene, camera);
   }
 
@@ -1735,6 +1812,7 @@ function keepShaders(THREE) {
     $('picker').hidden = true;
     $('hud').hidden = false;
     hud.start();
+    warmSpells();
     if (!ONLINE) hud.message('Welcome to Tyra MMO. The north gate leads to the meadow.');
   }
 
@@ -1827,6 +1905,9 @@ function keepShaders(THREE) {
   // ---- loop ----
   let last = performance.now(), time = 0, prev = { x: 0, z: 0 }, frameTime = 0.016;
   const eye = { x: 0, z: 0 };            // where the camera is looking: it follows you with a little give
+  // frames drawn each second, small in the corner
+  const fpsTag = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'fps' }));
+  let frames = 0, fpsSince = performance.now();
   function frame(now) {
     // never negative: after a long build the first frame is stamped earlier than the clock, and time ran backwards
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
@@ -2003,6 +2084,7 @@ function keepShaders(THREE) {
       else fx.update(fx.t / fx.life);
     }
     art.animateWorld(time, sim?.player);
+    if (sim) art.exits(sim.monsters);
     // grass is thickest a little ahead of you, where you are looking
     art.growGrass(focus.x + (behind() ? Math.sin(rig.yaw) * 14 : 0), focus.z + (behind() ? Math.cos(rig.yaw) * 14 : 0), time);
     const bots = (watch.on ? watch.bots() : group?.mates || group?.bots || []).map(b => ({ name: b.name, classId: b.classId, player: b.sim.player }));
@@ -2012,6 +2094,9 @@ function keepShaders(THREE) {
     if (performance.now() - shadowsDrawn > 15) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = performance.now(); }
     renderer.render(scene, camera);
     if (settings.quality !== 'low') glow();
+    frames++;
+    const span = performance.now() - fpsSince;
+    if (span >= 500) { fpsTag.textContent = Math.round(frames * 1000 / span) + ' fps'; frames = 0; fpsSince = performance.now(); }
   }
 
   // playing on your own, hotfixed spell numbers come with the files; online the server sends them
@@ -2019,3 +2104,4 @@ function keepShaders(THREE) {
   showSelect().then(() => { const asked = new URLSearchParams(location.search); if (asked.has('watch')) watch.start?.(asked.get('watch')); });
   requestAnimationFrame(frame);
 })();
+

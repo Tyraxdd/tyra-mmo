@@ -1,4 +1,5 @@
-// The lands past level 51: the rest of the Goblin Plains, the Castle and the Castle Depths. Everything a hunting
+// The lands past level 51: the rest of the Goblin Plains, the Castle, the Castle Depths, the Desert, the Swamp
+// and the first of the Crystal Caves, to level 150. Everything a hunting
 // ground needs is in one table here: its creatures, champion, world boss, places and look. No graphics.
 'use strict';
 
@@ -117,6 +118,109 @@ const LANDS = [
 // the jester's statue is the big snowman's shape
 LANDS[LANDS.length - 1].marks[2][0] = 'greatsnowman';
 
+
+// ---- 100 to 150: the last of the Castle Depths, the Desert, the Swamp and the first Crystal Caves ----
+const FAR_LANDS = [
+  land('The Undercroft', 4, [
+    ['ashjelly', 'clay', 'Ember Ooze', 'jelly', 0x8a3a5a, {}, 'What is left when a kingdom burns its records.'],
+    ['sunkwisp', 'copper', 'Deep Lantern', 'wisp', 0xffa0d0, { ranged: true }, 'Lights the stairs nobody comes down.'],
+    ['rootguard', 'brute', 'Foundation Golem', 'golem', 0x5a4a6a, { model: 'Big_Orc_Skull', size: 1.4, melee: true }, 'The castle stood on its shoulders.']],
+  ['The Last Mason', [['slam', 'Keystone', { r: 7 }], ['lines', 'Load Bearing', { width: 2.6 }], ['drops', 'Loose Vaulting', { count: 6, r: 2.8 }]], 'cross', 'Four Buttresses', 'Still building. The plans ran out long ago.'],
+  ['The Weight Below', 2, 'ring'], [['bonecircle', 'The Sinkwell'], ['fallenbell', 'The Buried Bell'], ['thorntower', 'The Stair Tower']], { ground: 0x8878a8, pieces: 'spires', life: 'firefly', colors: [0xffa0d0] }),
+  land('Sunscour Reach', 5, [
+    ['sandjelly', 'clay', 'Sand Jelly', 'jelly', 0xe0b050, {}, 'Mostly grit. Partly jelly.'],
+    ['dunestalker', 'copper', 'Dune Stalker', 'wolf', 0xd8a860, { melee: true, frenzy: true }, 'The same colour as everywhere you look.'],
+    ['sunscarab', 'brute', 'Sun Scarab', 'beetle', 0x2a8a9a, { size: 1.35 }, 'Rolls the midday up a dune, every day.']],
+  ['Old Scorch', [['pools', 'Hot Glass', { count: 4, r: 2.8, tint: 'fire' }], ['charge', 'Sand Dive', { width: 3.6 }], ['cone', 'Glare', { r: 11, half: 0.7 }]], 'sweep', 'High Noon', 'Has never found any shade and blames you.'],
+  ['The Dune Eater', 2, 'charge'], [['cairns', 'Waystones'], ['caravan', 'The Lost Caravan'], ['skulltotem', 'The Dry Warning']], { ground: 0xf0d090, pieces: 'bones', life: null }),
+  land('Caravan Graves', 5, [
+    ['bandit', 'copper', 'Dune Robber', 'goblin', 0xc89050, { cloth: 0x8a2a2a, ranged: true }, 'Charges a toll on empty desert.'],
+    ['dryshroom', 'clay', 'Thirst Cap', 'shroom', 0xc8a070, { mend: true }, 'Holds the only water for miles and will not share.'],
+    ['bonecamel', 'brute', 'Bone Boar', 'boar', 0xe8d8b0, { size: 1.35, melee: true, frenzy: true }, 'Carried the goods. Still wants paying.']],
+  ['The Caravan Master', [['summon', 'Muster', { type: 'bandit', count: 3 }], ['drops', 'Spilled Cargo', { count: 6, r: 2.8 }], ['leap', 'Wagon Jump', { r: 5 }]], 'barrage', 'Stampede of Crates', 'Keeps the ledger for a journey that never ended.'],
+  ['The Buried Beast', 0, 'cone'], [['cart', 'The Broken Wagon'], ['expedition', 'The Diggers'], ['banners', 'The Faded Flags']], { ground: 0xe8c080, pieces: 'tents', life: null }),
+  land('Glass Dunes', 5, [
+    ['glassjelly', 'clay', 'Glass Jelly', 'jelly', 0x9ad8d0, { chill: true }, 'Lightning made it. It is still surprised.'],
+    ['mirage', 'copper', 'Mirage', 'wisp', 0xffe8b0, { ranged: true }, 'You were sure there was water.'],
+    ['glassgolem', 'brute', 'Fused Colossus', 'golem', 0x88c8c0, { size: 1.4, melee: true }, 'Rings like a bell when struck.']],
+  ['The Shimmer Queen', [['ring', 'Heat Haze', { inner: 5, r: 14 }], ['lines', 'Refraction', { width: 2.4 }], ['summon', 'Doubles', { type: 'mirage', count: 3 }]], 'cross', 'Prism', 'There are four of her. Three are lying.'],
+  ['The Glass Titan', 2, 'lines'], [['icelake', 'The Glass Lake'], ['silvertree', 'The Struck Tree'], ['lanternstones', 'The Burning Glasses']], { ground: 0xd8e0c0, pieces: 'crystals', life: 'firefly', colors: [0xffffff] }),
+  land('Scorpion Ledges', 5, [
+    ['stinger', 'clay', 'Ledge Stinger', 'beetle', 0x8a3a2a, { frenzy: true }, 'Tail first, questions never.'],
+    ['rockimp', 'copper', 'Rock Slinger', 'goblin', 0xa86a4a, { cloth: 0x4a3a2a, ranged: true }, 'Has a very great number of rocks.'],
+    ['redgolem', 'brute', 'Mesa Golem', 'golem', 0xb8583a, { size: 1.45, melee: true }, 'A small mountain with opinions.']],
+  ['Matron Venomtail', [['cone', 'Tail Sweep', { r: 11, half: 0.9 }], ['pools', 'Venom', { count: 5, r: 2.8, tint: 'spore' }], ['leap', 'Skitter', { r: 5 }]], 'inout', 'Death Curl', 'A very proud mother of very many.'],
+  ['The Mesa King', 2, 'ring'], [['stonegiant', 'The Sleeping Stone'], ['howlrock', 'The Wind Rock'], ['lookout', 'The High Watch']], { ground: 0xe09060, pieces: 'stones', life: null }),
+  land('Sunken Oasis', 5, [
+    ['oasisjelly', 'clay', 'Oasis Jelly', 'jelly', 0x40c0a0, {}, 'Lovely and cool. Do not drink it.'],
+    ['palmkin', 'copper', 'Palm Sprite', 'treant', 0x8a6a3a, { size: 1.1, leaf: 0x6ac048, mend: true }, 'Fans its friends when they are hurt.'],
+    ['reedhunter', 'brute', 'Reed Prowler', 'wolf', 0x8a8a4a, { size: 1.35, melee: true, frenzy: true }, 'Waits where the thirsty kneel.']],
+  ['The Well Warden', [['ring', 'Rising Water', { inner: 4, r: 13 }], ['pools', 'Deep Springs', { count: 5, r: 3, tint: 'frost' }], ['charge', 'Flash Flood', { width: 4 }]], 'sweep', 'Whirling Spring', 'Nobody drinks without asking.'],
+  ['The Thing In The Water', 0, 'cone'], [['moonwell', 'The Still Pool'], ['waterfall', 'The Spring'], ['footbridge', 'The Old Crossing']], { ground: 0xc8c878, pieces: 'pools', life: 'butterfly', colors: [0x7affd0] }),
+  land('Tomb of Sands', 5, [
+    ['wrapped', 'copper', 'Wrapped One', 'goblin', 0xd8c8a0, { size: 1.1, cloth: 0xc0b090 }, 'Somebody tucked it in very tightly.'],
+    ['tombwisp', 'clay', 'Tomb Flame', 'wisp', 0x60e0c0, { ranged: true }, 'Burns without fuel and without end.'],
+    ['stoneking', 'brute', 'Tomb Guardian', 'golem', 0xc8a860, { model: 'Big_Orc_Skull', size: 1.45, melee: true }, 'Told to let nobody pass. Takes it literally.']],
+  ['The Nameless Pharaoh', [['summon', 'Rise', { type: 'wrapped', count: 3 }], ['lines', 'Seals', { width: 2.6 }], ['ring', 'Curse', { inner: 5, r: 14 }]], 'inout', 'Eternity', 'Paid a great deal to be remembered.'],
+  ['The Walking Monument', 2, 'lines'], [['bramblegate', 'The Sealed Door'], ['beacon', 'The Tomb Lamp'], ['knights', 'The Stone Guard']], { ground: 0xe0b868, pieces: 'ruins', life: 'firefly', colors: [0x60e0c0] }),
+  land('Stormsand Waste', 5, [
+    ['stormwisp', 'clay', 'Sandstorm', 'wisp', 0xd0a050, { ranged: true }, 'A small storm with a large temper.'],
+    ['gritwolf', 'copper', 'Grit Jackal', 'wolf', 0x9a7a50, { melee: true, frenzy: true }, 'Laughs at you from inside the wind.'],
+    ['duststalker', 'brute', 'Storm Brute', 'yeti', 0xc8a070, { size: 1.4, melee: true }, 'Too big to blow away.']],
+  ['The Eye of the Storm', [['ring', 'Calm Centre', { inner: 5, r: 15 }], ['drops', 'Thunderheads', { count: 7, r: 2.8 }], ['charge', 'Gale', { width: 4.2 }]], 'sweep', 'Sandwheel', 'Very quiet in person.'],
+  ['The Great Storm', 0, 'ring'], [['windmill', 'The Torn Mill'], ['catapult', 'The Buried Engine'], ['drums', 'The Storm Drums']], { ground: 0xd8b078, pieces: 'fires', life: null }),
+  land('Reedmarsh', 6, [
+    ['mirejelly', 'clay', 'Mire Jelly', 'jelly', 0x6a8a30, {}, 'Smells of everything at once.'],
+    ['reedling', 'copper', 'Reedling', 'treant', 0x6a7a3a, { size: 1.1, leaf: 0xa8c048 }, 'Stands very still until you lean on it.'],
+    ['bogboar', 'brute', 'Mud Tusker', 'boar', 0x4a4a2a, { size: 1.4, melee: true, frenzy: true }, 'Bathes for hours. Charges for less.']],
+  ['Grandfather Croak', [['leap', 'Great Hop', { r: 5.5 }], ['pools', 'Muck', { count: 5, r: 3, tint: 'spore' }], ['cone', 'Bellow', { r: 11, half: 0.8 }]], 'barrage', 'Mud Rain', 'The loudest thing for a day in any direction.'],
+  ['The Marsh Mother', 2, 'ring'], [['pier', 'The Reed Jetty'], ['cabin', 'The Sunken Hut'], ['hollowlog', 'The Rotten Log']], { ground: 0x98a868, pieces: 'pools', life: 'firefly', colors: [0xd0ff70] }),
+  land('Fungal Fen', 6, [
+    ['fencap', 'clay', 'Fen Cap', 'shroom', 0x9a4a8a, {}, 'Grows overnight. Every night.'],
+    ['sporewisp', 'copper', 'Spore Cloud', 'wisp', 0xc0e070, { ranged: true }, 'Do try not to breathe.'],
+    ['sporebeast', 'brute', 'Capbearer', 'yeti', 0x8a6a8a, { size: 1.35, melee: true, mend: true }, 'Carries a garden on its back and tends it.']],
+  ['The Blooming One', [['pools', 'Spore Bloom', { count: 6, r: 3, tint: 'spore' }], ['summon', 'Sprout', { type: 'fencap', count: 3 }], ['slam', 'Burst Cap', { r: 7 }]], 'inout', 'Deep Breath', 'Wants only to spread. You look like good soil.'],
+  ['The Great Mycel', 0, 'lines'], [['fairyring', 'The Wide Ring'], ['mossheart', 'The Soft Heart'], ['wishtree', 'The Bearded Tree']], { ground: 0xa88898, pieces: 'mushrooms', life: 'firefly', colors: [0xd080ff] }),
+  land('Leechwater', 6, [
+    ['leech', 'clay', 'Great Leech', 'jelly', 0x5a2a3a, { frenzy: true }, 'Very fond of you already.'],
+    ['fenwitch', 'copper', 'Fen Witch', 'goblin', 0x7a9a6a, { cloth: 0x2a3a2a, ranged: true, mend: true }, 'Has a cure for everything except herself.'],
+    ['snapper', 'brute', 'Snapjaw', 'beetle', 0x3a5a2a, { size: 1.45, melee: true }, 'Looks like a rock with a smile.']],
+  ['Mother Bloodwater', [['ring', 'Drain', { inner: 4.5, r: 13 }], ['summon', 'Brood', { type: 'leech', count: 4 }], ['lines', 'Red Streams', { width: 2.4 }]], 'cross', 'Arteries', 'Never quite full.'],
+  ['The Bloat', 2, 'cone'], [['frozenwell', 'The Red Well'], ['icelake', 'The Dark Water'], ['chimes', 'The Bone Chimes']], { ground: 0x809068, pieces: 'thorns', life: 'firefly', colors: [0xff6a6a] }),
+  land('Drowned Village', 6, [
+    ['bogwisp', 'clay', 'Marsh Light', 'wisp', 0x80ffc0, { ranged: true, chill: true }, 'Follow it home. Not yours.'],
+    ['mudfolk', 'copper', 'Mudfolk', 'goblin', 0x6a5a3a, { cloth: 0x4a3a20 }, 'Still goes to market, knee deep.'],
+    ['scarecrow', 'brute', 'Drowned Scarecrow', 'treant', 0x5a4a30, { size: 1.4, leaf: 0x8a8a50 }, 'Kept the crows off. Kept on going.']],
+  ['The Ferryman', [['charge', 'Punt', { width: 3.6 }], ['cone', 'Oar Sweep', { r: 10, half: 1 }], ['drops', 'Sinking Stones', { count: 6, r: 2.8 }]], 'sweep', 'Crossing', 'Takes coins. Takes people. Rarely both ways.'],
+  ['The Church Bell Toad', 1, 'ring'], [['longhouse', 'The Sunken Hall'], ['bellarch', 'The Village Bell'], ['stagshrine', 'The Wet Shrine']], { ground: 0x909878, pieces: 'ruins', life: 'firefly', colors: [0x80ffc0] }),
+  land('Serpent Roots', 6, [
+    ['rootsnake', 'clay', 'Root Coil', 'treant', 0x4a3a28, { size: 1.15, leaf: 0x4a8a3a, melee: true }, 'Was a root this morning.'],
+    ['fangfly', 'copper', 'Fang Midge', 'wisp', 0xa0c040, { ranged: true }, 'Whines in your ear from across the swamp.'],
+    ['mirehound', 'brute', 'Mire Hound', 'wolf', 0x3a4a30, { size: 1.45, melee: true, frenzy: true }, 'Shakes itself dry on the people it catches.']],
+  ['The Coil', [['ring', 'Constrict', { inner: 5, r: 14 }], ['lines', 'Roots', { width: 2.6 }], ['leap', 'Strike', { r: 5 }]], 'inout', 'Tightening', 'Longer than anyone has measured.'],
+  ['The Root Serpent', 0, 'lines'], [['rootarch', 'The Root Gate'], ['iceelder', 'The Drowned Elder'], ['greataxe', 'The Woodsman']], { ground: 0x789068, pieces: 'thorns', life: 'butterfly', colors: [0xb0e040] }),
+  land('Blackwater Deep', 6, [
+    ['tarjelly', 'clay', 'Tar Jelly', 'jelly', 0x28302a, {}, 'Sticks to you and to its grudges.'],
+    ['drownlight', 'copper', 'Drownlight', 'wisp', 0x50e0ff, { ranged: true }, 'The last thing under the water.'],
+    ['bogtroll', 'brute', 'Bog Troll', 'yeti', 0x5a7a4a, { size: 1.5, melee: true, frenzy: true }, 'Heals in the mud. Sulks in the sun.']],
+  ['The Swamp King', [['slam', 'Royal Splash', { r: 7.5 }], ['summon', 'Subjects', { type: 'tarjelly', count: 3 }], ['cone', 'Club', { r: 11, half: 0.85 }]], 'barrage', 'Crown of Mud', 'Crowned himself. Nobody argued twice.'],
+  ['The Blackwater Horror', 2, 'charge'], [['leviathan', 'The Old Bones'], ['howlrock', 'The Gurgling Stone'], ['fallenbell', 'The Sunk Bell']], { ground: 0x607868, pieces: 'pools', life: 'firefly', colors: [0x50e0ff] }),
+  land('Witchlight Hollow', 6, [
+    ['hexjelly', 'clay', 'Hex Jelly', 'jelly', 0x7a3a9a, {}, 'Something in it is still muttering.'],
+    ['candlehag', 'copper', 'Bog Hag', 'goblin', 0x8a9a7a, { cloth: 0x4a2a5a, ranged: true }, 'Sells charms that work the wrong way round.'],
+    ['gallowstree', 'brute', 'Witch Tree', 'treant', 0x2a2030, { size: 1.5, leaf: 0x8a4ac0 }, 'Hung with other people\'s wishes.']],
+  ['The Hollow Hag', [['pools', 'Brew', { count: 5, r: 3, tint: 'spore' }], ['ring', 'Hex', { inner: 5, r: 14 }], ['summon', 'Familiars', { type: 'hexjelly', count: 3 }]], 'sweep', 'Cauldron Stir', 'Knows your name and uses it rudely.'],
+  ['The Witchlight', 1, 'ring'], [['bonecircle', 'The Witch Ring'], ['lanternstones', 'The Green Lamps'], ['skulltotem', 'The Warding Pole']], { ground: 0x786878, pieces: 'thorns', life: 'firefly', colors: [0xc080ff] }),
+  land('Glimmer Mouth', 7, [
+    ['shardjelly', 'clay', 'Shard Jelly', 'jelly', 0x80c0ff, { chill: true }, 'Full of little knives.'],
+    ['prismwisp', 'copper', 'Prism Wisp', 'wisp', 0xff90f0, { ranged: true }, 'Every colour, all of them sharp.'],
+    ['geode', 'brute', 'Geode Golem', 'golem', 0x9a80e0, { size: 1.5, melee: true }, 'Plain outside. Do not open.']],
+  ['The Facet Warden', [['lines', 'Splinters', { width: 2.6 }], ['drops', 'Stalactites', { count: 8, r: 2.6 }], ['harden', 'Crystal Skin']], 'cross', 'Shatterstar', 'Guards the way further in. Nobody has asked what for.'],
+  ['The Living Geode', 2, 'cone'], [['glacier', 'The Crystal Wall'], ['frostgate', 'The Cave Mouth'], ['snowman', 'The Lost Miner']], { ground: 0x90b0e0, pieces: 'crystals', life: 'firefly', colors: [0x80d0ff, 0xff90f0] }),
+];
+FAR_LANDS[FAR_LANDS.length - 1].marks[2][0] = 'greatsnowman';
+
+LANDS.push(...FAR_LANDS);
 for (const zone of LANDS) {
   for (const [id, base, name, body, color, extra] of zone.mobs) mob(id, base, name, body, color, extra);
   ZONE_MOBS.push([...zone.mobs.map(m => m[0]), zone.champion[0]]);

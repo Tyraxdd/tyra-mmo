@@ -11,6 +11,9 @@ const BIOME_LOOK = [
   { ground: [0xc9b45e, 0xbca452, 0xae9446], around: 0xa89244 },
   { ground: [0x8a8a96, 0x7e7e8a, 0x727280], around: 0x5c5c68 },     // the Castle
   { ground: [0x5c5470, 0x524a66, 0x48405c], around: 0x2e2840 },     // the Castle Depths
+  { ground: [0xe8c47a, 0xdcb46a, 0xd0a45c], around: 0xc89c58 },     // the Desert
+  { ground: [0x6c7a44, 0x606e3c, 0x546234], around: 0x3e4a2c },     // the Swamp
+  { ground: [0x7a90c0, 0x6c80b0, 0x5e70a0], around: 0x384468 },     // the Crystal Caves
 ];
 const SPAWNS = [];        // [type, level, x, z, extra]
 const RANGED_REACH = 9;   // how far ranged monsters attack from
@@ -47,15 +50,17 @@ ZONE_NAMES.forEach((name, n) => {
       const cx = x + rand() * 8 - 4, cz = dz + rand() * 8 - 4;
       if (clear(cx, cz)) {
         // from level 25 the area spells are in, so the packs are big enough to be worth them
-        const big = lo + Math.floor(Math.min(0.999, Math.max(0, depth)) * (hi - lo + 1)) >= BIG_PACKS_FROM;
-        const size = (rand() < 0.2 ? 5 : 4) + (big ? 3 : 0);
+        const level = lo + Math.floor(Math.min(0.999, Math.max(0, depth)) * (hi - lo + 1)), big = level >= BIG_PACKS_FROM;
+        // ...and in the hard country 10 to 15 strong, every one of them led by an elite
+        const horde = level >= STEEP_FROM;
+        const size = horde ? 10 + Math.floor(rand() * 6) : (rand() < 0.2 ? 5 : 4) + (big ? 3 : 0);
         for (let i = 0; i < size; i++) {
-          const a = i / size * Math.PI * 2 + rand(), r = i ? 1.4 + rand() * (big ? 1.9 : 1.2) : 0;
+          const a = i / size * Math.PI * 2 + rand(), r = i ? 1.4 + rand() * (horde ? 3.8 : big ? 1.9 : 1.2) : 0;
           add(cx + Math.cos(a) * r, cz + Math.sin(a) * r, depth);
         }
         // every third pack brings two that fight from range
         if (packs++ % 3 === 1) for (const spawn of mine.slice(big ? -3 : -2)) spawn.push({ ranged: true });
-        grouped.push(mine.slice(-size));
+        grouped.push(Object.assign(mine.slice(-size), { horde }));
       }
       const lx = cx + 14, lz = cz - 5;   // a loner between packs
       if (rand() < 0.6 && Math.abs(lx) < half && clear(lx, lz)) add(lx, lz, depth);
@@ -67,16 +72,22 @@ ZONE_NAMES.forEach((name, n) => {
     else if (def.melee) spawn.length = 4;
   }
   // a couple of packs, spread from south to north, are led by an elite and fight as one
-  for (let k = 0; k < ELITE.packs && grouped.length; k++) {
-    const crew = grouped[Math.floor(grouped.length * (k + 0.6) / (ELITE.packs + 0.2))];
+  const led = grouped.filter(crew => crew.horde);
+  const lesser = grouped.filter(crew => !crew.horde);
+  if (!led.length) for (let k = 0; k < ELITE.packs && lesser.length; k++) led.push(lesser[Math.floor(lesser.length * (k + 0.6) / (ELITE.packs + 0.2))]);
+  led.forEach((crew, k) => {
     const pack = 'elite-' + tile.id + '-' + k;
     crew.forEach((s, i) => { s[4] = { ...s[4], pack, ...(i ? {} : { elite: k + 1, ranged: false }) }; });
-  }
+    // the big packs keep their veterans too
+    if (crew.horde && k % KEEN.every === 1) crew[1][4] = { ...crew[1][4], keen: true };
+  });
+  // every few of the other packs has a veteran in it (not in the very first woods)
+  if (n) grouped.filter(crew => !crew[0][4]?.pack).forEach((crew, i) => { if (i % KEEN.every === 1) crew[0][4] = { ...crew[0][4], keen: true }; });
   // one of the last kind, well into the north, is the zone's champion
-  const leaders = mine.filter(s => s[0] === types[2] && !s[4]?.pack), chosen = leaders[(leaders.length / 2) | 0];
+  const leaders = mine.filter(s => s[0] === types[2] && !s[4]?.pack && !s[4]?.keen), chosen = leaders[(leaders.length / 2) | 0];
   if (chosen) chosen[4] = { ...chosen[4], champion: ZONE_MOBS[n][3] };
   SPAWNS.push(...mine);
-  const trees = [], wanted = [130, 90, 45, 40, 28][biome];
+  const trees = [], wanted = [130, 90, 45, 40, 28, 18, 60, 22][biome];
   for (let i = 0; i < 900 && trees.length < wanted; i++) {
     const dz = (rand() * 2 - 1) * (apothem - 8), x = (rand() * 2 - 1) * halfWidth(dz);
     if (Math.abs(x) < 9 || Math.hypot(x - 8, dz) < 16 || nearLandmark(x, tile.z + dz, 2)) continue;

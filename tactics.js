@@ -302,6 +302,14 @@ const ELITE_MOVES = [
   { name: 'Headlong Rush', shape: 'line', warn: 1.3, share: 0.36, width: 3 },             // step aside
   { name: 'Ground Breaker', shape: 'circle', warn: 1.7, share: 0.4, r: 6 },               // back away
 ];
+// A veteran has one blow of its own, the same for all of its kind. The sweep runs along the ground: jump it.
+const KEEN_MOVES = [
+  { name: 'Heavy Swing', shape: 'cone', warn: 1.3, share: 0.28, r: 6.5, half: 0.9 },       // get behind it
+  { name: 'Ground Sweep', shape: 'circle', warn: 1.5, share: 0.3, r: 5.5, low: true },     // jump
+  { name: 'Lunge', shape: 'line', warn: 1.2, share: 0.28, width: 2.6 },                    // step aside
+  { name: 'Backlash', shape: 'donut', warn: 1.6, share: 0.3, r: 9, inner: 3 },             // stay close
+];
+const keenMove = type => KEEN_MOVES[[...type].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % KEEN_MOVES.length];
 function eliteTick(m, target, dt, world) {
   const p = target.p, dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz) || 1, frozen = m.freezeT > 0;
   m.habitT = (m.habitT ?? 1.5 + Math.random() * 1.5) - dt;
@@ -311,11 +319,11 @@ function eliteTick(m, target, dt, world) {
     if ((cast.t += dt) >= cast.total) { m.fight.casts.length = 0; cast.land(); }
     return true;
   }
-  if (frozen || m.habitT > 0 || d > 12) return false;
+  if (frozen || m.habitT > 0 || d > (m.keen ? 7 : 12)) return false;
   m.turn = (m.turn ?? 0) + 1;
-  const first = (Math.abs(Math.round(m.homeZ / 400)) + m.elite) % ELITE_MOVES.length;
-  const mv = ELITE_MOVES[(first + (m.turn % 2) * 2) % ELITE_MOVES.length];
-  m.habitT = 5 + Math.random() * 2;
+  const first = (Math.abs(Math.round(m.homeZ / 400)) + (m.elite || 0)) % ELITE_MOVES.length;
+  const mv = m.keen ? keenMove(m.type) : ELITE_MOVES[(first + (m.turn % 2) * 2) % ELITE_MOVES.length];
+  m.habitT = (m.keen ? 6.5 : 5) + Math.random() * 2;
   const angle = Math.atan2(dz, dx), soft = m.level <= 8 ? 0.6 : m.level <= 15 ? 0.8 : 1;
   m.face = Math.atan2(dx, dz);
   const c = mv.shape === 'line' ? { shape: 'line', x: m.x, z: m.z, angle, length: Math.min(15, d + 4), width: mv.width }
@@ -359,7 +367,7 @@ function rollRare(m, force) {
 const PACK_TIMES = { first: [60, 120], next: [150, 260], stays: 300 };
 const PACK_BURST = { time: 1.4, radius: 3.5, share: 0.14 };
 const LEADS = Object.keys(RARES).filter(k => RARES[k].lead);
-const ordinary = m => !m.champion && !m.elite && !m.event && !m.summon && !m.def.boss && !m.def.still && !m.rare && m.pack === undefined && m.deadT <= 0 && !m.angry;
+const ordinary = m => !m.champion && !m.elite && !m.keen && !m.event && !m.summon && !m.def.boss && !m.def.still && !m.rare && m.pack === undefined && m.deadT <= 0 && !m.angry;
 
 // Gathers a pack in `zone`, a walk away from `near`. Returns its members, the leader first, or null.
 function formPack(monsters, zone, near, trait = LEADS[Math.random() * LEADS.length | 0]) {

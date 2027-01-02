@@ -842,7 +842,7 @@ function createSpellFx(THREE, scene, assets) {
       });
     }
     else if (kind === 'knife') {
-      const size = hop && aim && !aim.def ? 1.4 : 1;     // on its way home to you it is bigger still
+      const size = hop && aim && !aim.def && !aim.past ? 1.4 : 1;     // on its way home to you it is bigger still
       // no flash at the hand and no blob over you: it starts a step out, and the glow is a rim round the steel
       const way = Math.atan2(to.x - from.x, to.z - from.z), out = { x: from.x + Math.sin(way) * 0.9, y: 1.3, z: from.z + Math.cos(way) * 0.9 };
       fly(hop ? from : out, to, t, g => {
@@ -850,7 +850,7 @@ function createSpellFx(THREE, scene, assets) {
       halo(0xffb52e, 1.15 * size, g);
       const blade = weapon('dagger', 2.3 * size, g);
       return t => { blade.rotation.x = t * 19; };
-    }, { trail: [0xffc94a, 0xffffff, 0xff8a2a], trailSize: 0.7 * size, every: 0.012, arc: hop ? 1.6 : 0.25 });
+    }, { trail: [0xffc94a, 0xffffff, 0xff8a2a], trailSize: 0.7 * size, every: 0.012, arc: aim?.past ? 0.1 : hop ? 1.6 : 0.25 });
       land(0.9);
     }
     else if (kind === 'axe') shoot(g => {

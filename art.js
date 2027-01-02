@@ -246,6 +246,9 @@ function createArt(THREE, scene, assets) {
     2:     { colors: [0xffa63a, 0xf0d050, 0xe0702c], size: 0.3, fall: 0.9, drift: 1.6 },
     3:     { colors: [0xd8d0e8, 0x9a90b0], size: 0.18, fall: 0.25, drift: 1.2 },     // dust over the Castle
     4:     { colors: [0x9a6aff, 0x4ad8c0], size: 0.22, fall: -0.2, drift: 0.5 },     // motes rising in the Depths
+    5:     { colors: [0xf0d090, 0xe0b868], size: 0.14, fall: 0.5, drift: 3.2 },      // blowing sand
+    6:     { colors: [0xc0e070, 0x8ab060], size: 0.2, fall: -0.1, drift: 0.4 },      // midges over the Swamp
+    7:     { colors: [0x80d0ff, 0xff90f0, 0xffffff], size: 0.24, fall: -0.25, drift: 0.3 },
   };
   const speckGeo = new THREE.BufferGeometry(), seeds = [];
   speckGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPECKS * 3), 3));
@@ -313,7 +316,8 @@ function createArt(THREE, scene, assets) {
   // dungeon boss pieces keep colours of their own
   const HIVE_COLORS = { brood: { main: 0xe8900f, trim: 0x2a1c14 }, queen: { main: 0xffc51f, trim: 0x3a2410 },
     frost: { main: 0x6faee0, trim: 0x8a5f2a }, bell: { main: 0xe4f2ff, trim: 0xc8913e },
-    forge: { main: 0xb45c2c, trim: 0x2a2326 }, crown: { main: 0x5a3a9a, trim: 0xe8c25a } };
+    forge: { main: 0xb45c2c, trim: 0x2a2326 }, crown: { main: 0x5a3a9a, trim: 0xe8c25a },
+  abyss: { main: 0x1c2a5a, trim: 0x40e0ff }, sun: { main: 0x1c48b8, trim: 0xffc83a } };
   // Two pairs of clear wings on the back instead of a cloak.
   function royalWings(body) {
     const clear = new THREE.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
@@ -816,7 +820,7 @@ function createArt(THREE, scene, assets) {
     way.position.set(k.x, 1.4 * SIZE, k.z);
     way.onBeforeRender = () => { paint.uniforms.time.value = performance.now() / 1000; };
     add(way);
-    glow(scene, deep ? deep.impact : cold ? 0x6fd8ff : 0xffb52e, 5, k.x, 1.8, k.z + 0.8, 0.35);
+    gates[gates.length - 1].light = glow(scene, deep ? deep.impact : cold ? 0x6fd8ff : 0xffb52e, 5, k.x, 1.8, k.z + 0.8, 0.35);
   }
   // ---- scenery ----
   const sceneryLists = [];   // instanced scenery that lower graphics settings thin out
@@ -900,7 +904,8 @@ function createArt(THREE, scene, assets) {
     for (const { x, z, blossom, biome } of spots) {
       const s = rand(0.85, 1.3), tone = Math.floor(rand(0, 2.99));
       const color = blossom ? [0xf08ab8, 0xffb4d2, 0xe676a8][tone]
-        : [[0x5a9a3a, 0x47863e, 0x79a836], [0x7fa9b0, 0xb4d4da, 0xe8f6ff], [0xcc7426, 0xdc9c30, 0xac4a22], [0x55604a, 0x6a4a52, 0x4a5860], [0x4a3a68, 0x2f4a5a, 0x5a3a52]][biome || 0][tone];
+        : [[0x5a9a3a, 0x47863e, 0x79a836], [0x7fa9b0, 0xb4d4da, 0xe8f6ff], [0xcc7426, 0xdc9c30, 0xac4a22], [0x55604a, 0x6a4a52, 0x4a5860], [0x4a3a68, 0x2f4a5a, 0x5a3a52],
+          [0x8a9a3a, 0x7a8a2a, 0xa8a040], [0x4a5a30, 0x3a4a28, 0x5a6a38], [0x5a6ac0, 0x7a5ab0, 0x4a8ac0]][biome || 0][tone];
       const names = biome === 1 ? ['Pine_1', 'Pine_2', 'Pine_5'] : ['CommonTree_3', 'CommonTree_4', 'CommonTree_5'];
       const name = names[Math.floor(rand(0, 2.99))], key = name + color;
       if (!kinds.has(key)) kinds.set(key, { name, color, places: [] });
@@ -1231,7 +1236,7 @@ function createArt(THREE, scene, assets) {
   }
   function buildArea(area) {
     textures ||= { hive: floorTexture(), meadow: grassTexture(), biomes: [null, snowTexture(), autumnTexture()], road: pathTexture() };
-    const biomeTextures = [textures.meadow, textures.biomes[1], textures.biomes[2], textures.meadow, textures.meadow];
+    const biomeTextures = [textures.meadow, textures.biomes[1], textures.biomes[2], textures.meadow, textures.meadow, textures.biomes[2], textures.meadow, textures.meadow];
     for (const t of area.id === 'belfry' || area.halls ? [] : [area]) {
       const map = textures[t.id] || biomeTextures[t.biome] || textures.meadow;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -1328,23 +1333,24 @@ function createArt(THREE, scene, assets) {
       // broad light and dark patches break up the repeating ground
       const patches = () => Array.from({ length: 170 }, () => ({ x: zone.x + rand(-zone.size, zone.size), z: zone.z + rand(-zone.apothem, zone.apothem),
         s: rand(3, 10), stretch: rand(0.5, 1.2), r: rand(0, 6) })).filter(p => outside(zone, p.x, p.z) < -4);
-      const [dark, light] = [[0x1f4d3a, 0xe8f08a], [0x6a8ac0, 0xffffff], [0x7a5a20, 0xffe9a0], [0x2a3038, 0xa8a8c0], [0x1c1430, 0x8a70b8]][zone.biome];
+      const [dark, light] = [[0x1f4d3a, 0xe8f08a], [0x6a8ac0, 0xffffff], [0x7a5a20, 0xffe9a0], [0x2a3038, 0xa8a8c0], [0x1c1430, 0x8a70b8],
+        [0x9a6a20, 0xfff0b0], [0x1a2410, 0x90a050], [0x18205a, 0x90b0ff]][zone.biome];
       softPatches(patches(), dark, 0.3, 0.012);
       softPatches(patches(), light, 0.22, 0.018);
       // thinned out along with their bushes and rocks on lower graphics settings
       for (const [list, y] of [[bushes, 0.022], [rocks, 0.024]]) {
         sceneryLists.push({ mesh: softPatches(list.map(b => ({ x: b.x, z: b.z, s: b.sx * 1.6 })), 0x14182e, 0.35, y), total: list.length });
       }
-      const snowy = zone.biome === 1, dry = zone.biome === 2, loose = { shadow: false, thin: true };
+      const snowy = zone.biome === 1, dry = zone.biome === 2 || zone.biome === 5, loose = { shadow: false, thin: true };
       const blades = tufts.filter((_, i) => i % (snowy ? 9 : 3) === 0).map(p => ({ x: p.x, z: p.z, r: p.r, sx: p.sx, sy: p.sy }));
-      plant('Grass_Common_Short', blades, { ...loose, tall: 0.5, tint: { solid: [0xffffff, 0xcfe4ff, 0xe8b860, 0x8a8a98, 0x6a5a90][zone.biome] } });
+      plant('Grass_Common_Short', blades, { ...loose, tall: 0.5, tint: { solid: [0xffffff, 0xcfe4ff, 0xe8b860, 0x8a8a98, 0x6a5a90, 0xe8c070, 0x8a9a50, 0x7a90d0][zone.biome] } });
       if (!snowy) {
         const small = (list, s, every = 2) => list.filter((_, i) => i % every === 0).map(p => ({ x: p.x, z: p.z, s }));
         plant('Clover_1', small(flowers[0], 1, 7), { ...loose, wide: 0.7, tint: { plant: dry ? 0xe8b860 : 0xffffff } });
         plant('Flower_4_Single', small(flowers[1], 1), { ...loose, tall: 0.5 });
         plant('Mushroom_Common', small(flowers[2].filter((_, i) => i % 4 === 0), 1), { ...loose, tall: 0.45 });
       }
-      const crown = [0x4f8c3a, 0xd4e8f2, 0xb87c2a, 0x55604a, 0x4a3a68][zone.biome];
+      const crown = [0x4f8c3a, 0xd4e8f2, 0xb87c2a, 0x55604a, 0x4a3a68, 0x9a9440, 0x4a5a30, 0x5a6ac0][zone.biome];
       const shrubs = bushes.map(b => ({ x: b.x, z: b.z, s: b.sx }));
       plant('Bush_Common', shrubs.filter((_, i) => i % 4), { wide: 1.9, thin: true, tint: { crown } });
       plant('Bush_Common_Flowers', shrubs.filter((_, i) => !(i % 4)), { wide: 1.9, thin: true, tint: { crown } });
@@ -1374,7 +1380,7 @@ function createArt(THREE, scene, assets) {
     mesh.material = material;
   }
   function forest(zone, bendIn) {
-    if (zone.biome === 1 || zone.biome === 4) return;
+    if (zone.biome === 1 || zone.biome === 4 || zone.biome === 5 || zone.biome === 7) return;
     const free = (x, z) => outside(zone, x, z) < -2 && !nearLandmark(x, z, 2) && Math.abs(x - bendIn(zone, z)) > 4.2 && !CRYSTALS.some(k => Math.hypot(k.x - x, k.z - z) < 5);
     const spots = forestPlaces(zone, rand, free), dry = zone.biome === 2;
     // big things stand round the edges: nothing stops you walking, so the fighting ground stays clear of them
@@ -1457,12 +1463,12 @@ function createArt(THREE, scene, assets) {
   function growGrass(x, z, time) {
     const t = tiles.find(t => t.id === loaded);
     // none indoors or in the snow; in town it keeps off the streets and floors
-    meadowGrass.visible = !!t && !t.dungeon && (t.biome === 0 || t.biome === 2) && detail > 0;
+    meadowGrass.visible = !!t && !t.dungeon && (t.biome === 0 || t.biome === 2 || t.biome === 6) && detail > 0;
     clouds.value = t?.dungeon ? 0 : 1;
     if (!meadowGrass.visible) return;
-    const u = meadowGrass.material.uniforms, dry = t.biome === 2;
-    u.root.value.setHex(dry ? 0x6a5a22 : 0x2a5a22);
-    u.end.value.setHex(dry ? 0xc8ae54 : 0x70ac42);
+    const u = meadowGrass.material.uniforms, dry = t.biome === 2, bog = t.biome === 6;
+    u.root.value.setHex(dry ? 0x6a5a22 : bog ? 0x2a3a18 : 0x2a5a22);
+    u.end.value.setHex(dry ? 0xc8ae54 : bog ? 0x7a8a3a : 0x70ac42);
     u.middle.value.set(x, z);
     u.zone.value.set(t.x, t.z, t.size, t.apothem);
     u.masked.value = t.id === 'town' ? 1 : 0;
@@ -1489,9 +1495,21 @@ function createArt(THREE, scene, assets) {
         if (between === !!gate.thin) continue;
         gate.thin = between;
         for (const o of parts) {
-          if (!o.material.map) { o.visible = !between; continue; }     // the swirl inside is shared by other doors
+          if (!o.material.map) { o.visible = !between && !gate.shut; continue; }     // the swirl inside is shared by other doors
           Object.assign(o.material, { transparent: between, opacity: between ? 0.25 : 1, depthWrite: !between, needsUpdate: true });
         }
+      }
+    },
+    // The ways home stay hidden until the last boss is dead.
+    exits(monsters) {
+      for (const gate of gates) {
+        if (!gate.k.exit) continue;
+        const shut = !portalOpen(gate.k, monsters);
+        if (shut === gate.shut) continue;
+        gate.shut = shut;
+        gate.thin = false;
+        for (const o of gate.parts) o.visible = !shut;
+        if (gate.light) gate.light.visible = !shut;
       }
     },
     animateWorld(time, focus) {
