@@ -608,7 +608,7 @@ function createArt(THREE, scene, assets) {
   // it winds up, then leap (round blows) or lunge (sweeps and charges) as it lands.
   function strikePose(view, time, m) {
     const data = view.userData, body = data.body;
-    if (!body || !(m.champion || m.elite || m.type === 'soldierbee' || m.def.moves)) return;
+    if (!body || !(m.champion || m.elite || m.type === 'soldierbee' || m.def?.moves)) return;      // a portrait has no monster behind it
     const casts = m.fight?.casts.filter(c => c.shape !== 'pool') || [];
     const next = casts.reduce((a, c) => (!a || c.total - c.t < a.total - a.t ? c : a), null);
     if (casts.length < (data.winding || 0)) { data.hitTime = time; data.hitShape = data.windShape; }
@@ -749,7 +749,7 @@ function createArt(THREE, scene, assets) {
       const x = cellAt(...a).x, z = (cellAt(...a).z + cellAt(...b).z) / 2;
       for (const side of [-7, 7]) lamp(x + side, z + 2.5);
     }
-    for (const boss of Object.values(BOSS_ROOMS)) {
+    for (const boss of Object.values(BOSS_ROOMS).filter(r => Math.abs(r.x - HIVE.x) < 500)) {      // the Hive's own
       for (const [inner, outer, color] of [[12.4, 13, 0x8a5512], [6, 6.4, 0xfff0a8]]) {
         const ring = add(scene, new THREE.RingGeometry(inner, outer, 6), flat(color), boss.x, 0.04, boss.z);
         ring.rotation.x = -Math.PI / 2; ring.castShadow = false;

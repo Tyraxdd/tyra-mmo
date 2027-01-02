@@ -5,7 +5,9 @@ const MOB_RATE = { hp: 1.8, dmg: 1.3 };   // hp: on every monster's health excep
 const MAX_LEVEL = 100;    // the finished game goes to 250; this is what is designed so far
 // The share of an ordinary hit that armor takes off. Past 50 it takes more armor for the same, or nothing would hurt.
 const armorCut = (armor, level) => armor / (armor + 40 + Math.max(0, level - 50) * 0.8);
-const BAG_SIZE = 24;
+const BAG_SIZE = 36;
+// The loot pets that fit the pet slot.
+const COMPANIONS = { slime: { name: 'Little Slime', about: 'Hops after you and gathers your loot.' }, wisp: { name: 'Loot wisp', about: 'A glimmer that gathers your loot.' } };
 // Item types that can drop, and the places you can wear them (some types have two).
 const SLOTS = ['weapon', 'offhand', 'helmet', 'shoulders', 'chest', 'cloak', 'gloves', 'belt', 'pants', 'boots',
   'necklace', 'ring', 'earring', 'trinket'];
@@ -257,9 +259,12 @@ const JUMP_CLEAR = 0.07;   // at take-off and landing your feet are still in rea
 const SPREAD = 0.1;   // hits and heals vary this much either way, on top of the weapon's range
 // What a kill at this level is worth in coins. Prices are multiplied by the same, so coins from low ground go a short way.
 const coinsFor = level => 1 + Math.floor(level / 10);
-const TRAIN_TOTAL = 1600;   // coins to buy every spell rank your class has
+const TRAIN_TOTAL = 800;   // coins to buy every spell rank your class has
 const SIT_REGEN = 0.02;   // share of health and mana that sitting gives back each second
 const MELEE = 4;   // melee reach
+const RESET_WINDOW = 15;   // seconds after a hit in which that enemy dying still resets the spell
+// The fighters' area spells reach a little further with every rank.
+const MELEE_CLASSES = ['paladin', 'warrior', 'rogue', 'enchanter'], AOE_GROWTH = 0.04;
 // How hard each class hits, tuned so they all level at about the same pace; paladin, priest and enchanter a little slower.
 const MIGHT = { wizard: 1.55, hunter: 1.3, warlock: 1.28, rogue: 0.9, warrior: 0.74, paladin: 0.86, priest: 1.0, enchanter: 0.5 };
 // The great spells of each class: a stance and a heavier look of their own. The name is the stance (people.js).
@@ -317,9 +322,10 @@ const MANA_COST = {
 };
 
 const RARITIES = [
-  { id: 'common', chance: 0.72, mult: 1 },
-  { id: 'rare', chance: 0.23, mult: 1.6 },
-  { id: 'epic', chance: 0.05, mult: 2.4 },
+  { id: 'common', chance: 0.8, mult: 1 },
+  { id: 'rare', chance: 0.15, mult: 1.6 },
+  { id: 'epic', chance: 0.045, mult: 2.4 },
+  { id: 'legendary', chance: 0.005, mult: 3.4 },
 ];
 // Stats are small per piece because there are 16 places to wear gear.
 // `main` becomes strength, agility or intellect, whichever the item is made for.
@@ -348,26 +354,26 @@ const ARMOR_TYPES = {
 };
 const OWN_TYPE_CHANCE = 0.7;   // how often a drop is made for your own class
 const UPGRADE_MAX = 5;
-const DROP_CHANCE = 0.15;      // per kill; kept low so good gear is worth trading
+const DROP_CHANCE = 0.11;      // per kill; kept low so good gear is worth trading
 const ARMOR_SLOTS = Object.keys(ARMOR_TYPES.cloth.names);
 
 // What gear is called. Below NAMED_LEVEL it has a plain name (a finer rarity says so); from there on weapons, off-hands
 // and armour carry the name of the finer set that arrives with them (the look changes at the same level, people.js).
 const NAMED_LEVEL = 30;
-const PLAIN_GRADES = { common: '', rare: 'Fine', epic: 'Superior' };
+const PLAIN_GRADES = { common: '', rare: 'Fine', epic: 'Superior', legendary: 'Masterwork' };
 // weapons and off-hands are made for one class; armour goes by its weight, since anyone who can wear it may
 const CLASS_SETS = { paladin: 'Dawnwarden', wizard: 'Starweaver', priest: 'Lightsworn', warrior: 'Ironblood', rogue: 'Nightstalker', warlock: 'Voidbound', enchanter: 'Jadewind', hunter: 'Wildwood' };
 const WEIGHT_SETS = { cloth: 'Moonweave', leather: 'Wildstalker', mail: 'Stormlink', plate: 'Wardforged' };
 const CLOAK_SET = "Wayfarer's";
 const PREFIXES = {
-  common: ['Worn', 'Plain', 'Sturdy'], rare: ['Gleaming', 'Runed', 'Keen'], epic: ['Starfall', 'Elder', 'Sunforged'],
+  common: ['Worn', 'Plain', 'Sturdy'], rare: ['Gleaming', 'Runed', 'Keen'], epic: ['Starfall', 'Elder', 'Sunforged'], legendary: ['Mythic', 'Ancient', 'Heavenly'],
 };
 const BONUS_STATS = { main: 1, stamina: 1, luck: 1, armor: 1, haste: 1, speed: 1 };
 // Every hunting ground has its own set of gear: its name on it, a lean towards one stat,
 // and jewellery that adds a rank to particular spells. To get a zone's piece you farm that zone.
 const ZONE_LEANS = ['stamina', 'luck', 'haste', 'speed', 'armor', 'main'];
 const JEWELLERY = ['necklace', 'ring', 'earring'];     // the only places "+1 to a spell" can turn up
-const SPELL_PLUS_CHANCE = { common: 0.3, rare: 1, epic: 1 };
+const SPELL_PLUS_CHANCE = { common: 0.3, rare: 1, epic: 1, legendary: 1 };
 // Dungeon creatures drop nothing; each boss drops one of its own pieces, which look the part.
 // `{weapon}` and `{offhand}` become the looter's kinds. A `personal` boss drops for every player in the group, each made for
 // their class, and only they can see or pick up their own. An `always` piece drops on every kill, on top of one of the others.
@@ -382,49 +388,49 @@ const BOSS_LOOT = {
     { slot: 'helmet', name: 'Crown of the Hive Queen' },
     { slot: 'cloak', name: "The Queen's Wings" },
   ] },
-  keeper: { rarity: 'rare', skin: 'frost', items: [
-    { slot: 'weapon', name: "Frostkeeper's Lantern {weapon}" },
+  keeper: { rarity: 'rare', skin: 'frost', personal: true, items: [
+    { slot: 'weapon', name: "Frostkeeper's Lantern {weapon}", always: true },
     { slot: 'cloak', name: "Frostkeeper's Pelt Cloak" },
     { slot: 'gloves', name: "Frostkeeper's Mitts" },
   ] },
-  warden: { rarity: 'rare', skin: 'frost', items: [
-    { slot: 'offhand', name: "The Warden's Frostbound {offhand}" },
+  warden: { rarity: 'rare', skin: 'frost', personal: true, items: [
+    { slot: 'offhand', name: "The Warden's Frostbound {offhand}", always: true },
     { slot: 'shoulders', name: "The Warden's Chain Pauldrons" },
     { slot: 'chest', name: "The Warden's Shackled Mail" },
     { slot: 'belt', name: "The Warden's Chainbelt" },
   ] },
-  smith: { rarity: 'rare', skin: 'forge', items: [
-    { slot: 'weapon', name: "Brakk's Forgebound {weapon}" },
+  smith: { rarity: 'rare', skin: 'forge', personal: true, items: [
+    { slot: 'weapon', name: "Brakk's Forgebound {weapon}", always: true },
     { slot: 'gloves', name: "Brakk's Hammer Mitts" },
     { slot: 'belt', name: "Brakk's Tool Belt" },
   ] },
-  furnace: { rarity: 'rare', skin: 'forge', items: [
-    { slot: 'offhand', name: 'Heartfire {offhand}' },
+  furnace: { rarity: 'rare', skin: 'forge', personal: true, items: [
+    { slot: 'offhand', name: 'Heartfire {offhand}', always: true },
     { slot: 'chest', name: 'Furnaceplate Vest' },
     { slot: 'shoulders', name: 'Furnaceplate Pauldrons' },
   ] },
-  magnate: { rarity: 'epic', skin: 'forge', items: [
-    { slot: 'weapon', name: "The Magnate's Gilded {weapon}" },
+  magnate: { rarity: 'epic', skin: 'forge', personal: true, items: [
+    { slot: 'weapon', name: "The Magnate's Gilded {weapon}", always: true },
     { slot: 'helmet', name: "The Magnate's Top Plate" },
     { slot: 'ring', name: "The Magnate's Signet" },
   ] },
-  choir: { rarity: 'rare', skin: 'crown', items: [
-    { slot: 'weapon', name: "Choirmother's {weapon}" },
+  choir: { rarity: 'rare', skin: 'crown', personal: true, items: [
+    { slot: 'weapon', name: "Choirmother's {weapon}", always: true },
     { slot: 'cloak', name: "Choirmother's Veil" },
     { slot: 'necklace', name: "Choirmother's Chime" },
   ] },
-  confessor: { rarity: 'rare', skin: 'crown', items: [
-    { slot: 'offhand', name: "The Confessor's {offhand}" },
+  confessor: { rarity: 'rare', skin: 'crown', personal: true, items: [
+    { slot: 'offhand', name: "The Confessor's {offhand}", always: true },
     { slot: 'shoulders', name: "The Confessor's Mantle" },
     { slot: 'belt', name: "The Confessor's Cord" },
   ] },
-  saint: { rarity: 'epic', skin: 'crown', items: [
-    { slot: 'weapon', name: "The Hollow Saint's {weapon}" },
+  saint: { rarity: 'epic', skin: 'crown', personal: true, items: [
+    { slot: 'weapon', name: "The Hollow Saint's {weapon}", always: true },
     { slot: 'helmet', name: 'Halo of the Hollow Saint' },
     { slot: 'chest', name: 'Vestment of the Hollow Saint' },
   ] },
-  wraith: { rarity: 'epic', skin: 'bell', items: [
-    { slot: 'weapon', name: "The Bellringer's {weapon}" },
+  wraith: { rarity: 'epic', skin: 'bell', personal: true, items: [
+    { slot: 'weapon', name: "The Bellringer's {weapon}", always: true },
     { slot: 'helmet', name: 'Crown of the Silent Bell' },
     { slot: 'necklace', name: "The Wraith's Chime" },
   ] },

@@ -195,7 +195,7 @@ for (const [classId, id, name, kind, level, cd, range, base, perRank, icon, mana
   ['warrior', 'leapquake', 'Crimson Spin', 'aoe', 22, 16, 0, 2.4, 0.45, '🌪️', 35, 0, 'A wild spin that heals you.', { radius: 5, leech: 0.08, spin: true }],
   ['warrior', 'laststand', 'Last Stand', 'buff', 12, 45, 0, 0, 0, '🚩', 20, 0, 'Much more health and armor for 12s.', { dur: 12, buff: { hp: 30, armor: 30 } }],
   ['rogue', 'shadowstrike', 'Shadow Strike', 'damage', 12, 8, 2.8, 3.4, 0.63, '🌘', 20, 0, 'Hits much harder from stealth.', { ambush: 2.5 }],
-  ['rogue', 'plague', 'Toxic Burst', 'aoe', 22, 14, 0, 0.3, 0.06, '☠️', 30, 0, 'Poisons everything around you.', { radius: 5, poison: 0.3 }],
+  ['rogue', 'plague', 'Toxic Burst', 'aoe', 22, 1.5, 0, 0.6, 0.12, '☠️', 30, 0, 'Poisons everything around you.', { radius: 5, poison: 0.3 }],
   ['rogue', 'flurry', 'Whirling Daggers', 'aoe', 22, 9, 0, 3.8, 0.76, '🌪️', 30, 0, 'A dance of blades.', { radius: 4, spin: true }],
   ['warlock', 'voidbolt', 'Void Lance', 'damage', 12, 8, 12, 2.8, 0.5, '🌌', 28, 0, 'An instant lance of shadow.'],
   ['warlock', 'conflagrate', 'Ignition', 'damage', 12, 9, 12, 3, 0.55, '☄️', 28, 0, 'An instant burst of fire.'],

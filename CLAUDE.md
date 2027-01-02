@@ -55,8 +55,8 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Casters (2027-01-01): the staff is worn on the back and spells are cast with bare hands (each caster class has its own gesture);
   Z draws or puts away the staff. Off-hands hang on the belt, except rogue weapons and the paladin shield.
 - Loading screens (`loading.js`) are pictures made from the game's own models showing that zone's creatures.
-- Parties (`party.js`, P): up to four, invited by player ID or name. Character names are unique. A world boss needs two or more
-  (or ten levels over it), and only one is alive at a time.
+- Parties (`party.js`, P): up to four, invited by player ID or name. Character names are unique. A world boss can be killed alone by a geared player (full damage, no scaling down)
+  and only one is alive at a time.
 - Online play (2027-01-01): `server/` runs the rules (Node), the game connects with `?online` (`net.js`). The repo is public;
   friends run `TyraMMO-Setup.exe` (`launcher/`), which always downloads the latest `main`, so never commit secrets.
   Accounts are email and password (`server/accounts.js`). Client and server must be the same version, so restart the server after each push. The host
@@ -111,3 +111,13 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   changes, change its text there.
 - Talent points: two every three levels (`talentPoints` in `data.js`), 66 at level 100: one tree of 44 to its last
   talent and half of another. Keep every tree at 44. Raising `TALENT_PLAN` hands all characters their points back once.
+- Every dungeon boss is `personal`: each player gets their own pieces. The first `always` piece of each is that dungeon's own
+  weapon or off-hand, and it drops on every kill.
+- Every world drop rolls the same odds (`RARITIES`): 80% common (grey), 15% rare, 4.5% epic, 0.5% legendary, and belongs
+  to one player (`only`). In a party the players roll for it in the open (`rollFor` in `sim.js`).
+- Loot pets (`COMPANIONS`, pet slot in the inventory): everyone has the little slime, the wisp is earned. `c.petSkip` and
+  `c.autoScrap` are rarity filters; dungeon boss pieces are never auto-scrapped. Hired bots have no pet.
+- The server saves where you stand (`sim.spot`, `sim.resume`); a spot inside a dungeon puts you at its door.
+- Damage over time can crit (`tickHit`), and stealth never clears debuffs. Melee classes' area spells grow with rank
+  (`AOE_GROWTH`). A monster holds its facing while a marked attack winds up (`holdPose`).
+- A kill reward on a spell (reset, refund) uses `x.onKill`: it counts if anything finishes that enemy within `RESET_WINDOW`.

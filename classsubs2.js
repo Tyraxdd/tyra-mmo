@@ -51,7 +51,7 @@
     for (const m of x.line(x.p, to, 1.4)) x.dmg(m, x.blow * 0.5); } });
   const splits = (id, name, desc, n = 2, share = 0.35) => S(id, name, desc, { land: (x, at) => { if (once(x, id)) for (const m of x.others(at, 9, n)) x.bolt(at, m, 0.25, () => x.dmg(m, x.blow * share)); } });
   const stacking = (id, name, desc, per, most) => S(id, name, desc, { bonus: (x, m) => Math.min(most, x.stacked(m, 'combo')) * per, hit: (x, m) => x.stack(m, 'combo', 12) });
-  const killsReady = (id, name, desc, share = 0) => S(id, name, desc, { hit: (x, m) => { if (m.hp <= 0) x.refund(share); } });
+  const killsReady = (id, name, desc, share = 0) => S(id, name, desc, { hit: (x, m) => x.onKill(m, () => x.refund(share)) });
   const perFoe = (id, name, desc, tag, secs, stat, each, most) => S(id, name, desc, { land: (x, at, hits) => { if (hits.length) x.buff(x.me, tag, secs, { [stat]: Math.min(most, each * hits.length) }); } });
   const shieldFor = (id, name, desc, each) => S(id, name, desc, { land: (x, at, hits) => { if (hits.length) x.shield(x.me, Math.max(x.p.shield, 0) + x.maxHp * Math.min(0.35, hits.length * each)); } });
   const deathBlast = (id, name, desc, marked = () => true, share = 0.55, secs = 8) => S(id, name, desc, { hit: (x, m) => { if (marked(x, m)) x.onDeath(m, x.id + id, () => x.burst(m, 3.5, x.blow * share), secs); } });
@@ -587,7 +587,7 @@
       explode('heaven', 'Heaven Splitter', 'Explodes on impact: 35% damage within 3.5m.'),
       second('twice', 'Twice Risen', 0.45, 'A second strike follows for 45% damage.'),
       executes('ascension', 'Ascension', '60% more damage below 35% health.', 0.35, 0.6),
-      S('enlightenment', 'Enlightenment', 'A kill restores 15% mana and halves its wait.', { hit: (x, m) => { if (m.hp <= 0) { x.mana(15); x.refund(0.5); } } }),
+      S('enlightenment', 'Enlightenment', 'A kill restores 15% mana and halves its wait.', { hit: (x, m) => x.onKill(m, () => { x.mana(15); x.refund(0.5); }) }),
       S('lone', 'Lone Peak', '50% more damage if no other enemy is within 5m of the target.', { bonus: (x, m) => alone(x, m) ? 0.5 : 0 }),
     ],
     // ------------------------------------------------------------------ hunter

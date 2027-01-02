@@ -33,7 +33,7 @@ function save() {
   // one that cannot be written just now must not keep the others from being saved; it is tried again next time
   for (const account of accounts.all()) try { accounts.write(account); } catch (e) { console.error(`Could not save ${account.id}:`, e.message); }
 }
-const keep = client => { if (client.sim) client.account.slots[client.slot] = client.sim.character; };
+const keep = client => { if (client.sim) client.account.slots[client.slot] = Object.assign(client.sim.character, { spot: client.sim.spot() }); };
 const everyCharacter = () => accounts.all().flatMap(a => a.slots.filter(Boolean));
 // ---- the world ----
 const world = { members: [], drops: [], nextDropId: 1 };
@@ -234,6 +234,7 @@ function enter(client, slot) {
   client.sim = createSim(saved, world, client.party);
   client.pid = nextPid++;
   client.sim.remoteControl();
+  client.sim.resume(saved.spot);      // where you were when you left, or when the server went down
   Object.assign(client, { epoch: 1, allow: 1, at: { x: client.sim.player.x, z: client.sim.player.z }, said: [] });
   writer.players.set(client.sim.player, client.pid);
   Object.assign(client, { seen: new Map(), sent: {}, ticks: 0, travelT: 0, wantsBots: false, invite: null, trade: null, tradeAsk: null });
@@ -282,7 +283,7 @@ const COMMANDS = {
   cast: ['slot', 'early', 'spot', 'spot'], moveTo: ['number', 'number'], dodge: [], nextTarget: [], interact: [], enterDungeon: ['flag'],
   sit: [], jump: [], usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'], addAttr: ['word', 'number'], resetAttrs: [],
   swapSlots: ['slot', 'slot'], placeSkill: ['slot', 'word'], clearSlot: ['slot'], equip: ['id', 'maybe'], arrange: ['id', 'number'], unequip: ['word'], discard: ['id'],
-  salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setTitle: ['maybe'], teleport: ['word'], exitDungeon: [],
+  salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setCompanion: ['word'], setFilter: ['word', 'word'], setTitle: ['maybe'], teleport: ['word'], exitDungeon: [],
 };
 function command(client, name, args) {
   const sim = client.sim, p = sim.player;

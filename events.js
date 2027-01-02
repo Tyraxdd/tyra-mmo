@@ -7,8 +7,8 @@ const HORDE_SIZE = 18;
 // The first grounds are for levelling in peace: no hordes or world bosses march into them.
 const PEACEFUL_ZONES = 5;
 const peaceful = zone => ZONE_NAMES.indexOf(TILES.find(t => t.id === zone)?.name) < PEACEFUL_ZONES;
-// A world boss is a fight for two or more. Alone, you barely scratch it, unless you are far stronger than it.
-const BOSS_PARTY = 2, BOSS_OVERLEVEL = 10, BOSS_ALONE = 0.1;
+// A world boss takes every blow in full, however few are fighting it: a long, hard fight alone, quicker in a party.
+const BOSS_TOUGH = 16;     // its health, in ordinary champions
 // One world boss for each ground: its name, the creature it is an enormous one of, and its third move.
 const WORLD_BOSSES = [
   ['The Mountain Jelly', 'dewjelly', 'ring'], ['Old Man Twig', 'twigling', 'cone'], ['Mossback', 'stag', 'charge'],
@@ -33,7 +33,7 @@ ZONE_NAMES.forEach((name, n) => {
   CHAMPION_MOVES[boss] = [move('slam', 'Earthshaker', { r: 8 }), move('drops', 'Sky Fall', { count: 6, r: 3 }), THIRD_MOVE[third]];
   // they wait out of sight until their day comes
   for (let i = 0; i < HORDE_SIZE; i++) SPAWNS.push([ZONE_MOBS[n][i % 3], level, 0, tile.z, { event: 'horde', zone: tile.id, deadT: Infinity }]);
-  SPAWNS.push([type, hi, 0, tile.z, { event: 'boss', zone: tile.id, champion: boss, tough: 8, deadT: Infinity }]);
+  SPAWNS.push([type, hi, 0, tile.z, { event: 'boss', zone: tile.id, champion: boss, tough: BOSS_TOUGH, deadT: Infinity }]);
 });
 
 const between2 = ([lo, hi]) => lo + Math.random() * (hi - lo);

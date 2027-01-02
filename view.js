@@ -185,7 +185,7 @@ const store = (key, value) => {
   const views = [];              // one per monster
   const lootViews = new Map();   // drop id -> { model, label }
   const effects = [];
-  const RARITY_COLOR = { common: 0xe8e2d0, rare: 0x4fa8ff, epic: 0xc86bff };
+  const RARITY_COLOR = { common: 0xb4b4b4, rare: 0x4fa8ff, epic: 0xc86bff, legendary: 0xff9a2e };
 
   // an effect stays on the layer it was started on, whatever it builds later
   const addEffect = (life, update, remove) => {
@@ -1251,7 +1251,7 @@ const store = (key, value) => {
       const wears = bot.classId + JSON.stringify(Object.values(bot.sim.character.equip).map(i => i.id + ':' + i.name));
       if (v && v.wears !== wears) { scene.remove(v.model); v.plate.remove(); v = null; }
       if (!v) {
-        v = { model: art.makeHero(bot.classId, wornBy(bot.sim.character), bot.sim.character.look), plate: element('plate'), x: p.x, z: p.z, wears };
+        v = { model: art.makeHero(bot.classId, wornBy(bot.sim.character), bot.sim.character.look), plate: element('plate ally'), x: p.x, z: p.z, wears };
         v.plate.innerHTML = '<span></span><div><b style="background:#5ad06a"></b></div>';
         v.plate.firstChild.textContent = bot.name;
         v.plate.firstChild.style.color = bot.mate === false ? '#fff' : '#9fe8ff';
@@ -1490,27 +1490,48 @@ const store = (key, value) => {
     });
   }
   function clearViews() {
-    if (lootWisp) { scene.remove(lootWisp); lootWisp = null; }
+    for (const player of [...lootPets.keys()]) dropLootPet(player);
     myTitle?.remove(); myTitle = null;
     for (const v of views) if (v) { scene.remove(v); v.userData.plate.remove(); }
     views.length = 0;
     for (const [id, v] of lootViews) removeLoot(id, v);
   }
 
-  // The loot wisp at your heels, and the title over your head.
-  let lootWisp = null, myTitle = null;
+  // Everyone's loot pet at their heels, and the title over your head.
+  const lootPets = new Map();    // player -> the model following them
+  let myTitle = null;
+  function dropLootPet(player) {
+    const pet = lootPets.get(player);
+    if (!pet) return;
+    pet.removeFromParent();
+    lootPets.delete(player);
+  }
+  function makeLootPet(kind) {
+    const look = kind === 'wisp' ? { type: 'glimmer', def: { ...MONSTERS.glimmer, size: 0.5, color: 0xffd766 }, ranged: true }
+      : { type: 'dewjelly', def: { ...MONSTERS.dewjelly, size: 0.42, color: 0x7fe07a } };
+    const model = art.makeMonster({ id: 6, ...look });
+    model.traverse(o => { o.raycast = () => {}; });
+    model.userData.kind = kind;
+    return model;
+  }
   function syncFollowers(time) {
-    const p = sim.player, at = !watch.on && p.loot;
-    if (at) {
-      if (!lootWisp) {
-        lootWisp = art.makeMonster({ id: 6, type: 'glimmer', def: { ...MONSTERS.glimmer, size: 0.5, color: 0xffd766 }, ranged: true });
-        lootWisp.traverse(o => { o.raycast = () => {}; });
+    const p = sim.player, owners = watch.on ? [] : [p, ...(group?.bots || []).map(b => b.sim.player)];
+    for (const player of lootPets.keys()) if (!owners.includes(player) || !player.loot) dropLootPet(player);
+    for (const player of owners) {
+      const at = player.loot;
+      if (!at) continue;
+      if (lootPets.get(player)?.userData.kind !== at.kind) dropLootPet(player);
+      let pet = lootPets.get(player);
+      if (!pet) {
+        pet = makeLootPet(at.kind);
+        (player === p ? scene : others).add(pet);
+        lootPets.set(player, pet);
       }
-      lootWisp.position.set(at.x, 0.5 + Math.sin(time * 3) * 0.12, at.z);
-      lootWisp.rotation.y = at.face || 0;
-      art.animateMonster(lootWisp, time, false, {});
+      const moving = Math.hypot(at.x - pet.position.x, at.z - pet.position.z) > 0.02;
+      pet.position.set(at.x, at.kind === 'wisp' ? 0.5 + Math.sin(time * 3) * 0.12 : moving ? Math.abs(Math.sin(time * 9)) * 0.25 : 0, at.z);
+      pet.rotation.y = at.face || 0;
+      art.animateMonster(pet, time, moving, {});
     }
-    if (lootWisp) lootWisp.visible = !!at;
     const name = watch.on ? '' : titleName(sim.character);
     if (name && !myTitle) { myTitle = element('plate'); myTitle.classList.add('mine'); }
     if (!myTitle) return;

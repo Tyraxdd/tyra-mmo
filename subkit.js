@@ -81,6 +81,8 @@ function subKit(d, cast) {
     },
     purge(m) { m.shell = 0; m.mendT = 8; if (m.fight) m.fight.shield = false; },
     casting: m => !!m.fight?.casts.length,
+    // for a kill reward: counts even if something else finishes the enemy off after this spell hit it
+    onKill: (m, fn) => x.onDeath(m, 'reset:' + id + ':' + d.name(), fn, RESET_WINDOW),
     onDeath: (m, key, fn, secs = 8) => { if (m.deadT > 0) fn(); else (m.deaths ||= new Map()).set(key, { fn, until: d.clock() + secs }); },
     drag: (m, to, most) => d.drag(m, to, most),
     shove(m, from, to, far) {    // away from `from`, in the direction of `to`

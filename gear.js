@@ -2,7 +2,7 @@
 // looks, on a tile in its rarity colour. Tiles are drawn by spellicons.js.
 'use strict';
 
-const GEAR_GEMS = { common: '#e8e2d0', rare: '#4fa8ff', epic: '#d07bff' };
+const GEAR_GEMS = { common: '#b4b4b4', rare: '#4fa8ff', epic: '#d07bff', legendary: '#ff9a2e' };
 // [main, shade, trim] for each of the three looks
 const GEAR_COLORS = {
   cloth:   [['#6a5acd', '#48399a', '#ffd45c'], ['#c4485a', '#8e2c40', '#f2dfae'], ['#2f9c8c', '#1f6c66', '#dff6ff']],
@@ -45,7 +45,7 @@ const HIVE_ART = { brood: ['#e8900f', '#2a1c14', '#ffd34a'], queen: ['#ffc51f', 
   frost: ['#6faee0', '#1c3350', '#e0a85a'], bell: ['#cfe8ff', '#5a6a9c', '#f0c060'],
   forge: ['#d8742c', '#2a2326', '#ffc43a'], crown: ['#7a4ac8', '#2a1e4a', '#f0d080'] };
 // tile colours by rarity: [centre, edge, frame]
-const GEAR_TILES = { common: ['#5c564a', '#1a1816', '#b8b0a0'], rare: ['#2a5c9e', '#081630', '#4fa8ff'], epic: ['#6a329c', '#1a0a30', '#d07bff'], hive: ['#9c6c10', '#2a1a04', '#ffd34a'], frost: ['#2c6a8c', '#0a1c2c', '#9fe4ff'], bell: ['#4a5a9c', '#121830', '#f0d080'], forge: ['#8a3c14', '#200c04', '#ffb040'], crown: ['#54308c', '#160a2c', '#f0d080'] };
+const GEAR_TILES = { common: ['#55575a', '#17181a', '#a8aaae'], rare: ['#2a5c9e', '#081630', '#4fa8ff'], epic: ['#6a329c', '#1a0a30', '#d07bff'], legendary: ['#b0560c', '#301404', '#ff9a2e'], hive: ['#9c6c10', '#2a1a04', '#ffd34a'], frost: ['#2c6a8c', '#0a1c2c', '#9fe4ff'], bell: ['#4a5a9c', '#121830', '#f0d080'], forge: ['#8a3c14', '#200c04', '#ffb040'], crown: ['#54308c', '#160a2c', '#f0d080'] };
 
 function gearIcon(slot, item, classId) {
   const forClass = item?.forClass || classId;

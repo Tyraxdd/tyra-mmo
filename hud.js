@@ -266,7 +266,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     };
   }
 
-  let marked = null, sure = false;    // bag items ticked for breaking down together (null: not choosing)
+  let openFilter = null;     // which of the pet and scrap filters is showing
+let marked = null, sure = false;    // bag items ticked for breaking down together (null: not choosing)
   // Buttons under the bag. Finer or upgraded pieces ask once more: there is no getting them back.
   function scrapBar(el, sim) {
     const c = sim.character, row = element('scrapbar', el);
@@ -386,6 +387,29 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     dropZone(middle, d => { if (d.from === 'bag') sim.equip(d.id); });     // onto your own figure: wear it
     column(DOLL_RIGHT);
 
+    // the pet slot: press it to change who follows you and gathers your loot
+    const petRow = element('petslot', el), kind = sim.companion(), pet = COMPANIONS[kind];
+    const choices = ['slime', ...(sim.petUnlocked() ? ['wisp'] : []), 'none'];
+    const slot = button(petRow, '', () => sim.setCompanion(choices[(choices.indexOf(kind) + 1) % choices.length]));
+    slot.className = 'cell' + (pet ? ' has common' : ' empty');
+    slot.innerHTML = `<i class="pet ${kind}"></i>`;
+    tips.attach(slot, () => `<b>${pet ? pet.name : 'No pet'}</b><div class="dim">${pet ? pet.about : 'Nobody gathers your loot.'} Press to change.</div>`);
+    element('dim', petRow).textContent = 'Pet: ' + (pet ? pet.name : 'none');
+    // the two rarity filters, each opening its row of four
+    for (const [which, label] of [['pet', 'Pet picks up'], ['scrap', 'Auto scrap']]) {
+      const b = button(petRow, label, () => { openFilter = openFilter === which ? null : which; refresh(); });
+      b.className = 'filterbtn' + (openFilter === which ? ' open' : '');
+    }
+    if (openFilter) {
+      const row = element('filters', el), scrap = openFilter === 'scrap';
+      element('dim', row).textContent = scrap ? 'Break these into scrap as they are picked up:' : 'Your pet picks up:';
+      for (const { id } of RARITIES) {
+        const on = scrap ? !!c.autoScrap?.includes(id) : !c.petSkip?.includes(id);
+        const b = button(row, id[0].toUpperCase() + id.slice(1), () => sim.setFilter(openFilter, id));
+        b.className = id + (on ? ' on' : '');
+      }
+      if (scrap) element('dim', row).textContent = 'Dungeon boss pieces are always kept.';
+    }
     element('section', el).textContent = `Bag ${c.bag.length}/${BAG_SIZE}  ·  ${c.coins} coins  ·  ${c.scrap} scrap`;
     scrapBar(el, sim);     // above the bag, clear of the item box pinned below
     const bag = element('grid', el);

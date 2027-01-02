@@ -85,6 +85,10 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
     return mesh;
   }
 
+  // the Belfry's own halls and walls: the later dungeons add theirs to the same lists
+  const HALLS = ['keeper', 'warden', 'wraith'].map(id => [id, BELL_ROOMS[id]]);
+  const WALLS = BELFRY_WALLS.filter(([x]) => Math.abs(x - X) < 500);
+
   // ---- the chasm ----
   const abyss = add(scene, new THREE.CircleGeometry(520, 48), flat(0x081326), X, -46, 0);
   abyss.rotation.x = -Math.PI / 2; abyss.castShadow = false;
@@ -148,7 +152,7 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
     scene.add(model);
   };
   const rubble = [];      // the part of the Bell Vault that can fall
-  for (const [id, room] of Object.entries(BELL_ROOMS)) {
+  for (const [id, room] of HALLS) {
     const map = floor(id === 'keeper' ? COURT : id === 'warden' ? GAOL : VAULT, motifs[id]);
     const whole = room.r + 1.6, falls = id === 'wraith', core = falls ? 23 : whole;
     scene.add(disc(0.01, core, whole, map, room.x, room.z, 0));
@@ -176,10 +180,10 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
   }
 
   // along every edge you cannot pass: low on the side the camera looks over, tall on the far side
-  for (const [x1, z1, x2, z2] of BELFRY_WALLS) {
+  for (const [x1, z1, x2, z2] of WALLS) {
     const length = Math.hypot(x2 - x1, z2 - z1), count = Math.ceil(length / 1.8);
     const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
-    const room = Object.values(BELL_ROOMS).find(r => Math.abs(Math.hypot(mx - r.x, mz - r.z) - r.r) < 1.5);
+    const room = HALLS.map(h => h[1]).find(r => Math.abs(Math.hypot(mx - r.x, mz - r.z) - r.r) < 1.5);
     const back = room && mz < room.z - 10;
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) / count, x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
@@ -223,7 +227,7 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
   }
 
   // great pillars at every doorway
-  for (const room of Object.values(BELL_ROOMS)) {
+  for (const [, room] of HALLS) {
     for (const side of [1, -1]) {
       if (room === BELL_ROOMS.wraith && side < 0) continue;
       for (const x of [-DOOR_HALF - 2.4, DOOR_HALF + 2.4]) {

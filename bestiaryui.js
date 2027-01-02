@@ -108,7 +108,7 @@ function createBestiaryUi({ getSim, shot }) {
   }
 
   function rewards(el, sim) {
-    const box = make('div', 'bookpane', el), c = sim.character, got = petProgress(c), pet = bestiaryOf(c).pet;
+    const box = make('div', 'bookpane', el), c = sim.character, got = petProgress(c), pet = c.companion === 'wisp';
     const wisp = make('div', 'reward' + (sim.petUnlocked() ? ' got' : ''), box), words = make('div', '', wisp);
     make('b', '', words, 'Loot wisp');
     make('small', '', words, sim.petUnlocked() ? 'It fetches the loot lying near you.' : `Fill ${LOOT_PET_NEED} creature pages to 100 kills. ${got} / ${LOOT_PET_NEED}`);

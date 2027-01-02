@@ -124,6 +124,7 @@ const GAZE = { warn: 2.4, time: 13, turn: 0.42, length: 31, width: 2.6, damage: 
 const SHACKLES = { time: 7, apart: 20, damage: 0.6 };
 const TOMB = { time: 13 };
 const ANVILS = { warn: 6, radius: 4.5, spread: 19, each: 0.22, damage: 0.12 };
+const BELL_TOLL_SPEED = 7.5;     // the Wraith's own rings roll slower than those of the later dungeons
 const TOLLS = { rings: 4, apart: 2.4, speed: 11, gap: 1.1, damage: 0.35, reach: 40 };
 const ECHOES = { time: 22, damage: 0.75 };
 // The floor slam of the later dungeons: waves along the ground with a pause between them, each to be jumped.
@@ -244,7 +245,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
       b.rings--; b.wait = TOLLS.apart;
       // each gap a short walk on from the last
       b.gapAt = (b.gapAt ?? Math.random() * TAU) + (Math.random() < 0.5 ? -1 : 1) * 1.1;
-      f.tolls.push({ x: room.x, z: room.z, d: 0, speed: TOLLS.speed, gapAt: b.gapAt, gap: TOLLS.gap, reach: TOLLS.reach, hit: new Set() });
+      f.tolls.push({ x: room.x, z: room.z, d: 0, speed: kind === 'wraith' ? BELL_TOLL_SPEED : TOLLS.speed, gapAt: b.gapAt, gap: TOLLS.gap, reach: TOLLS.reach, hit: new Set() });
     }
     // the patterns only the later dungeons have, a wave at a time
     if (DEEP_WAVES[b.name] && (b.wait -= dt) <= 0 && b.waves > 0) {

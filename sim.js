@@ -336,6 +336,23 @@ function createSim(character, world = null, group = null) {
     for (const m of monsters) m.threat?.delete(me);
     startTravel(out.to, out.at);
   }
+  // Where you are, to be put back there next time. The fallen start again in town.
+  function spot() {
+    if (p.deadT > 0) return null;
+    const at = p.travel || p;
+    return { x: Math.round(at.x * 10) / 10, z: Math.round(at.z * 10) / 10 };
+  }
+  // Back to a saved spot, with a few safe seconds to look around. A dungeon has started over since, so it is its door.
+  function resume(saved) {
+    if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.z)) return;
+    const tile = tileAt(saved.x, saved.z);
+    if (!tile) return;
+    const door = DUNGEONS[tile.id] && PORTALS.find(k => k.to === tile.id);
+    const at = door ? door.at : saved;
+    p.travel = { to: tile.id, x: at.x, z: at.z };
+    arrive();
+    p.safe = 3;
+  }
   // Gone from the world: nothing keeps chasing or counting you.
   function leave() {
     const at = present.indexOf(me);
@@ -491,14 +508,13 @@ function createSim(character, world = null, group = null) {
     }
   }
   // You slipped out of sight: whatever was going for you loses you and stands right there, as hurt as it was, for as
-  // long as you stay hidden, with nothing of yours still eating at it. Anything after somebody else carries on.
+  // long as you stay hidden, and what you left on it keeps eating at it. Anything after somebody else carries on.
   function vanish() {
     p.hid = true;
     p.combatT = 0;
     for (const m of monsters) {
       m.threat?.delete(me);
       if (!m.angry || m.after !== me) continue;
-      for (const dot of ['poison', 'burn', 'bleed']) if (!m[dot + 'By'] || m[dot + 'By'] === me) m[dot + 'T'] = 0;
       Object.assign(m, { angry: false, taunt: false, tauntT: 0, after: null, dash: null, stroll: null, hidBy: me });
     }
   }
@@ -510,17 +526,6 @@ function createSim(character, world = null, group = null) {
     emit('float', { x: p.x, z: p.z, text: '+' + gained, color: '#7dff8a' });
   }
 
-  // A world boss shrugs off most of what one fighter does. Anyone standing with you counts.
-  let warnedAlone = -9;
-  function tooFew(m) {
-    if (m.event !== 'boss' || c.level >= m.level + BOSS_OVERLEVEL) return false;
-    if (standing().filter(a => a.area() === m.area && dist(a.p, m) < 30).length >= BOSS_PARTY) return false;
-    if (shared.clock - warnedAlone > 3) {
-      warnedAlone = shared.clock;
-      emit('float', { x: m.x, z: m.z, text: 'Too strong for one: bring a party', color: '#ff9a8c' });
-    }
-    return true;
-  }
   let warnedStone = -9, sharing = false;
   function hurtMonster(m, amount, crit) {
     if (m.deadT > 0) return 0;
@@ -530,7 +535,7 @@ function createSim(character, world = null, group = null) {
       warnedStone = shared.clock;
       emit('float', { x: m.x, z: m.z, text: 'Shielded: beat its pack first', color: '#ff9a8c' });
     }
-    const dmg = Math.max(1, Math.round(amount * (guarded ? 0.15 : 1) * (m.sunderT > 0 ? 1.15 : 1) * (m.condemnT > 0 ? 1.08 : 1) * (m.fight?.shield ? 0.25 : m.shell > 0 ? 0.4 : 1) * (tooFew(m) ? BOSS_ALONE : 1)));
+    const dmg = Math.max(1, Math.round(amount * (guarded ? 0.15 : 1) * (m.sunderT > 0 ? 1.15 : 1) * (m.condemnT > 0 ? 1.08 : 1) * (m.fight?.shield ? 0.25 : m.shell > 0 ? 0.4 : 1)));
     p.dealt = (p.dealt || 0) + Math.min(dmg, m.hp);     // for the damage meter: overkill does not count
     m.hp -= dmg;
     if (m.shareT > 0 && !sharing) {
@@ -590,7 +595,18 @@ function createSim(character, world = null, group = null) {
       for (const a of players.length ? players : [near[0]]) a.loot(m);
       return;
     }
-    if (near.length && !m.summon && (m.def.boss || m.champion || m.rare || Math.random() < (m.elite ? ELITE.drop : DROP_CHANCE))) takers[(Math.random() * takers.length) | 0].loot(m);
+    if (near.length && !m.summon && (m.def.boss || m.champion || m.rare || Math.random() < (m.elite ? ELITE.drop : DROP_CHANCE))) rollFor(m, takers);
+  }
+  // One of you: the find is made for them and only they can take it. In a party the players roll for it, in the open.
+  function rollFor(m, takers) {
+    const humans = takers.filter(a => !a.c.bot);
+    if (humans.length < 2) return takers[(Math.random() * takers.length) | 0].loot(m);
+    const pot = Array.from({ length: 100 }, (_, i) => i + 1);
+    const rolls = humans.map(a => ({ a, n: pot.splice(Math.random() * pot.length | 0, 1)[0] })).sort((x, y) => y.n - x.n);
+    const item = rolls[0].a.loot(m);
+    if (!item) return;
+    const line = rolls.map(r => r.a.c.name + ' ' + r.n).join(', ');
+    for (const a of humans) a.say(`Loot roll for ${item.name}: ${line}. ${rolls[0].a.c.name} wins.`);
   }
   const helpers = boss => monsters.filter(o => o.summon === boss.def.boss);
   // a champion's helpers go when it does
@@ -654,14 +670,10 @@ function createSim(character, world = null, group = null) {
 
   // ---- loot: items land on the ground and must be picked up ----
   function dropItem(m) {
-    if (DUNGEONS[m.area]) return dropBossItem(m);    // Each zone lists what it can drop; the monster's home zone decides.
-    const allowed = tileAt(m.homeX, m.homeZ)?.loot || ['common'];
-    const pool = RARITIES.filter(r => allowed.includes(r.id));
-    let roll = Math.random() * pool.reduce((sum, r) => sum + r.chance, 0);
-    const rarity = pool.find(r => (roll -= r.chance) < 0) || pool[0];
-    // a champion always leaves a named piece, never a plain one
-    const best = (m.champion || RARES[m.rare]?.lead) && rarity.id === 'common' ? RARITIES[1] : rarity;
-    makeDrop(m, best, pick(SLOTS));
+    if (DUNGEONS[m.area]) return dropBossItem(m);
+    // every drop in the world rolls the same odds, whatever dropped it
+    let roll = Math.random() * RARITIES.reduce((sum, r) => sum + r.chance, 0);
+    return makeDrop(m, RARITIES.find(r => (roll -= r.chance) < 0) || RARITIES[0], pick(SLOTS));
   }
 
   // What a zone's own gear is called, what it leans towards and which spells its jewellery feeds.
@@ -720,7 +732,7 @@ function createSim(character, world = null, group = null) {
       give(k, BONUS_STATS[k] * (1 + 0.05 * (level - 1)));
     }
     if (zone) give(zone.lean, BONUS_STATS[zone.lean] * (1 + 0.05 * (level - 1)));
-    if (slot === 'boots' && rarity.id === 'epic') itemStats.dodge = 1;
+    if (slot === 'boots' && (rarity.id === 'epic' || rarity.id === 'legendary')) itemStats.dodge = 1;
     const item = { slot, rarity: rarity.id, level, stats: itemStats, name: '', thin: true };
     if (itemStats.damage) item.range = [Math.max(1, Math.floor(itemStats.damage * 0.8)), Math.ceil(itemStats.damage * 1.2)];
     let noun = pick(base.names);
@@ -759,20 +771,33 @@ function createSim(character, world = null, group = null) {
     const item = makeItem(slot, rarity, m.level, undefined, tile && zoneGear(tile));
     if (m.champion) item.name = m.champion + "'s " + item.name.split(' ').pop();
     const spot = clampToWorld(m.x + Math.random() * 1.6 - 0.8, m.z + Math.random() * 1.6 - 0.8);
-    drops.push({ id: shared.nextDropId++, owner: present.length > 1 ? team : undefined, ...spot, item, t: 300 });
+    drops.push({ id: shared.nextDropId++, owner: present.length > 1 ? team : undefined, ...spot, item, t: 300, only: c.name });
+    return item;
   }
 
   const nearestDrop = () => drops.filter(d => mayTake(d) && dist(p, d) <= PICKUP_RANGE).sort((a, b) => dist(p, a) - dist(p, b))[0] || null;
 
-  // Also the hook for a future loot pet: it only needs to call this with a drop id.
+  // Two lists of rarities you set in your inventory: what your pet leaves lying, and what is scrapped as it is picked up.
+  // A dungeon boss's own pieces are never scrapped this way.
+  const scraps = item => !item.from && !!c.autoScrap?.includes(item.rarity);
+  const petTakes = item => !c.petSkip?.includes(item.rarity);
+  function setFilter(which, rarity) {
+    const key = which === 'pet' ? 'petSkip' : which === 'scrap' ? 'autoScrap' : null;
+    if (!key || !RARITIES.some(r => r.id === rarity)) return;
+    const list = c[key] || [];
+    c[key] = list.includes(rarity) ? list.filter(id => id !== rarity) : [...list, rarity];
+    emit('saved', {});
+  }
+  // your pet and your own hands both come through here
   function pickup(dropId) {
     if (p.deadT > 0) return;
     const drop = dropId === undefined ? nearestDrop() : drops.find(d => d.id === dropId);
     if (!drop || !mayTake(drop)) return;
-    if (c.bag.length >= BAG_SIZE) return emit('msg', { text: 'Your bag is full.' });
+    const broken = scraps(drop.item);
+    if (!broken && c.bag.length >= BAG_SIZE) return emit('msg', { text: 'Your bag is full.' });
     drops.splice(drops.indexOf(drop), 1);
-    c.bag.push({ id: c.nextItemId++, ...drop.item });
-    emit('msg', { text: 'Picked up ' + drop.item.name, rarity: drop.item.rarity });
+    if (broken) { const got = scrapValue(drop.item); c.scrap += got; emit('msg', { text: `Scrapped ${drop.item.name} (+${got} scrap)`, rarity: drop.item.rarity }); }
+    else { c.bag.push({ id: c.nextItemId++, ...drop.item }); emit('msg', { text: 'Picked up ' + drop.item.name, rarity: drop.item.rarity }); }
     emit('saved', {});
   }
 
@@ -799,7 +824,8 @@ function createSim(character, world = null, group = null) {
       cd: (sk.cd + (mods.cdAdd || 0)) * (mods.cdMult || 1) * (1 - talentSum('cd', id) / 100) * 100 / (100 + stats().haste + bonus('haste', tree)),
       cost: Math.round((MANA_COST[id] || 0) * (1 - talentSum('mana', id) / 100)),
       castTime: (CAST_TIME[id] || 0) * (mods.castMult || 1) * (1 - talentSum('cast', id) / 100) * 100 / (100 + stats().castSpeed + stats().haste + bonus('haste', tree)),
-      radius: sk.radius + (mods.radiusAdd || 0) + talentSum('radius', id) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0),
+      radius: (sk.radius + (mods.radiusAdd || 0) + talentSum('radius', id) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0))
+        * (sk.kind === 'aoe' && MELEE_CLASSES.includes(c.classId) ? 1 + AOE_GROWTH * Math.max(0, rank - 1) : 1),
       amount: (sk.base + sk.perRank * Math.max(0, rank - 1)) * (sk.kind === 'aoe' ? 1.35 : 1) * (mods.mult || 1) * (1 + (bonus('boost', tree) + talentSum('dmg', id)) / 100),
     };
   }
@@ -924,6 +950,14 @@ function createSim(character, world = null, group = null) {
       ally.p.mana += gain;
       emit('float', { x: ally.p.x, z: ally.p.z, text: `+${Math.round(gain)} mana`, color: '#7fc4ff' });
     }
+  }
+  // A beat of your poison, burn or bleed. It can crit like anything else you do.
+  function tickHit(m, amount) {
+    const s = stats(), crit = Math.random() * 100 < s.crit + buffed('crit') + (m.guiltyT > 0 ? 25 : 0);
+    const done = hurtMonster(m, crit ? amount * 1.5 * (1 + s.critdmg / 100) : amount, crit);
+    // a hidden rogue's poison does not give them away
+    if (m.hidBy === me && p.stealth > 0) { m.angry = false; p.combatT = 0; }
+    return done;
   }
   // One spell hit on one monster, with everything talents add to it.
   function strike(m, amount, id) {
@@ -1070,17 +1104,23 @@ function createSim(character, world = null, group = null) {
   const petHit = type => stats().power * (type === 'demon' ? 0.4 : 0.65) * (1 + talentSum('petdmg') / 100);
   const petHealth = type => Math.round(stats().maxHp * (type === 'demon' ? 1 : 0.5) * (1 + talentSum('pethp') / 100));
 
-  // The loot wisp: earned in the bestiary, it fetches what is lying near you.
+  // Your companion fetches the loot lying near you. Everyone has the little slime; the wisp is earned in the bestiary.
+  // Hired bots have none: the finds are the players'.
   const petUnlocked = () => petProgress(c) >= LOOT_PET_NEED;
-  function togglePet() {
-    if (!petUnlocked()) return;
-    bestiaryOf(c).pet = !bestiaryOf(c).pet;
+  const companion = () => (c.bot ? 'none' : c.companion === 'wisp' && !petUnlocked() ? 'slime' : c.companion || 'slime');
+  function setCompanion(kind) {
+    if (kind !== 'none' && !(COMPANIONS[kind] && (kind !== 'wisp' || petUnlocked()))) return;
+    c.companion = kind;
     emit('saved', {});
   }
+  const togglePet = () => setCompanion(companion() === 'wisp' ? 'slime' : 'wisp');
   function updateLootPet(dt) {
-    if (!bestiaryOf(c).pet || p.deadT > 0 || !petUnlocked()) { p.loot = null; return; }
+    const kind = companion();
+    if (kind === 'none' || p.deadT > 0) { p.loot = null; return; }
     const pet = p.loot ||= { x: p.x - 1.5, z: p.z - 1 };
-    const want = c.bag.length < BAG_SIZE && drops.filter(d => mayTake(d) && dist(p, d) < 12).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
+    pet.kind = kind;
+    const room = c.bag.length < BAG_SIZE;
+    const want = drops.filter(d => mayTake(d) && petTakes(d.item) && (room || scraps(d.item)) && dist(p, d) < 12).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
     const goal = want || { x: p.x - 1.4, z: p.z - 1 }, dx = goal.x - pet.x, dz = goal.z - pet.z, far = Math.hypot(dx, dz);
     if (dist(p, pet) > 30) Object.assign(pet, { x: p.x, z: p.z });
     else if (far > 0.1) {
@@ -1112,7 +1152,7 @@ function createSim(character, world = null, group = null) {
     const taken = Object.values(shared.events).some(s => s.active?.boss);
     slot.active = startEvent(monsters, zone, near.p, taken ? 'horde' : kind);
     const { boss } = slot.active;
-    for (const a of inZone(zone)) a.announce(boss ? 'World boss' : 'Invasion', boss ? `${boss} has appeared! Bring a party.` : 'A horde is marching in!');
+    for (const a of inZone(zone)) a.announce(boss ? 'World boss' : 'Invasion', boss ? `${boss} has appeared!` : 'A horde is marching in!');
     return slot.active;
   }
   function endEvent(slot, won) {
@@ -1131,7 +1171,7 @@ function createSim(character, world = null, group = null) {
       slot.active.left -= dt;
       const alive = crewOf(slot.active).filter(m => m.deadT <= 0);
       if (!alive.length) endEvent(slot, true);
-      else if (slot.active.left <= 0 && !alive.some(m => m.angry)) endEvent(slot, false);
+      else if (slot.active.left <= 0 && !alive.some(m => m.angry || (m.event === 'boss' && (m.hidBy || m.hp < m.maxHp)))) endEvent(slot, false);      // slipping into stealth does not send it away
     }
   }
   // your share of a won event
@@ -1209,12 +1249,10 @@ function createSim(character, world = null, group = null) {
     if (x) x.crit = p.lastCrit;
     for (const h of hooks) h.hit?.(x, m, dealt, was);
     if (m.deadT > 0) {
-      if (mods.harvest) {     // a kill pays for itself
-        const info = skillInfo(id);
-        p.mana = Math.min(manaMax(c.level), p.mana + info.cost);
-        p.cds[id] = 0;
-      }
+      if (mods.harvest) payBack(id);
     } else {
+      // whatever finishes it off, a spell you have already put into it still gets its kill
+      if (mods.harvest) (m.deaths ||= new Map()).set('reset:' + id + ':' + c.name, { fn: () => payBack(id), until: shared.clock + RESET_WINDOW });
       if (mods.chill) m.slowT = Math.max(m.slowT || 0, mods.chill);
       if (mods.ice && Math.random() * 100 < mods.ice) m.freezeT = Math.max(m.freezeT || 0, 2);
       if (mods.venom) afflict(m, { id, poison: mods.venom }, id);
@@ -1234,6 +1272,11 @@ function createSim(character, world = null, group = null) {
     }
     return dealt;
   }
+  // a kill pays for itself
+  function payBack(id) {
+    p.mana = Math.min(manaMax(c.level), p.mana + skillInfo(id).cost);
+    p.cds[id] = 0;
+  }
   // A patch left burning where a spell landed. One per spell: a new one replaces the old.
   function lingerAt(at, r, dmg, id, drain, mods) {
     for (let i = zones.length - 1; i >= 0; i--) if (zones[i].id === id && zones[i].left_behind) zones.splice(i, 1);
@@ -1244,7 +1287,7 @@ function createSim(character, world = null, group = null) {
   const helped = (mods, ally, amount) => { for (const h of mods.hooks || []) h.ally?.(mods.ctx, ally, amount); };
   // what subkit.js is given of these workings
   const kit = {
-    stats: () => stats(), manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
+    stats: () => stats(), name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
     friends: () => friends(), later: (t, fn) => incoming.push({ t, land: fn }), afflict,
     blows: m => (p.onFoe?.m === m && shared.clock - p.onFoe.t < 8 ? p.onFoe.n : 0),
     springTraps(id) {
@@ -1779,7 +1822,7 @@ function createSim(character, world = null, group = null) {
   // ---- upgrading: scrap and coins make a piece a little better, one step at a time ----
   const upgradeCost = item => {
     const step = (item.up || 0) + 1, grade = RARITIES.findIndex(r => r.id === item.rarity), tier = Math.ceil(item.level / 10);
-    return { scrap: step * (4 + 3 * grade) * tier, coins: step * 10 * tier * coinsFor(item.level) };
+    return { scrap: step * (4 + 3 * grade) * tier, coins: step * 5 * tier * coinsFor(item.level) };
   };
   function upgradeBlocked(item) {
     if ((item.up || 0) >= UPGRADE_MAX) return 'Fully upgraded';
@@ -1964,6 +2007,42 @@ function createSim(character, world = null, group = null) {
 
   // the swarms with someone already fighting, noted once a step rather than searched for by every monster
   const roused = new Set();
+  // While a marked attack winds up, whoever makes it keeps looking the way it did when it began, until it lands.
+  const HELD_ATTACKS = new Set(['circle', 'slam', 'cone', 'line', 'donut', 'rings', 'quake', 'knell', 'crack']);
+  function holdPose(m) {
+    if (!m.fight?.casts.some(x => HELD_ATTACKS.has(x.shape))) m.held = undefined;
+    else if (m.held === undefined) m.held = m.face;
+    else m.face = m.held;
+  }
+  // Everything you left on it runs its course: timers count down and damage over time bites. True if that killed it.
+  function tickDebuffs(m, dt) {
+    for (const key of MARK_TIMERS) if (m[key] > 0) m[key] = Math.max(0, m[key] - dt);
+    if (m.bleedT > 0) {
+      m.bleedT -= dt; m.bleedTick -= dt;
+      if (m.bleedTick <= 1e-6) { m.bleedTick += 1; (m.bleedBy || me).hit(m, m.bleedDps); if (m.deadT > 0) return true; }
+    }
+    m.slowT = Math.max(0, (m.slowT || 0) - dt);
+    m.markT = Math.max(0, (m.markT || 0) - dt);
+    m.weakT = Math.max(0, (m.weakT || 0) - dt);
+    m.freezeT = Math.max(0, (m.freezeT || 0) - dt);
+    if (m.burnT > 0) {
+      m.burnT -= dt; m.burnTick -= dt;
+      if (m.burnTick <= 1e-6) { m.burnTick += 1; (m.burnBy || me).hit(m, m.burnDps); if (m.deadT > 0) return true; }
+    }
+    if (m.poisonT > 0) {
+      m.poisonT -= dt; m.poisonTick -= dt;
+      if (m.poisonTick <= 1e-6) {
+        m.poisonTick += 1;
+        if (Math.random() * 100 < talentSum('spread')) {
+          const next = living().find(o => o !== m && !(o.poisonT > 0) && dist(o, m) < 5 && sight(m, o));
+          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, angry: true });
+        }
+        (m.poisonBy || me).hit(m, m.poisonDps);
+        if (m.deadT > 0) return true;
+      }
+    }
+    return false;
+  }
   function updateMonster(m, dt) {
     const home = { x: m.homeX, z: m.homeZ };
     let inside = null;   // bosses only: who is in the room
@@ -1980,7 +2059,7 @@ function createSim(character, world = null, group = null) {
     }
     if (m.hidBy) {      // waiting where a hidden rogue left it
       if (m.angry || !(m.hidBy.p.stealth > 0) || !present.includes(m.hidBy)) m.hidBy = null;
-      else if (!standing().some(a => !a.p.stealth && dist(a.p, m) < m.def.aggro)) return;
+      else if (!standing().some(a => !a.p.stealth && dist(a.p, m) < m.def.aggro)) { tickDebuffs(m, dt); return; }
     }
     if (m.def.boss) {
       inside = standing().filter(a => a.area() === m.area && inRoom(m.def.boss, a.p));
@@ -2014,31 +2093,7 @@ function createSim(character, world = null, group = null) {
       return;
     }
     // Angry monsters never give up.
-    for (const key of MARK_TIMERS) if (m[key] > 0) m[key] = Math.max(0, m[key] - dt);
-    if (m.bleedT > 0) {
-      m.bleedT -= dt; m.bleedTick -= dt;
-      if (m.bleedTick <= 1e-6) { m.bleedTick += 1; (m.bleedBy || me).hit(m, m.bleedDps); if (m.deadT > 0) return; }
-    }
-    m.slowT = Math.max(0, (m.slowT || 0) - dt);
-    m.markT = Math.max(0, (m.markT || 0) - dt);
-    m.weakT = Math.max(0, (m.weakT || 0) - dt);
-    m.freezeT = Math.max(0, (m.freezeT || 0) - dt);
-    if (m.burnT > 0) {
-      m.burnT -= dt; m.burnTick -= dt;
-      if (m.burnTick <= 1e-6) { m.burnTick += 1; (m.burnBy || me).hit(m, m.burnDps); if (m.deadT > 0) return; }
-    }
-    if (m.poisonT > 0) {
-      m.poisonT -= dt; m.poisonTick -= dt;
-      if (m.poisonTick <= 1e-6) {
-        m.poisonTick += 1;
-        if (Math.random() * 100 < talentSum('spread')) {
-          const next = living().find(o => o !== m && !(o.poisonT > 0) && dist(o, m) < 5 && sight(m, o));
-          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, angry: true });
-        }
-        (m.poisonBy || me).hit(m, m.poisonDps);
-        if (m.deadT > 0) return;
-      }
-    }
+    if (tickDebuffs(m, dt)) return;
     // healers patch up whichever of their friends is worst off
     if (m.def.mend && !(m.noHealT > 0) && (m.mendT = (m.mendT ?? 3) - dt) <= 0) {
       m.mendT = 6;
@@ -2170,7 +2225,7 @@ function createSim(character, world = null, group = null) {
   let warned = 0;
   p.hp = stats().maxHp;
   p.mana = manaMax(c.level);
-  Object.assign(me, { p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3 * held()); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2 * held()); }, root: t => { p.rooted = Math.max(p.rooted || 0, t * held()); }, take, tank: cls.tank || 0, group: team, hit: hurtMonster, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, readyRush: () => { for (const sk of cls.skills) if (sk.kind === 'blink' && (sk.rush || sk.behind)) p.cds[sk.id] = 0; }, forget: m => { if (p.target === m) p.target = null; } });
+  Object.assign(me, { p, c, area, blast, cheer, announce: (text, detail) => { emit('banner', { text, detail, quest: true }); emit('msg', { text: detail, rarity: 'epic' }); }, get warnAt() { return warned; }, set warnAt(v) { warned = v; }, shot: (m, to) => emit('bolt', { from: { x: m.x, z: m.z }, to: { x: to.x, z: to.z }, time: 0.25, id: 'spit', aim: to }), say: text => emit('msg', { text }), mire: () => { p.mired = Math.max(p.mired, 0.3 * held()); }, chill: () => { if (p.safe <= 0) p.mired = Math.max(p.mired, 1.2 * held()); }, root: t => { p.rooted = Math.max(p.rooted || 0, t * held()); }, take, tank: cls.tank || 0, group: team, hit: tickHit, loot: dropItem, hurt: hurtPlayer, heal, stats, runSpeed, reward, readyRush: () => { for (const sk of cls.skills) if (sk.kind === 'blink' && (sk.rush || sk.behind)) p.cds[sk.id] = 0; }, forget: m => { if (p.target === m) p.target = null; } });
   if (world) world.members.push(me);
 
   return {
@@ -2179,8 +2234,8 @@ function createSim(character, world = null, group = null) {
     // for a player's copy of the world: take in what the bestiary has earned
     refresh() { earned = bestiaryBonus(c); },
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
-    sees: m => sight(p, m), exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
-    area, arrive, enterDungeon, leave, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
+    sees: m => sight(p, m), exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
+    area, arrive, enterDungeon, leave, spot, resume, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },
     // ---- online ----
@@ -2226,7 +2281,7 @@ function createSim(character, world = null, group = null) {
       updatePacks(dt, busy);
       roused.clear();
       for (const m of monsters) if (m.angry && m.pack !== undefined && m.deadT <= 0) roused.add(m.pack);
-      for (const m of monsters) if (busy.has(m.area)) updateMonster(m, dt);
+      for (const m of monsters) if (busy.has(m.area)) { updateMonster(m, dt); holdPose(m); }
       separate();
       for (let i = drops.length - 1; i >= 0; i--) if ((drops[i].t -= dt) <= 0) drops.splice(i, 1);
     },

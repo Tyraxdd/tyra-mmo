@@ -401,7 +401,7 @@ function createMirror({ pid, character }, send) {
   const cmd = (n, ...a) => { sendPos(true); send({ t: 'cmd', n, a }); };     // the server should know where you stand first
   for (const name of ['cast', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'train', 'chooseSub',
     'resetTalents', 'addAttr', 'resetAttrs', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'arrange', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
-    'togglePet', 'setTitle', 'teleport', 'exitDungeon']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < (name === 'cast' ? 4 : 2)));
+    'togglePet', 'setCompanion', 'setFilter', 'setTitle', 'teleport', 'exitDungeon']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < (name === 'cast' ? 4 : 2)));
   sim.interact = () => cmd('interact');
   sim.log.answer = talk => cmd('answer', talk);
   sim.log.skip = id => cmd('skip', id);
@@ -444,6 +444,7 @@ function createMirror({ pid, character }, send) {
       for (const d of next.m) { const m = sim.monsters[d.id]; if (m.deadT !== Infinity && !d.deadT) glide(m, d, k); }
       for (const o of next.others) { const other = others.get(o.pid); if (other) glide(other.sim.player, o.p, k); }
     }
+    p.jump = Math.max(0, (p.jump || 0) - dt);      // the server keeps its own; yours is counted here, so it shows at once
     if (driven()) { p.drive = null; p.dash = null; towards(p, 1 - Math.exp(-dt * 18)); return; }
     walk(dt);
     sendPos();
