@@ -65,7 +65,7 @@ const SPELL_PATHS = {
     ['rampage', 'Rampage', 'damage', 50, 35, 2.8, 9.8, 1.75, '😡', 45, 0, 'All your fury in one swing.'],
   ],
   rogue: [
-    ['knife', 'Knife Toss', 'damage', 1, 5, 9, 1.4, 0.28, '🔪', 8, 0, 'Throws a knife to start a pull.'],
+    ['knife', 'Knife Toss', 'damage', 1, 3.25, 9, 1.4, 0.28, '🔪', 8, 0, 'Throws a knife to start a pull.'],
     ['vanish', 'Stealth', 'stealth', 5, 18, 0, 0, 0, '🥷', 10, 0, 'Monsters lose you. Your next attack hits far harder.'],
     ['shadowstep', 'Shadowstep', 'blink', 1, 10, 0, 11, 0, '👣', 10, 0, 'Teleport behind your target.', { behind: true }],
     ['poisonblade', 'Poisoned Blade', 'damage', 15, 4, 2.8, 1.1, 0.22, '🧪', 16, 0, 'Poisons the target for 8s.', { poison: 0.35 }],
