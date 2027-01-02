@@ -72,7 +72,7 @@ function createNetAccount() {
       ws.onopen = () => { socket = ws; send({ t: 'hello', session, build }); };
       ws.onmessage = e => {
         const m = JSON.parse(e.data);
-        if (m.t === 'refused' && m.what === 'version') { clearTimeout(giveUp); ws.onclose = null; ws.close(); updateGame(build); }
+        if (m.t === 'refused' && m.what === 'version') { clearTimeout(giveUp); ws.onclose = null; ws.close(); updateGame(); }
         else if (m.t === 'refused') { clearTimeout(giveUp); ws.onclose = null; fail(m.why, m.what); ws.close(); }
         else if (m.t === 'welcome') id = m.id;
         else if (m.t === 'tune') applyTuning(m.data);     // hotfixed spell numbers
@@ -118,13 +118,13 @@ function createNetAccount() {
     });
   }
 
-  // A restart of the server puts everyone out. Wait for it to come back, update if it is newer, and return.
+  // A restart of the server puts everyone out. Wait for it to come back and return; if it is newer, close to update.
   function lost(address, build) {
     Chat.close();
     let wasDown = false;
     const look = async () => {
       const theirs = await serverBuild(address);
-      if (theirs && theirs !== build) return updateGame(build);
+      if (theirs && theirs !== build) return updateGame();
       if (theirs && wasDown) return location.reload();
       if (!theirs) wasDown = true;
       // (still up and unchanged: signed in elsewhere, or your own network. Then it is yours to decide.)
@@ -135,19 +135,19 @@ function createNetAccount() {
     setTimeout(look, 1000);
   }
 
-  // Has the launcher fetch the new version, then loads it. `old` guards against trying that forever.
-  async function updateGame(old) {
-    lostBox('Updating', 'A new version of the game is being fetched...');
-    let done = false, tried = '';
-    try { tried = sessionStorage.getItem('tyra-updated-from'); } catch { /* then it may try once more */ }
-    if (tried !== old) {
-      try {
-        done = (await fetch('update', { method: 'POST', headers: { 'X-Tyra': 'update' } })).ok;
-        sessionStorage.setItem('tyra-updated-from', old);
-      } catch { /* told what to do below */ }
-    }
-    if (done) return location.reload();
-    lostBox('Update needed', 'Your game and the server are different versions. Open the Tyra MMO window, press "Check again", then press the button below.');
+  // The server has a newer version: the only way on is to close the game. The launcher hears of it first, comes back
+  // up and fetches the update, so Play then starts the new one.
+  function updateGame() {
+    lostBox('Update needed', 'The game has been updated. Close it, then press Play in the Tyra MMO launcher.');
+    const box = document.getElementById('lost'), button = box.querySelector('button');
+    button.textContent = 'Close game';
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await fetch('quit', { method: 'POST', headers: { 'X-Tyra': 'quit' } }); } catch { /* closing is what matters */ }
+      window.close();
+      // (a browser tab that a script may not close)
+      setTimeout(() => { box.querySelector('p').textContent = 'Close this window yourself, press "Check again" in the Tyra MMO launcher, then Play.'; }, 800);
+    };
   }
 
   // The launcher signs you in and hands the session over. Without it there is no such file.

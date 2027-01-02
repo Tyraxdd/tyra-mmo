@@ -337,7 +337,7 @@ const ICON_PICK = {
   'deathmark': 'death-zone',
   'shadowstrike': 'shadow-follower',
   'plague': 'poison-cloud',
-  'flurry': 'dripping-knife',
+  'flurry': 'dripping-knife', 'nightfall': 'moon-orbit',
   'shadow': 'evil-book',
   'imp': 'imp',
   'wither': 'dead-wood',

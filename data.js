@@ -268,6 +268,7 @@ const OUTER_FROM = 50, OUTER_XP = 0.85;   // kills out in the zones from this le
 const BOUNCES = 5, BOUNCE_KEEPS = 0.75;   // how far a bouncing spell goes, and what each hop keeps
 const RESET_WINDOW = 15;   // seconds after a hit in which that enemy dying still resets the spell
 // The fighters' area spells reach a little further with every rank.
+const SHADOW_AFTER = 4;     // seconds after stealth in which spells that need the dark still work
 const MELEE_CLASSES = ['paladin', 'warrior', 'rogue', 'enchanter'], AOE_GROWTH = 0.04;
 // How hard each class hits, tuned so they all level at about the same pace; paladin, priest and enchanter a little slower.
 const MIGHT = { wizard: 1.55, hunter: 1.3, warlock: 1.28, rogue: 0.9, warrior: 0.74, paladin: 0.86, priest: 1.0, enchanter: 0.5 };
@@ -279,7 +280,7 @@ const BIG_SPELLS = {
   sunspear: 'overhead', greatheal: 'rise', pillar: 'rise', hymn: 'rise',
   champion: 'slam', verdict: 'slam', slam: 'slam', sunburst: 'slam',
   execute: 'slam', rampage: 'slam', quake: 'slam', leapquake: 'slam',
-  deathmark: 'pounce', gut: 'pounce', shadowstrike: 'pounce', flurry: 'spin',
+  deathmark: 'pounce', gut: 'pounce', shadowstrike: 'pounce', flurry: 'spin', nightfall: 'spin',
   ascend: 'slam', spiritstrike: 'pounce', tempest: 'spin', skyfall: 'rise',
 };
 // Arrows loosed from a full draw fly this much faster than other shots.
@@ -302,6 +303,8 @@ const TALENT_PLAN = 2;   // raise this to hand every character their talent poin
 const ATTRS = ['strength', 'agility', 'intellect', 'stamina', 'luck'];
 const ATTR_PER_LEVEL = 1;
 const GEAR_ATTR = 0.6;
+const GEAR_TRIM = 0.75;     // every number on gear, a quarter lower: kept to one decimal so small ones still differ
+const tenth = n => Math.round(n * 10) / 10;
 const ATTR_WORTH = 0.85;   // what an attribute point gives, as a share of what it once did
 const STAT_POWER = 0.35 * ATTR_WORTH * 1.2;  // damage or healing from one point of strength, agility or intellect
 const LUCK_WORTH = ATTR_WORTH * 0.9;  // the same share for luck's critical chance and damage

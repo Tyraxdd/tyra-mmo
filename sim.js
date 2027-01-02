@@ -8,15 +8,17 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 // Everything a class knows the moment it is made.
 const startingSkills = cls => cls.skills.filter(sk => sk.level === 1);
 
+const weaponRange = damage => [tenth(damage * 0.8), tenth(damage * 1.2)];
+
 // The plain weapon a new fighter or hunter holds: a common one of level 1. Casters begin with bare hands.
 function startingWeapon(cls) {
   const common = RARITIES[0], stats = {};
   for (const [key, amount] of Object.entries(ITEM_BASES.weapon.stats)) {
     const stat = key === 'main' ? cls.main : key;
-    stats[stat] = (stats[stat] || 0) + Math.max(1, Math.round(amount * common.mult));
+    stats[stat] = tenth((stats[stat] || 0) + amount * common.mult * GEAR_TRIM);
   }
-  const item = { id: 1, slot: 'weapon', rarity: common.id, level: 1, stats, name: 'Simple ' + cls.weapon };
-  if (stats.damage) item.range = [Math.max(1, Math.floor(stats.damage * 0.8)), Math.ceil(stats.damage * 1.2)];
+  const item = { id: 1, slot: 'weapon', rarity: common.id, level: 1, stats, name: 'Simple ' + cls.weapon, thin: true, trim: true };
+  if (stats.damage) item.range = weaponRange(stats.damage);
   return item;
 }
 
@@ -64,6 +66,13 @@ function createSim(character, world = null, group = null) {
     for (const stats of [item.stats, item.base]) for (const k of ATTRS) if (stats?.[k]) stats[k] = Math.max(1, Math.round(stats[k] * GEAR_ATTR));
     item.thin = true;
   }
+  // and once more for the quarter that came off all gear
+  for (const item of [...Object.values(c.equip || {}), ...(c.bag || []), ...(c.stash || [])]) {
+    if (!item || item.trim) continue;
+    for (const stats of [item.stats, item.base]) for (const k in stats || {}) if (k !== 'dodge') stats[k] = tenth(stats[k] * GEAR_TRIM);
+    if (item.range) item.range = weaponRange(item.stats.damage);
+    item.trim = true;
+  }
   c.visited = c.visited || [];   // zones you have been to at the right level
   c.bounties = c.bounties || []; // zones whose champion you have beaten
   c.scrap = c.scrap || 0;
@@ -95,6 +104,7 @@ function createSim(character, world = null, group = null) {
   const treePoints = tree => tree.nodes.reduce((sum, n) => sum + (n.spell ? Math.min(1, c.ranks[n.id] || 0) : c.ranks[n.id] || 0), 0);
   // Points to spend follow from your level. Every character made under the old rules (a point a level) has its
   // talents reset once; so does any build that costs more than its level gives.
+  for (const node of trees.flatMap(t => t.nodes)) if (node.max && c.ranks[node.id] > node.max) c.ranks[node.id] = node.max;     // a talent since made shorter
   if (c.talentPlan !== TALENT_PLAN || trees.reduce((sum, tree) => sum + treePoints(tree), 0) > talentPoints(c.level)) {
     c.talentPlan = TALENT_PLAN;
     for (const node of trees.flatMap(t => t.nodes)) {
@@ -144,6 +154,7 @@ function createSim(character, world = null, group = null) {
       for (const [k, v] of Object.entries(item.stats)) s[k] += v;
       if (item.range) { low += item.range[0] - item.stats.damage; high += item.range[1] - item.stats.damage; }
     }
+    for (const k in s) if (typeof s[k] === 'number') s[k] = Math.round(s[k] * 100) / 100;     // no 12.299999 from adding decimals
     // Gear adds to what your level already gives, so you never depend on drops.
     s.power += s.damage + s[cls.main] * STAT_POWER;
     s.healing = innate + s.intellect * STAT_POWER;
@@ -400,7 +411,7 @@ function createSim(character, world = null, group = null) {
       emit('float', { x: p.x, z: p.z, text: 'Block', color: '#cfe4ff' });
     }
     if (p.shield > 0) {
-      if (p.thorns > 0 && from) hurtMonster(from, dmg * p.thorns);
+      if (p.thorns > 0 && from) hurtMonster(from, dmg * p.thorns, false, 'thorns');
       dmg = soak(dmg, from);
     }
     p.combatT = 5;
@@ -462,8 +473,8 @@ function createSim(character, world = null, group = null) {
     const wards = p.wards || [], soaked = Math.min(p.shield, dmg);
     p.shield -= soaked;
     for (const w of wards) {
-      if (from && w.thorns) hurtMonster(from, w.thorns);
-      if (from && w.reflect && soaked) hurtMonster(from, soaked * w.reflect);
+      if (from && w.thorns) hurtMonster(from, w.thorns, false, 'thorns');
+      if (from && w.reflect && soaked) hurtMonster(from, soaked * w.reflect, false, 'thorns');
       if (w.grow && p.shield > 0) p.shield += Math.round(w.grow);
       w.struck?.(from, soaked);
     }
@@ -493,7 +504,7 @@ function createSim(character, world = null, group = null) {
     p.hp -= dmg;
     emit('float', { x: p.x, z: p.z, text: '-' + dmg, color: '#ff6b5e' });
     if (p.hp <= 0) {
-      p.stealth = 0; p.dash = null; p.wards = []; p.rage = 0; p.buffs = {}; p.hot = null; zones.length = 0; incoming.length = 0; orbs.length = 0;
+      p.stealth = p.shadowT = 0; p.dash = null; p.wards = []; p.rage = 0; p.buffs = {}; p.hot = null; zones.length = 0; incoming.length = 0; orbs.length = 0;
       p.hp = 0; p.deadT = 3; p.target = null; p.dest = null; p.shield = 0; p.casting = null; p.gcd = 0;
       forgetMe();
       emit('msg', { text: bossFight() ? 'You were defeated. You stay down until the fight is over.' : DUNGEONS[area()] ? 'You were defeated. Returning to your checkpoint...' : 'You were defeated. Returning to town...' });
@@ -529,7 +540,8 @@ function createSim(character, world = null, group = null) {
   }
 
   let warnedStone = -9, sharing = false;
-  function hurtMonster(m, amount, crit) {
+  // `by` is the spell or effect it came from, for the damage meter's breakdown
+  function hurtMonster(m, amount, crit, by = 'other') {
     if (m.deadT > 0) return 0;
     // a stoneskin leader hides behind its pack
     const guarded = m.rare === 'stoneskin' && monsters.some(o => o.lead === m.id && o.deadT <= 0);
@@ -538,11 +550,13 @@ function createSim(character, world = null, group = null) {
       emit('float', { x: m.x, z: m.z, text: 'Shielded: beat its pack first', color: '#ff9a8c' });
     }
     const dmg = Math.max(1, Math.round(amount * (guarded ? 0.15 : 1) * (m.sunderT > 0 ? 1.15 : 1) * (m.condemnT > 0 ? 1.08 : 1) * (m.fight?.shield ? 0.25 : m.shell > 0 ? 0.4 : 1)));
-    p.dealt = (p.dealt || 0) + Math.min(dmg, m.hp);     // for the damage meter: overkill does not count
+    const counted = Math.min(dmg, m.hp);     // for the damage meter: overkill does not count
+    p.dealt = (p.dealt || 0) + counted;
+    (p.dealtBy ||= {})[by] = (p.dealtBy[by] || 0) + counted;
     m.hp -= dmg;
     if (m.shareT > 0 && !sharing) {
       sharing = true;
-      for (const o of m.shareWith) if (o !== m && o.deadT <= 0 && o.shareT > 0) hurtMonster(o, dmg * 0.25);
+      for (const o of m.shareWith) if (o !== m && o.deadT <= 0 && o.shareT > 0) hurtMonster(o, dmg * 0.25, false, by);
       sharing = false;
     }
     if (m.prison) { m.prison = false; m.freezeT = 0; }
@@ -726,7 +740,7 @@ function createSim(character, world = null, group = null) {
     const itemStats = {};
     const give = (key, amount) => {
       const stat = key === 'main' ? maker.main : key;
-      itemStats[stat] = (itemStats[stat] || 0) + Math.max(1, Math.round(amount * (ATTRS.includes(stat) ? GEAR_ATTR : 1)));
+      itemStats[stat] = tenth((itemStats[stat] || 0) + Math.max(0.1, amount * (ATTRS.includes(stat) ? GEAR_ATTR : 1) * GEAR_TRIM));
     };
     for (const [k, v] of Object.entries(base.stats)) give(k, v * grow);
     for (let i = 0; i < RARITIES.indexOf(rarity); i++) {
@@ -735,8 +749,8 @@ function createSim(character, world = null, group = null) {
     }
     if (zone) give(zone.lean, BONUS_STATS[zone.lean] * (1 + 0.05 * (level - 1)));
     if (slot === 'boots' && (rarity.id === 'epic' || rarity.id === 'legendary')) itemStats.dodge = 1;
-    const item = { slot, rarity: rarity.id, level, stats: itemStats, name: '', thin: true };
-    if (itemStats.damage) item.range = [Math.max(1, Math.floor(itemStats.damage * 0.8)), Math.ceil(itemStats.damage * 1.2)];
+    const item = { slot, rarity: rarity.id, level, stats: itemStats, name: '', thin: true, trim: true };
+    if (itemStats.damage) item.range = weaponRange(itemStats.damage);
     let noun = pick(base.names);
     if (slot === 'weapon' || slot === 'offhand') {
       item.forClass = makerId;
@@ -757,7 +771,7 @@ function createSim(character, world = null, group = null) {
   }
   function retype(item, type) {
     item.armorType = type;
-    if (item.stats.armor) item.stats.armor = Math.max(1, Math.round(item.stats.armor * ARMOR_TYPES[type].armor));
+    if (item.stats.armor) item.stats.armor = tenth(item.stats.armor * ARMOR_TYPES[type].armor);
   }
   const canWear = item => (!item.forClass || item.forClass === c.classId) && (!item.armorType || ARMOR_TYPES[item.armorType].weight <= ARMOR_TYPES[cls.gear].weight);
   // Testing helper: a full set in your own weight, straight into the bag.
@@ -907,6 +921,7 @@ function createSim(character, world = null, group = null) {
     if (!rank) return emit('msg', { text: 'Not learned yet. Spend a talent point (T).' });
     if (p.cds[sk.id] > 0) return;
     if (!p.free && p.mana < info.cost) return emit('msg', { text: 'Not enough mana.' });
+    if (sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0)) return emit('msg', { text: `Only from stealth, or within ${SHADOW_AFTER}s of leaving it.` });
     let target = null;
     if (sk.atTarget && Number.isFinite(x) && Number.isFinite(z)) {
       const far = Math.hypot(x - p.x, z - p.z), k = far > sk.range ? sk.range / far : 1;
@@ -955,9 +970,9 @@ function createSim(character, world = null, group = null) {
     }
   }
   // A beat of your poison, burn or bleed. It can crit like anything else you do.
-  function tickHit(m, amount) {
+  function tickHit(m, amount, by) {
     const s = stats(), crit = Math.random() * 100 < s.crit + buffed('crit') + (m.guiltyT > 0 ? 25 : 0);
-    const done = hurtMonster(m, crit ? amount * 1.5 * (1 + s.critdmg / 100) : amount, crit);
+    const done = hurtMonster(m, crit ? amount * 1.5 * (1 + s.critdmg / 100) : amount, crit, by);
     // a hidden rogue's poison does not give them away
     if (m.hidBy === me && p.stealth > 0) { m.angry = false; p.combatT = 0; }
     return done;
@@ -977,7 +992,7 @@ function createSim(character, world = null, group = null) {
     const crit = Math.random() * 100 < stats().crit + buffed('crit') + talentSum('crit', id) + (held ? talentSum('frozencrit', id) : 0) + (m.guiltyT > 0 ? 25 : 0) + (p.sureCrit ? 100 : 0);
     if (crit) dmg *= 1.5 * (1 + (stats().critdmg + talentSum('critdmg', id) + (held && m.glacialT > 0 ? 50 : 0)) / 100);
     p.lastCrit = crit;
-    const done = hurtMonster(m, dmg, crit);
+    const done = hurtMonster(m, dmg, crit, id);
     tapMana();
     const burn = talentSum('burn', id);
     if (burn && m.deadT <= 0) {   // what is left of an older burn is carried into the new one
@@ -1219,7 +1234,7 @@ function createSim(character, world = null, group = null) {
       if (!demon) emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a, aim: foe });
       pet.hits = (pet.hits || 0) + 1;
       const blow = petHit(pet.type) * (MIGHT[c.classId] || 1) * weaponRoll() * swing();
-      hurtMonster(foe, blow);
+      hurtMonster(foe, blow, false, 'pet');
       for (const t of traits) t.hit?.(foe, blow, pet);
     }
   }
@@ -1411,6 +1426,7 @@ function createSim(character, world = null, group = null) {
     if (p.stealth > 0 && (sk.kind === 'damage' || sk.kind === 'aoe')) {
       power *= (sk.ambush || 1.5) * (1 + talentSum('stealthdmg') / 100);   // striking from stealth
       p.stealth = 0;
+      p.shadowT = SHADOW_AFTER;
     p.hid = false;
       ambush = Object.values(p.ambush || {});
       for (const a of ambush) power *= a.more?.() || 1;
@@ -1453,7 +1469,7 @@ function createSim(character, world = null, group = null) {
       fountain(mods);
       around(p, mods, id, drain);
       emit('cast', { id, x: p.x, z: p.z });
-      p.stealth = 12;
+      p.stealth = 15;
       p.ambush = null;      // what the last hiding promised is gone
       if (mods.sprint) p.buffs[id] = { t: 5, mods: { speed: mods.sprint } };
       vanish();
@@ -1643,7 +1659,7 @@ function createSim(character, world = null, group = null) {
     if (!p.dir) p.face = Math.atan2(m.x - p.x, m.z - p.z);
     const s = stats(), crit = Math.random() * 100 < s.crit;
     const dmg = between(s.autoMin, s.autoMax) * (crit ? 1.5 * (1 + s.critdmg / 100) : 1);
-    const land = () => { if (hurtMonster(m, dmg, crit)) tapMana(); };
+    const land = () => { if (hurtMonster(m, dmg, crit, 'auto')) tapMana(); };
     if (c.classId === 'hunter') {
       p.shots = (p.shots || 0) + 1;
       const flight = Math.min(0.7, dist(p, m) / 20);
@@ -1842,8 +1858,9 @@ function createSim(character, world = null, group = null) {
   function upgraded(item, up) {
     const base = item.base || item.stats, order = Object.keys(base).filter(k => k !== 'dodge').sort((a, b) => base[b] - base[a]);
     const stats = { ...base };
-    for (const k of order) stats[k] += Math.floor(base[k] * 0.02 * up);
-    for (let i = 0; i < up; i++) stats[order[i % order.length]]++;
+    for (const k of order) stats[k] += base[k] * 0.02 * up;
+    for (let i = 0; i < up; i++) stats[order[i % order.length]] += GEAR_TRIM;
+    for (const k of order) stats[k] = tenth(stats[k]);
     return stats;
   }
   function upgrade(itemId) {
@@ -1855,7 +1872,7 @@ function createSim(character, world = null, group = null) {
     item.base ||= { ...item.stats };
     item.up = (item.up || 0) + 1;
     item.stats = upgraded(item, item.up);
-    if (item.stats.damage) item.range = [Math.max(1, Math.floor(item.stats.damage * 0.8)), Math.ceil(item.stats.damage * 1.2)];
+    if (item.stats.damage) item.range = weaponRange(item.stats.damage);
     emit('msg', { text: `${item.name} is now +${item.up}.` });
     emit('saved', {});
   }
@@ -1974,6 +1991,7 @@ function createSim(character, world = null, group = null) {
     const mark = CHECKPOINTS.find(k => dist(p, k) <= 4);
     if (mark && !(p.checkpoint?.id >= mark.id)) { p.checkpoint = { id: mark.id, x: mark.x, z: mark.z }; emit('msg', { text: 'Checkpoint reached.' }); }
     if (p.stealth > 0 && (p.stealth -= dt) <= 0) { p.stealth = 0; p.ambush = null; }
+    p.shadowT = p.stealth > 0 ? SHADOW_AFTER : Math.max(0, (p.shadowT || 0) - dt);   // for spells that need the dark
     if (!(p.stealth > 0)) p.hid = false;
     else if (!p.hid) vanish();       // a sub-talent can hide you too
     for (const [id, buff] of Object.entries(p.buffs)) if ((buff.t -= dt) <= 0) {
@@ -2034,7 +2052,7 @@ function createSim(character, world = null, group = null) {
     for (const key of MARK_TIMERS) if (m[key] > 0) m[key] = Math.max(0, m[key] - dt);
     if (m.bleedT > 0) {
       m.bleedT -= dt; m.bleedTick -= dt;
-      if (m.bleedTick <= 1e-6) { m.bleedTick += 1; (m.bleedBy || me).hit(m, m.bleedDps); if (m.deadT > 0) return true; }
+      if (m.bleedTick <= 1e-6) { m.bleedTick += 1; (m.bleedBy || me).hit(m, m.bleedDps, 'bleed'); if (m.deadT > 0) return true; }
     }
     m.slowT = Math.max(0, (m.slowT || 0) - dt);
     m.markT = Math.max(0, (m.markT || 0) - dt);
@@ -2042,7 +2060,7 @@ function createSim(character, world = null, group = null) {
     m.freezeT = Math.max(0, (m.freezeT || 0) - dt);
     if (m.burnT > 0) {
       m.burnT -= dt; m.burnTick -= dt;
-      if (m.burnTick <= 1e-6) { m.burnTick += 1; (m.burnBy || me).hit(m, m.burnDps); if (m.deadT > 0) return true; }
+      if (m.burnTick <= 1e-6) { m.burnTick += 1; (m.burnBy || me).hit(m, m.burnDps, 'burn'); if (m.deadT > 0) return true; }
     }
     if (m.poisonT > 0) {
       m.poisonT -= dt; m.poisonTick -= dt;
@@ -2052,7 +2070,7 @@ function createSim(character, world = null, group = null) {
           const next = living().find(o => o !== m && !(o.poisonT > 0) && dist(o, m) < 5 && sight(m, o));
           if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, poisonStacks: m.poisonStacks, angry: true });
         }
-        (m.poisonBy || me).hit(m, m.poisonDps * (m.poisonStacks || 1));
+        (m.poisonBy || me).hit(m, m.poisonDps * (m.poisonStacks || 1), 'poison');
         if (m.deadT > 0) return true;
       }
     }

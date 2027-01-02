@@ -44,14 +44,14 @@ const lookOf = item => [...(item.name + JSON.stringify(item.stats) + item.level)
 const HIVE_ART = { brood: ['#e8900f', '#2a1c14', '#ffd34a'], queen: ['#ffc51f', '#8a5a12', '#fff2a8'],
   frost: ['#6faee0', '#1c3350', '#e0a85a'], bell: ['#cfe8ff', '#5a6a9c', '#f0c060'],
   forge: ['#d8742c', '#2a2326', '#ffc43a'], crown: ['#7a4ac8', '#2a1e4a', '#f0d080'] };
-// tile colours by rarity: [centre, edge, frame]
-const GEAR_TILES = { common: ['#55575a', '#17181a', '#a8aaae'], rare: ['#2a5c9e', '#081630', '#4fa8ff'], epic: ['#6a329c', '#1a0a30', '#d07bff'], legendary: ['#b0560c', '#301404', '#ff9a2e'], hive: ['#9c6c10', '#2a1a04', '#ffd34a'], frost: ['#2c6a8c', '#0a1c2c', '#9fe4ff'], bell: ['#4a5a9c', '#121830', '#f0d080'], forge: ['#8a3c14', '#200c04', '#ffb040'], crown: ['#54308c', '#160a2c', '#f0d080'] };
+// tile colours by rarity: [centre, edge, frame]. A dungeon's own pieces keep their set's colour on the shape only.
+const GEAR_TILES = { common: ['#55575a', '#17181a', '#a8aaae'], rare: ['#2a5c9e', '#081630', '#4fa8ff'], epic: ['#6a329c', '#1a0a30', '#d07bff'], legendary: ['#b0560c', '#301404', '#ff9a2e'] };
 
 function gearIcon(slot, item, classId) {
   const forClass = item?.forClass || classId;
   const look = item ? lookOf(item) : 0;
   const hive = item?.skin && HIVE_ART[item.skin];
-  const [centre, edge, frame] = GEAR_TILES[hive ? GEAR_TILES[item.skin] ? item.skin : 'hive' : item?.rarity || 'common'];
+  const [centre, edge, frame] = GEAR_TILES[item?.rarity || 'common'];
   const last = item ? item.name.split(' ').pop() : '';
   let key, material = 'metal';
   if (slot === 'weapon') key = `${CLASSES[forClass].weapon.toLowerCase()}.${look}`;

@@ -62,8 +62,9 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   Accounts are email and password (`server/accounts.js`). Client and server must be the same version, so restart the server after each push. The host
   runs from `C:\Users\user\TyraServer` (its own clone, `Start-Server.bat`, saves in `data/`). A new thing the screen reads
   from the rules must also be sent by `server/server.js`; a new action needs an entry in its `COMMANDS`.
-- A server restart drops everyone; their game waits for it, has the launcher update (`POST update`) if the server is newer,
-  and comes back by itself (`lost` in `net.js`).
+- A server restart drops everyone; their game waits for it and comes back by itself. If the server is newer, the only
+  button closes the game, and the launcher fetches the update (`lost`, `updateGame` in `net.js`).
+- The launcher opens the game in its own window (Edge or Chrome app mode, profile in `window/` of its folder).
 - A kill you helped with makes the melee gap closers (charge, leap, shadowstep, vault) ready again, so fighters can chain monsters.
 - Ranged spells, the hunter's arrows and the imp reach `RANGED_RANGE` (20 m).
 - Nobody should ever need a new launcher: it rebuilds itself from `launcher/*.cs` (`SelfUpdate.cs`, options in `build.rsp`,
@@ -128,3 +129,6 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   that makes it ranged (`reach`).
 - Online, what the screen draws must move smoothly between server news: boss warnings go through `glide`, the loot pet is
   moved by the screen (`followPet`).
+- The sun's shadows redraw at most 60 times a second (`view.js`), which is what lets a fast screen reach high frame rates.
+- Spells with `fromShadow` (rogue's Nightfall) work only in stealth or `SHADOW_AFTER` seconds after it.
+- Gear numbers have one decimal and are `GEAR_TRIM` (0.75) of what they were; round sums and differences with `tenth`.

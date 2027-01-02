@@ -357,6 +357,13 @@
       onSelf('evasive', 'Evasive Spin', 'Evade the next 2 blows within 4s.', 'evasive', 4, { nullify: 2 }),
       S('rhythm', 'Killing Rhythm', 'Each kill brings another wave for 30% damage.', { hit: (x, m) => { if (m.hp <= 0) x.later(0.4, () => x.burst(x.p, x.radius, x.blow * 0.3)); } }),
     ],
+    nightfall: [
+      inward('maw', 'Drawing Dark', 'Pulls enemies up to 3m inward.', 3),
+      second('encore', 'Second Nightfall', 0.45, 'The dark bursts again for 45% damage.'),
+      mark('blind', 'Blinding Dark', 'blindT', 5, 'Enemies hit miss a third of their attacks for 5s.'),
+      bleed('dusk', 'Dusk Wounds', 'Each hit bleeds for 50% over 6s, stacking 5 times.'),
+      S('return', 'Back to the Shadows', 'With 3 or more enemies in reach, you slip into stealth for 3s.', { cast: x => { if (x.foes(x.p, x.radius).length >= 3) x.later(0.2, () => { x.p.stealth = 3; }); } }),
+    ],
     refresh: [
       S('mend', 'Shadow Mend', 'Restores 30% of your health.', { cast: x => x.heal(x.me, x.maxHp * 0.3) }),
       S('reposition', 'Perfect Reposition', 'Your next 2 Shadowsteps within 8s have no cooldown.', { cast: x => x.during(8, () => { if (x.p.cds.shadowstep > 0 && (x.d.used || 0) < 2) { x.d.used = (x.d.used || 0) + 1; x.reset('shadowstep'); } }, 0.5) }),

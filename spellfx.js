@@ -39,7 +39,7 @@ const SPELL_FX = {
   stab: ['steel', 'twin'], knife: ['steel', 'knife'], vanish: ['shadow', 'smoke'], shadowstep: ['shadow', 'blink'], poisonblade: ['poison', 'twin'],
   fan: ['steel', 'knives'], refresh: ['shadow', 'buff'], gut: ['blood', 'bigslash'], cheapshot: ['nature', 'punch'], smoke: ['shadow', 'smoke'],
   evade: ['steel', 'shield'], deathmark: ['blood', 'execute'], shadowstrike: ['shadow', 'twin'], plague: ['poison', 'wave'],
-  flurry: ['steel', 'whirl'],
+  flurry: ['steel', 'whirl'], nightfall: ['shadow', 'wave'],
   // warlock
   shadow: ['shadow', 'shadowbolt'], imp: ['fire', 'summon'], wither: ['shadow', 'curse'], demon: ['shadow', 'summon'], drain: ['shadow', 'drain'],
   darkrain: ['shadow', 'fall'], firerain: ['fire', 'fall'], demonskin: ['shadow', 'shield'], dread: ['shadow', 'dread'], voidstep: ['shadow', 'blink'],

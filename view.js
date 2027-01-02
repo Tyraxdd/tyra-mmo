@@ -77,6 +77,10 @@ function keepShaders(THREE) {
   // ---- scene ----
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // The sun's shadows draw nearly everything a second time: 60 times a second is as many as the eye can tell, so a
+  // faster screen gets its extra frames without paying for them.
+  renderer.shadowMap.autoUpdate = false;
+  let shadowsDrawn = -1;
   $('game').appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xbfe6e0);
@@ -1108,16 +1112,25 @@ function keepShaders(THREE) {
     if (dim && ev.type === 'float' && !(ev.x === sim.player.x && ev.z === sim.player.z)) return;
     staged(dim ? others : scene, () => react(ev, ally, dim ? otherFx : spellFx));
   }
+  const floating = new Set();     // where the pop-ups of a fight are now, on the screen
+  // places to try, in widths across and pixels up
+  const FLOAT_SPOTS = [[0, 0], [0, -26], [1, -10], [-1, -10], [0, -52], [1, -38], [-1, -38], [1.9, 0], [-1.9, 0], [0, -78], [1.9, -30], [-1.9, -30]];
   function react(ev, ally, fx) {    if (ev.type === 'float') {
       const e = element('float');
       e.textContent = ev.text;
       e.style.color = ev.color;
-      const jitter = Math.random() * 30 - 15;
+      // each takes a free place beside or above those already showing, and keeps it as they all rise
+      const wide = String(ev.text).length * 11 + 14, from = project(ev.x, 2.4, ev.z);
+      const free = ([dx, dy]) => [...floating].every(o => Math.abs(o.x - from.x - dx * wide) >= (o.wide + wide) / 2 || Math.abs(o.y - from.y - dy) >= 24);
+      const [dx, dy] = FLOAT_SPOTS.find(free) || [Math.random() * 3 - 1.5, -Math.random() * 80];
+      const at = { x: from.x + dx * wide, y: from.y + dy, wide };
+      floating.add(at);
       addEffect(1, k => {
         const s = project(ev.x, 2.4, ev.z);
-        e.style.transform = `translate(${s.x + jitter}px, ${s.y - k * 45}px) translate(-50%,-50%)`;
+        at.x = s.x + dx * wide; at.y = s.y + dy - k * 45;
+        e.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%,-50%)`;
         e.style.opacity = 1 - k * k;
-      }, () => e.remove());
+      }, () => { floating.delete(at); e.remove(); });
     } else if (ev.type === 'ring') {
       const r = flatRing(ev.x, ev.z, 0.78, 1, ev.color, 0.9);
       addEffect(0.5, k => { r.scale.setScalar(ev.radius * (0.3 + 0.7 * k)); r.material.opacity = 0.9 * (1 - k); },
@@ -1996,6 +2009,7 @@ function keepShaders(THREE) {
     const you = !watch.on && sim && $('picker').hidden ? [{ name: sim.character.name || 'You', classId: sim.character.classId, player: sim.player }] : [];
     hud.meter(watch.on || you.length ? [...you, ...bots] : []);
     fadeOthers();
+    if (performance.now() - shadowsDrawn > 15) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = performance.now(); }
     renderer.render(scene, camera);
     if (settings.quality !== 'low') glow();
   }

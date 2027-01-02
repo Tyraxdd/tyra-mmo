@@ -39,7 +39,7 @@ function subKit(d, cast) {
 
     // ---- doing things to them ----
     dmg: (m, amount) => m.deadT > 0 ? 0 : d.strike(m, amount, id),      // an extra blow: sets no hooks off again
-    raw: (m, amount) => d.hurt(m, amount),
+    raw: (m, amount) => d.hurt(m, amount, false, id),
     // nothing is left on the fallen, or it would still be there when they come back
     set: (m, key, t) => { if (!(m.deadT > 0)) m[key] = Math.max(m[key] || 0, t); },
     slow: (m, t) => x.set(m, 'slowT', t),

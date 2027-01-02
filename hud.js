@@ -3,10 +3,10 @@
 
 const $ = id => document.getElementById(id);
 
-// The equipment screen: eight places on each side of the character.
-const DOLL_LEFT = ['helmet', 'shoulders', 'chest', 'cloak', 'necklace', 'ring1', 'earring1'];
-const DOLL_RIGHT = ['gloves', 'pants', 'boots', 'ring2', 'earring2', 'trinket1', 'trinket2'];
-const DOLL_HANDS = ['weapon', 'belt', 'offhand'];   // under the character
+// The equipment screen: armour from head to foot in the upper rows, and under it each pair of jewellery side by side.
+const DOLL_LEFT = ['helmet', 'shoulders', 'cloak', 'chest', 'earring1', 'ring1', 'trinket1'];
+const DOLL_RIGHT = ['gloves', 'belt', 'pants', 'boots', 'earring2', 'ring2', 'trinket2'];
+const DOLL_HANDS = ['weapon', 'necklace', 'offhand'];   // under the character
 
 let pressSlot = null;       // set by view.js: what a click on a hotbar slot does
 function createHud({ getSim, settings, onSettings, onChangeClass, portrait, picture, shot, party }) {
@@ -501,7 +501,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     element('pips', row).innerHTML = Array.from({ length: UPGRADE_MAX }, (_, i) => `<i class="${i < step ? 'on' : ''}"></i>`).join('');
     if (step >= UPGRADE_MAX) { element('dim', row).textContent = 'Fully upgraded.'; return; }
     const next = sim.upgraded(item, step + 1), cost = sim.upgradeCost(item);
-    const gains = Object.entries(next).map(([k, v]) => [k, v - item.stats[k]]).filter(([, n]) => n > 0).map(([k, n]) => `+${n} ${STAT_NAMES[k]}`);
+    const gains = Object.entries(next).map(([k, v]) => [k, tenth(v - item.stats[k])]).filter(([, n]) => n > 0).map(([k, n]) => `+${n} ${STAT_NAMES[k]}`);
     element('dim', row).textContent = `Next: ${gains.join(', ')}`;
     button(row, `Upgrade to +${step + 1}  (${cost.scrap} scrap, ${cost.coins} coins)`, () => sim.upgrade(item.id), !!sim.upgradeBlocked(item));
   }
@@ -1230,21 +1230,51 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
   meterBox.className = 'frame';
   meterBox.hidden = true;
   document.body.appendChild(meterBox);          // outside the HUD, so the testing watch screen shows it too
-  let fight = null;   // { base: dealt per player when it began, start, last, total }
+  let fight = null;   // { base: dealt per player when it began, start, last, total }; By: the same, split by source
+  // Hovering a name shows where that player's damage came from, in a box beside the meter.
+  const breakBox = document.createElement('div');
+  breakBox.id = 'meterbreak';
+  breakBox.className = 'frame';
+  breakBox.hidden = true;
+  document.body.appendChild(breakBox);
+  let hovered = null;
+  const SOURCES = { auto: 'Auto attack', pet: 'Pet', poison: 'Poison', bleed: 'Bleed', burn: 'Burn', thorns: 'Thorns', other: 'Other' };
+  meterBox.addEventListener('pointermove', e => { const row = e.target.closest('.dps'); hovered = row ? row.querySelector('em').textContent : null; breakdown(); });
+  meterBox.addEventListener('pointerleave', () => { hovered = null; breakdown(); });
+  let shown = [];     // the meter's rows, for the breakdown
+  function breakdown() {
+    const m = meterBox.hidden ? null : shown.find(r => r.name === hovered);
+    breakBox.hidden = !m;
+    if (!m) return;
+    const was = fight?.baseBy.get(m.player) || {};
+    const parts = Object.entries(m.player.dealtBy || {}).map(([by, total]) => ({ by, done: total - (was[by] || 0) })).filter(x => x.done > 0).sort((a, b) => b.done - a.done);
+    const all = parts.reduce((sum, x) => sum + x.done, 0) || 1, top = parts[0]?.done || 1;
+    const label = by => CLASSES[m.classId]?.skills.find(sk => sk.id === by)?.name || SOURCES[by] || by;
+    const html = '<b><em></em></b>' + parts.map(x =>
+      `<div class="dps"><i style="width:${Math.round(100 * x.done / top)}%"></i><span>${label(x.by)}</span><span>${Math.round(x.done)} · ${Math.round(100 * x.done / all)}%</span></div>`).join('');
+    if (breakBox.dataset.text !== html + m.name) { breakBox.dataset.text = html + m.name; breakBox.innerHTML = html; breakBox.querySelector('em').textContent = m.name; }
+    const at = meterBox.getBoundingClientRect(), own = breakBox.getBoundingClientRect(), zoom = own.width / breakBox.offsetWidth || 1;
+    // beside the meter, on whichever side has room
+    const left = at.left - own.width - 8 >= 0 ? at.left - own.width - 8 : at.right + 8;
+    breakBox.style.left = left / zoom + 'px';
+    breakBox.style.top = Math.max(4, Math.min(at.top, innerHeight - own.height - 4)) / zoom + 'px';
+  }
   function meter(members) {
-    if (!members.length) { meterBox.hidden = true; fight = null; return; }
+    if (!members.length) { meterBox.hidden = breakBox.hidden = true; fight = null; return; }
     const now = performance.now() / 1000;
     const total = members.reduce((sum, m) => sum + (m.player.dealt || 0), 0);
-    if (!fight) fight = { base: new Map(), before: new Map(members.map(m => [m.player, m.player.dealt || 0])), start: now, last: -1e9, total };
+    const by = () => new Map(members.map(m => [m.player, { ...m.player.dealtBy }]));
+    if (!fight) fight = { base: new Map(), baseBy: new Map(), before: new Map(members.map(m => [m.player, m.player.dealt || 0])), beforeBy: by(), start: now, last: -1e9, total };
     if (total > fight.total) {
       // six quiet seconds and the next blow starts a new fight
-      if (now - fight.last > 6) { fight.base = new Map(fight.before); fight.start = now; }
+      if (now - fight.last > 6) { fight.base = new Map(fight.before); fight.baseBy = fight.beforeBy; fight.start = now; }
       fight.last = now;
     }
     fight.total = total;
     for (const m of members) fight.before.set(m.player, m.player.dealt || 0);
+    fight.beforeBy = by();
     meterBox.hidden = settings.meter === false || fight.last < 0;
-    if (meterBox.hidden) return;
+    if (meterBox.hidden) { breakBox.hidden = true; return; }
     const seconds = Math.max(1, fight.last - fight.start);
     const rows = members.map(m => ({ ...m, done: (m.player.dealt || 0) - (fight.base.get(m.player) || 0) })).filter(m => m.done > 0).sort((a, b) => b.done - a.done);
     const all = rows.reduce((sum, m) => sum + m.done, 0) || 1, top = rows[0]?.done || 1;
@@ -1255,8 +1285,15 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       meterBox.innerHTML = html;
       meterBox.querySelectorAll('em').forEach((e, i) => { e.textContent = rows[i].name; });
     }
+    shown = rows;
+    breakdown();
   }
   function toggleMeter() { settings.meter = settings.meter === false; onSettings(); refresh(); if (!$('settings').hidden) renderSettings(); }
+
+  // While you are hidden the edges of the screen sink into shadow.
+  const veil = document.createElement('div');
+  veil.id = 'stealthveil';
+  $('game').after(veil);
 
   // ---- per frame ----
   const tracker = document.createElement('div');
@@ -1326,6 +1363,8 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     $('chasing').hidden = !chasing;
     $('chasing').textContent = `${chasing} chasing you`;
 
+    veil.classList.toggle('on', p.stealth > 0 && p.deadT <= 0);
+
     const t = p.target;
     $('target').hidden = !t;
     if (t) {
@@ -1342,7 +1381,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       const info = sim.skillInfo(id), cd = p.cds[id] || 0;
       b.classList.toggle('locked', !info.rank);
       b.classList.toggle('queued', p.queued === i);
-      b.classList.toggle('oom', !!info.rank && p.mana < info.cost);
+      b.classList.toggle('oom', !!info.rank && (p.mana < info.cost || (!!info.sk.fromShadow && !(p.stealth > 0 || p.shadowT > 0))));
       // the shade shows whichever is longer: this spell's cooldown or the global one
       const shade = Math.max(cd ? cd / info.cd : 0, info.rank ? p.gcd / GCD : 0);
       b.querySelector('i').style.height = 100 * shade + '%';

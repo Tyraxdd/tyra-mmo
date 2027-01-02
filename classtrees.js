@@ -43,7 +43,7 @@ function fxText(key, n, word = 'damage') {
 const sentence = text => text[0].toUpperCase() + text.slice(1);
 // spec: [name, colour, spells its bonuses cover, [row1a, row1b, row2a, row2b, row3, spell, row4a, row4b, spell, row6, capstone]]
 // a talent: [icon, name, max, { effect: per rank }]; a spell node: the spell id.
-const PLACES = [[0, 1], [0, 2], [1, 1], [1, 2], [2, 2], [2, 1], [3, 1], [3, 2], [4, 1], [5, 1], [6, 1], [4, 2], [5, 2], [7, 1], [7, 2], [8, 1]];
+const PLACES = [[0, 1], [0, 2], [1, 1], [1, 2], [2, 2], [2, 1], [3, 1], [3, 2], [4, 1], [5, 1], [6, 1], [4, 2], [5, 2], [7, 1], [7, 2], [8, 1], [3, 3]];      // the last: a second spell some trees have, off to the side
 // Rows added below the first seven: [row5, row6, row8a, row8b, row9]. The first two fill out older rows.
 const MORE_SPECS = {
   paladin: [
@@ -62,7 +62,7 @@ const MORE_SPECS = {
     [['🔨', 'Shield Bash', 3, { dmg: 4 }], ['💪', 'Veteran', 3, { power: 2 }], ['⛓️', 'Tempered Plate', 3, { armor: 5 }], ['❤️', 'Stout Heart', 3, { hp: 3 }], ['🏔️', 'Mountain', 1, { hp: 10, block: 8 }]],
   ],
   rogue: [
-    [['💪', 'Quick Blood', 3, { power: 2 }], ['❤️', 'Hard to Kill', 3, { hp: 3 }], ['🌑', 'Night Blade', 3, { stealthdmg: 8 }], ['🎯', 'Marked Prey', 3, { crit: 3 }], ['💫', 'Eclipse', 1, { stealthdmg: 25, power: 8 }]],
+    [['💪', 'Quick Blood', 3, { power: 2 }], ['❤️', 'Hard to Kill', 3, { hp: 3 }], ['🌑', 'Night Blade', 3, { stealthdmg: 8 }], ['🎯', 'Marked Prey', 3, { crit: 3 }], ['💫', 'Eclipse', 1, { stealthdmg: 25, power: 8 }], 'nightfall'],
     [['🗡️', 'Coated Edge', 3, { dmg: 4 }], ['❤️', 'Immunity', 3, { hp: 3 }], ['🧪', 'Black Vial', 3, { poison: 8 }], ['💪', 'Alchemist', 3, { power: 2 }], ['☠️', 'Pandemic', 1, { poison: 20, dmg: 12 }]],
     [['💪', 'Sure Hands', 3, { power: 2 }], ['💥', 'Deep Cuts', 3, { critdmg: 10 }], ['🗡️', 'Razor Work', 3, { dmg: 4 }], ['❤️', 'Duelist', 3, { hp: 3 }], ['⚔️', 'Dance of Blades', 1, { dmg: 18, crit: 8 }]],
   ],
@@ -142,12 +142,12 @@ const CLASS_SPECS = {
   ],
   rogue: [
     ['Shadow', '#8a7ac8', ['shadowstep', 'vanish', 'refresh', 'evade', 'smoke'], [
-      ['🌑', 'Ambusher', 5, { stealthdmg: 8 }], ['💪', 'Nimble', 5, { power: 2 }], ['⏱️', 'Elusive', 3, { cd: 8 }], ['🌫️', 'Slippery', 3, { block: 3 }], ['💧', 'Quiet Steps', 3, { regen: 8 }], 'shadowstrike',
+      ['🌑', 'Ambusher', 5, { stealthdmg: 8 }], ['💪', 'Nimble', 4, { power: 2.5 }], ['⏱️', 'Elusive', 3, { cd: 8 }], ['🌫️', 'Slippery', 3, { block: 3 }], ['💧', 'Quiet Steps', 3, { regen: 8 }], 'shadowstrike',
       ['🎯', 'Opening', 3, { crit: 4 }], ['❤️', 'Survivor', 2, { hp: 5 }], ['⏱️', 'Master of Shadows', 2, { cd: 10 }], ['🗡️', 'Deep Ambush', 3, { stealthdmg: 12 }], ['👑', 'Phantom', 1, { cd: 20, stealthdmg: 30 }]]],
     ['Venom', '#7fc84a', ['poisonblade', 'fan', 'knife'], [
       ['🧪', 'Potent Toxins', 5, { poison: 8 }], ['💧', 'Thrifty', 5, { mana: 6 }], ['🐍', 'Contagion', 3, { spread: 8 }], ['⏩', 'Quick Hands', 3, { cd: 8 }], ['⭕', 'Wide Fan', 3, { radius: 0.6 }], 'plague',
       ['💉', 'Virulence', 3, { poison: 10 }], ['🎯', 'Weak Points', 2, { crit: 6 }], ['🐍', 'Epidemic', 2, { spread: 10 }], ['☠️', 'Lingering', 3, { poison: 8 }], ['👑', 'Plague Lord', 1, { poison: 25, spread: 20 }]]],
-    ['Blades', '#c9a24a', ['stab', 'gut', 'cheapshot', 'deathmark'], [
+    ['Blades', '#c9a24a', ['knife', 'stab', 'gut', 'cheapshot', 'deathmark'], [
       ['🗡️', 'Sharp Blades', 5, { dmg: 4 }], ['🎯', 'Lethality', 5, { crit: 2 }], ['💥', 'Vicious', 3, { critdmg: 12 }], ['😡', 'Cold Blood', 3, { exec: 7 }], ['⏱️', 'Tempo', 3, { cd: 8 }], 'flurry',
       ['💪', 'Deadly Focus', 3, { power: 3 }], ['🩸', 'Blood Price', 2, { leech: 1 }], ['✂️', 'Assassin', 2, { dmg: 8 }], ['🎯', 'Mortal Aim', 3, { crit: 3 }], ['👑', 'Executioner', 1, { exec: 25, crit: 10 }]]],
   ],
@@ -197,6 +197,7 @@ for (const [classId, id, name, kind, level, cd, range, base, perRank, icon, mana
   ['rogue', 'shadowstrike', 'Shadow Strike', 'damage', 12, 8, 2.8, 3.4, 0.63, '🌘', 20, 0, 'Hits much harder from stealth.', { ambush: 2.5 }],
   ['rogue', 'plague', 'Toxic Burst', 'aoe', 22, 1.5, 0, 0.6, 0.12, '☠️', 30, 0, 'Poisons everything around you.', { radius: 5, poison: 0.3 }],
   ['rogue', 'flurry', 'Whirling Daggers', 'aoe', 22, 9, 0, 3.8, 0.76, '🌪️', 30, 0, 'A dance of blades.', { radius: 4, spin: true }],
+  ['rogue', 'nightfall', 'Nightfall', 'aoe', 22, 12, 0, 3.2, 0.62, '🌌', 30, 0, 'Darkness bursts around you. Only from stealth, or within 4s of leaving it.', { radius: 5, fromShadow: true, spin: true }],
   ['warlock', 'voidbolt', 'Void Lance', 'damage', 12, 8, 12, 2.8, 0.5, '🌌', 28, 0, 'An instant lance of shadow.'],
   ['warlock', 'conflagrate', 'Ignition', 'damage', 12, 9, 12, 3, 0.55, '☄️', 28, 0, 'An instant burst of fire.'],
   ['warlock', 'felfury', 'Fel Fury', 'buff', 12, 40, 0, 0, 0, '💢', 30, 0, 'You and your minion hit harder for 15s.', { dur: 15, buff: { power: 30 } }],

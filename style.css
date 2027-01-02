@@ -626,3 +626,11 @@ button.booksubs { display: block; margin: -2px 0 6px auto; padding: 2px 10px; fo
 #target .debuffs { gap: 8px; padding-right: 6px; }
 #target .debuffs i[data-stacks]::after { font-size: 15px; right: -8px; bottom: -7px; }
 .debuffs i[data-stacks] { z-index: 1; }     /* its number lies over the next mark */
+/* where one player's damage came from */
+#meterbreak { position: fixed; z-index: 16; color: #fff; width: 230px; font-size: 12px; padding: 6px 8px; pointer-events: none; zoom: var(--hud, 1); }
+#meterbreak b { display: block; color: #ffd86b; margin-bottom: 3px; }
+#meterbreak b em { font-style: normal; }
+/* hidden in stealth: the world dims and cools towards the edges */
+#stealthveil { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s;
+  background: radial-gradient(ellipse at 50% 55%, #2a1e5a14 35%, #1a123f8c 78%, #0a0620d9 100%); box-shadow: inset 0 0 90px 10px #6a4fd055; }
+#stealthveil.on { opacity: 1; }

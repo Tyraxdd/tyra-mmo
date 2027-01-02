@@ -145,7 +145,7 @@ function createTooltips(getSim) {
         html += line(`Compared with ${against.name}:`, 'dim');
         if ([...Object.keys(it.stats), ...Object.keys(against.stats)].every(k => (it.stats[k] || 0) === (against.stats[k] || 0))) html += line(`Same attributes`, `dim`);
           for (const k of new Set([...Object.keys(it.stats), ...Object.keys(against.stats)])) {
-          const n = (it.stats[k] || 0) - (against.stats[k] || 0);
+          const n = tenth((it.stats[k] || 0) - (against.stats[k] || 0));
           if (n) html += line(`${n > 0 ? '+' : ''}${n} ${STAT_NAMES[k]}`, n > 0 ? 'good' : 'bad');
         }
       }
@@ -157,7 +157,7 @@ function createTooltips(getSim) {
     if (current && sim.canWear(it)) {
       if (current.skill) html += line(`Worn now also gives +${current.skill.n} to ${current.skill.name}`, 'dim');
       const changes = [...new Set([...Object.keys(it.stats), ...Object.keys(current.stats)])]
-        .map(k => [k, (it.stats[k] || 0) - (current.stats[k] || 0)]).filter(([, n]) => n);
+        .map(k => [k, tenth((it.stats[k] || 0) - (current.stats[k] || 0))]).filter(([, n]) => n);
       html += line(`Compared with ${current.name}:`, 'dim');
       for (const [k, n] of changes) html += line(`${n > 0 ? '+' : ''}${n} ${STAT_NAMES[k]}`, n > 0 ? 'good' : 'bad');
     }

@@ -1480,11 +1480,18 @@ function createArt(THREE, scene, assets) {
     },
     growGrass,
     setBelfry(state) { bellState = state; },
-    // a doorway you have walked out in front of would otherwise fill the view from behind
+    // A doorway that really stands between the camera and you thins out; otherwise it is always there.
     seeThrough(eye, p) {
-      for (const { k, parts } of gates) {
-        const between = Math.abs(p.x - k.x) < 7 && (eye.z - k.z) * (p.z - k.z) < 0;
-        for (const o of parts) o.visible = !between;
+      for (const gate of gates) {
+        const { k, parts } = gate, t = (k.z - eye.z) / (p.z - eye.z);
+        // where the line of sight passes the doorway's wall: across it, and below the top of the stones
+        const between = t > 0 && t < 1 && Math.abs(eye.x + (p.x - eye.x) * t - k.x) < 4.2 && eye.y + (1.5 - eye.y) * t < 5.2;
+        if (between === !!gate.thin) continue;
+        gate.thin = between;
+        for (const o of parts) {
+          if (!o.material.map) { o.visible = !between; continue; }     // the swirl inside is shared by other doors
+          Object.assign(o.material, { transparent: between, opacity: between ? 0.25 : 1, depthWrite: !between, needsUpdate: true });
+        }
       }
     },
     animateWorld(time, focus) {

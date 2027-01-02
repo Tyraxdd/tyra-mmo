@@ -257,7 +257,28 @@ partial class Launcher : Form
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
     }
 
-    // Serves the game's files to your own browser (this computer only) and opens it.
+    // The game in a window of its own, without tabs or an address bar: the "app" mode of Edge, which Windows comes with,
+    // or of Chrome. It has a profile of its own, so extensions and other tabs stay out of it. False if neither is here.
+    static bool OpenWindow(string address)
+    {
+        foreach (var name in new[] { "msedge.exe", "chrome.exe" })
+        {
+            string program = null;
+            foreach (var hive in new[] { "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE" })
+                program = program ?? Microsoft.Win32.Registry.GetValue(hive + @"\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + name, "", null) as string;
+            if (program == null || !File.Exists(program.Trim('"'))) continue;
+            try
+            {
+                Process.Start(program.Trim('"'), "--app=" + address + " \"--user-data-dir=" + Path.Combine(Home, "window")
+                    + "\" --start-maximized --no-first-run --no-default-browser-check --force_high_performance_gpu");
+                return true;
+            }
+            catch (Exception) { }
+        }
+        return false;
+    }
+
+    // Serves the game's files (to this computer only) and opens the game.
     void Play()
     {
         if (listener == null)
@@ -275,8 +296,10 @@ partial class Launcher : Form
             work.IsBackground = true;
             work.Start();
         }
-        if (string.IsNullOrEmpty(TestHome)) Process.Start(Address + "?online");
-        status.Text = "The game is open in your browser. Keep this window open while you play.";
+        bool window = true;
+        if (string.IsNullOrEmpty(TestHome) && !(window = OpenWindow(Address + "?online"))) Process.Start(Address + "?online");
+        status.Text = "The game is open in " + (window ? "its own window" : "your browser") + ". Keep this launcher open while you play.";
+        if (window) WindowState = FormWindowState.Minimized;
     }
 
     static readonly Dictionary<string, string> Types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
@@ -314,6 +337,17 @@ partial class Launcher : Form
                         Say(Patch(), -2);
                         UpdateSelf();     // used from the next start
                         Send(response, "text/plain", Encoding.UTF8.GetBytes("updated"));
+                    }
+                    // the game closes itself because the server is newer: come back up and fetch the new version
+                    else if (wanted == "quit" && context.Request.HttpMethod == "POST" && context.Request.Headers["X-Tyra"] == "quit")
+                    {
+                        Send(response, "text/plain", Encoding.UTF8.GetBytes("closing"));
+                        BeginInvoke((Action)delegate
+                        {
+                            WindowState = FormWindowState.Normal;
+                            Activate();
+                            Check();
+                        });
                     }
                     else if (wanted == "session.json" && auth.Session != "")
                     {
