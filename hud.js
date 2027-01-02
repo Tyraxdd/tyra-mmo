@@ -524,7 +524,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   KEYS.onChange = labelKeys;
 
   // ---- maps ----
-  // The travel map is the owner's painting of the continent (assets/map/world.webp). Click a region to see the
+  // The travel map is the owner's painting of the continent (assets/map/world.jpg). Click a region to see the
   // zones in it, drawn with pieces cut out of the same painting. The names and levels are written by the game,
   // on plaques over the painted ones, so they are always the real ones.
   const CROP = { x: 128, y: 108, w: 1418, h: 730 };     // the sea and land inside the painting's frame
@@ -562,7 +562,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   let mapRegion = null, painted = '';
   const painting = new Image();
   painting.onload = () => { painted = ''; cuts.clear(); };
-  painting.src = 'assets/map/world.webp';
+  painting.src = 'assets/map/world.jpg';
   Object.assign($('mapCanvas'), { width: CROP.w, height: CROP.h });
   const mapClose = button($('map').querySelector('header'), '\u2715', () => toggle('map'));
   mapClose.id = 'mapclose';

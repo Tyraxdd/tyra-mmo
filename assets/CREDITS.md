@@ -1,6 +1,6 @@
 # Models and pictures in this folder
 
-- `map/world.webp`: the world map painting, supplied by the owner.
+- `map/world.jpg`: the world map painting, supplied by the owner.
 
 Everything here is free to share. The packs are licensed CC0 (public domain), so credit is not required and given anyway.
 The one exception is the icons, which **must** be credited.
