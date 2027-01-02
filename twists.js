@@ -8,15 +8,15 @@ const SUB_PICKS = 3;
 // code -> [what the player reads, what sim.js reads]
 const TWISTS = {
   // where an attack goes
-  bounce: ['Bounces on to 2 more nearby enemies for 60% damage.', { bounce: 2 }],
-  splash: ['Bursts on impact: enemies next to the target take half damage.', { splash: 3.5 }],
+  bounce: ['Bounces on to 2 more nearby enemies for 40% damage.', { bounce: 2 }],
+  splash: ['Bursts on impact: enemies next to the target take 35% damage.', { splash: 3.5, splashShare: 0.35 }],
   cleave: ['Cleaves: enemies next to the target take half damage.', { splash: 3.5 }],           // for melee blows
-  spread: ['Spreads to 2 more nearby enemies for 60% damage.', { bounce: 2 }],                  // poisons and curses
+  spread: ['Spreads to 2 more nearby enemies for 40% damage.', { bounce: 2 }],                  // poisons and curses
   pierce: ['Flies its full range and hits everything in its path.', { pierce: true }],
   echo: ['Strikes again 0.6s later for 45% damage.', { echo: 0.45 }],
   linger: ['Leaves a burning patch for 3s: 6 hits of 12% damage each.', { linger: 0.12 }],
   first: ['The first pulse deals double damage.', { first: 2 }],
-  finale: ['Ends in a burst that hits everything around it.', { finale: 2.5 }],
+  finale: ['Ends in a burst that hits everything around it.', { finale: 1.75 }],
   long: ['Lasts 50% longer.', { long: 1.5 }],
   twin: ['Sets two traps at once.', { twin: true }],
   // what each hit leaves behind
@@ -47,7 +47,7 @@ const TWISTS = {
   hot: ['Also keeps healing for 6s.', { mendOver: 0.5 }],
   again: ['Happens again a moment later at 40% strength.', { again: 0.4 }],
   overflow: ['Healing past full health becomes a shield.', { overflow: 0.6 }],
-  burst: ['Light bursts from whoever you help, hurting enemies around them.', { burst: 0.9 }],
+  burst: ['Light bursts from whoever you help, hurting enemies around them.', { burst: 0.65 }],
   frost: ['Freezes enemies around whoever you help for 1.5s.', { frost: 1.5 }],
   thorns: ['Attackers take damage while the shield holds.', { thorns: 0.8 }],
   guard: ['Also puts a shield on you.', { selfShield: 30 }],
@@ -206,11 +206,8 @@ const SPELL_TWISTS = {
   thornburst: 'Grasping Brambles:pull|Overgrowth:long|Sharp Thorns:first|Nettle Sting:weaken|Rich Soil:siphon',
 };
 
-const QUICK_CD = 0.7;   // what the area attacks you farm with wait between casts
 for (const cls of Object.values(CLASSES)) {
   for (const sk of cls.skills) {
-    // area attacks on a short cooldown; single-target spells, stuns, traps and big ones keep theirs
-    if (sk.kind === 'aoe' && !sk.trap && !sk.freeze && sk.cd > 0 && sk.cd <= 9) sk.cd = QUICK_CD;
     const five = SPELL_TWISTS[sk.id];
     if (five) sk.subs = five.split('|').map(one => { const [name, code] = one.split(':'); return sub(code, name, ...TWISTS[code]); });
   }

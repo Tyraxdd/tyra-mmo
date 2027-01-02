@@ -38,15 +38,15 @@ const BRIDGES = [
 for (const [a, b] of BRIDGES) for (const side of [-DOOR_HALF, DOOR_HALF]) BELFRY_WALLS.push([BELFRY.x + side, a, BELFRY.x + side, b]);
 BELFRY_WALLS.push([BELFRY.x - DOOR_HALF, LANDING_END, BELFRY.x + DOOR_HALF, LANDING_END]);
 
-const doorAt = z => [BELFRY.x - DOOR_HALF, z, BELFRY.x + DOOR_HALF, z];
+const doorAt = (room, side) => [room.x - DOOR_HALF, doorZ(room, side), room.x + DOOR_HALF, doorZ(room, side)];
 // The way on is sealed while a hall's boss lives, and the way in shuts once its fight is on.
 function belfryGates(monsters) {
   const walls = [];
   for (const m of monsters) {
     const room = BELL_ROOMS[m.def.boss];
     if (!room || m.deadT > 0) continue;
-    if (m.def.boss !== 'wraith') walls.push(doorAt(doorZ(room, -1)));
-    if (m.fight?.shut) walls.push(doorAt(doorZ(room, 1)));
+    if (!room.last && m.def.boss !== 'wraith') walls.push(doorAt(room, -1));
+    if (m.fight?.shut) walls.push(doorAt(room, 1));
   }
   return walls;
 }
@@ -55,9 +55,10 @@ function belfryGates(monsters) {
 const BELFRY_WAY = [134, 112, 96, 88, 62, 36, 27, 22, 17, 8, -18, -44, -52, -58, -64, -72, -102].map(z => ({ x: BELFRY.x, z }));
 function belfryRoute(from, to, sealed) {
   if (clearWay(from, to, sealed)) return to;
-  const between = BELFRY_WAY.filter(w => (w.z - from.z) * (to.z - from.z) >= -30).sort((a, b) => Math.abs(a.z - to.z) - Math.abs(b.z - to.z));
+  const x = Math.round(from.x / 3000) * 3000, way = BELFRY_WAY.map(w => ({ x, z: w.z }));     // the later dungeons are laid out the same
+  const between = way.filter(w => (w.z - from.z) * (to.z - from.z) >= -30).sort((a, b) => Math.abs(a.z - to.z) - Math.abs(b.z - to.z));
   return between.find(w => Math.hypot(w.x - from.x, w.z - from.z) > 1.5 && clearWay(from, w, sealed))
-    || BELFRY_WAY.reduce((a, b) => Math.abs(b.z - from.z) < Math.abs(a.z - from.z) ? b : a);
+    || way.reduce((a, b) => Math.abs(b.z - from.z) < Math.abs(a.z - from.z) ? b : a);
 }
 
 // ---- who lives here ----
@@ -125,7 +126,15 @@ const TOMB = { time: 13 };
 const ANVILS = { warn: 6, radius: 4.5, spread: 19, each: 0.22, damage: 0.12 };
 const TOLLS = { rings: 4, apart: 2.4, speed: 11, gap: 1.1, damage: 0.35, reach: 40 };
 const ECHOES = { time: 22, damage: 0.75 };
+// The floor slam of the later dungeons: waves along the ground with a pause between them, each to be jumped.
+// `late` is how long after a wave reaches you a jump still counts, which also makes up for online delay.
+const QUAKE = { warn: 1.4, radius: 6, waves: 3, apart: 1.3, speed: 14, reach: 42, damage: 0.28, late: 0.2 };
 const COLLAPSE = { warn: 5, edge: 23, tick: 0.5, damage: 0.09 };
+const DEEP_WAVES = {
+  lanes: { waves: 4, apart: 2.5, warn: 2.1, damage: 0.4 },
+  quarters: { waves: 5, apart: 2.2, warn: 1.9, damage: 0.4 },
+  pulse: { waves: 4, apart: 2.3, warn: 1.9, damage: 0.45 },
+};
 
 const inBell = (boss, e) => Math.hypot(e.x - BELL_ROOMS[boss].x, e.z - BELL_ROOMS[boss].z) < BELL_ROOMS[boss].r - 0.5;
 const turnGap = (a, b) => Math.abs(((a - b) % TAU + TAU * 1.5) % TAU - Math.PI);
@@ -148,7 +157,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
   const f = m.fight, say = text => { for (const a of inside) a.say(text); };
   m.freezeT = 0; m.slowT = 0;
   if (!f.shut && (f.age = (f.age || 0) + dt) >= DOORS_SHUT_AFTER) {
-    if (m.allIn) { f.shut = true; say('The doors freeze shut behind you!'); }
+    if (m.allIn) { f.shut = true; say(room.theme?.shut || 'The doors freeze shut behind you!'); }
     else if (!f.waiting) { f.waiting = true; say('The doors wait for the rest of your group.'); }
   }
   const hit = (test, damage, opts) => { for (const a of inside) if (test(a.p)) a.blast(damage, opts); };
@@ -162,24 +171,33 @@ function belfryTick(m, inside, dt, group, adds = []) {
   // ---- the big one ----
   const threshold = [0.75, 0.5, 0.25][f.phase];
   if (threshold !== undefined && m.hp <= m.maxHp * threshold && !f.big) {
-    const big = BIG[kind][f.phase++];
-    f.casts = []; f.volley = 0; f.big = { name: big, t: 0 }; f.next = BELL_PAUSE;
+    const [big, call] = [].concat(BIG[kind][f.phase++]), shout = line => say(call || line);
+    f.casts = []; f.volley = 0; f.quake = null; f.big = { name: big, t: 0 }; f.next = BELL_PAUSE;
     const centre = () => { m.x = room.x; m.z = room.z; };
     if (big === 'whiteout') {
-      const first = (Math.random() * 3) | 0;
-      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.r, safe: [LAMPS[first], LAMPS[(first + 1) % 3]].map(l => ({ x: l.x, z: l.z, r: WHITEOUT.safe })) });
-      say('WHITEOUT! The Frostkeeper snuffs the lamps. Reach one that still burns!');
+      const first = (Math.random() * 3) | 0, turn = Math.random() * TAU;
+      const spots = room.theme ? [turn, turn + 2.3].map(a => ({ x: room.x + Math.cos(a) * 17, z: room.z + Math.sin(a) * 17 })) : [LAMPS[first], LAMPS[(first + 1) % 3]];
+      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.r, safe: spots.map(l => ({ x: l.x, z: l.z, r: WHITEOUT.safe })) });
+      shout('WHITEOUT! The Frostkeeper snuffs the lamps. Reach one that still burns!');
+    } else if (big === 'haven') {
+      const turn = Math.random() * TAU;
+      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.r, safe: [turn, turn + 2.3].map(a => ({ x: room.x + Math.cos(a) * 17, z: room.z + Math.sin(a) * 17, r: WHITEOUT.safe })) });
+      shout('Get somewhere safe!');
+    } else if (big === 'lanes' || big === 'quarters' || big === 'pulse') {
+      centre();
+      Object.assign(f.big, { waves: DEEP_WAVES[big].waves, n: 0, wait: 0.4, turn: Math.random() * TAU });
+      shout('Watch the floor!');
     } else if (big === 'avalanche') {
       f.big.waves = AVALANCHE.waves; f.big.wait = 0;
-      say('AVALANCHE! Stand in the gap in each wall of ice.');
+      shout('AVALANCHE! Stand in the gap in each wall of ice.');
     } else if (big === 'gaze') {
       centre();
       cast('beam', GAZE.warn + GAZE.time, { angle: Math.random() * TAU, warn: GAZE.warn, turn: GAZE.turn * (Math.random() < 0.5 ? -1 : 1), length: GAZE.length, width: GAZE.width, cool: new Map() });
-      say("THE LANTERN'S GAZE! Keep ahead of the sweeping light.");
+      shout("THE LANTERN'S GAZE! Keep ahead of the sweeping light.");
     } else if (big === 'shackles') {
       const pool = [...inside].sort(() => Math.random() - 0.5);
       for (let i = 0; i + 1 < pool.length; i += 2) cast('chain', SHACKLES.time, { a: pool[i], b: pool[i + 1], apart: SHACKLES.apart });
-      say('SHACKLES! Chained players, run apart until the chain snaps.');
+      shout('SHACKLES! Chained players, run apart until the chain snaps.');
     } else if (big === 'tomb') {
       const tomb = adds[0];
       if (inside.length > 1 && tomb) {
@@ -187,17 +205,17 @@ function belfryTick(m, inside, dt, group, adds = []) {
         Object.assign(tomb, { deadT: 0, hp: tomb.maxHp, x: on.p.x, z: on.p.z, angry: true, tauntT: 0, poisonT: 0, burnT: 0 });
         tomb.threat?.clear();
         cast('tomb', TOMB.time, { on, add: tomb, r: 2.5 });
-        say('ICE TOMB! Break your friend out before it crushes them.');
+        shout('ICE TOMB! Break your friend out before it crushes them.');
       }
     } else if (big === 'anvils') {
       const count = Math.max(1, Math.min(4, group)), turn = (Math.random() * 4 | 0) * Math.PI / 2 + Math.PI / 4;
       centre();
       const spots = Array.from({ length: count }, (_, i) => ({ x: room.x + Math.cos(turn + i * TAU / count) * ANVILS.spread, z: room.z + Math.sin(turn + i * TAU / count) * ANVILS.spread }));
       for (const s of spots) cast('soak', ANVILS.warn, { x: s.x, z: s.z, r: ANVILS.radius });
-      say('THE ANVILS FALL! Every circle needs someone standing in it.');
+      shout('THE ANVILS FALL! Every circle needs someone standing in it.');
     } else if (big === 'tolls') {
       centre(); f.big.rings = TOLLS.rings; f.big.wait = 1.2;
-      say('THE BELL TOLLS! Slip through the gap in each ring, or dodge through it.');
+      shout('THE BELL TOLLS! Slip through the gap in each ring, or dodge through it.');
     } else if (big === 'echoes') {
       centre();
       adds.forEach((a, i) => {
@@ -206,10 +224,10 @@ function belfryTick(m, inside, dt, group, adds = []) {
         a.threat?.clear();
       });
       cast('knell', ECHOES.time, { x: room.x, z: room.z });
-      say('ECHOES! Silence them all before the great knell.');
+      shout('ECHOES! Silence them all before the great knell.');
     } else if (big === 'collapse') {
       cast('crack', COLLAPSE.warn, { x: room.x, z: room.z, inner: COLLAPSE.edge, r: room.r });
-      say('THE VAULT IS BREAKING! Get away from the edge.');
+      shout('THE VAULT IS BREAKING! Get away from the edge.');
     }
   }
   f.shield = kind === 'wraith' && adds.some(a => a.deadT <= 0);
@@ -228,8 +246,23 @@ function belfryTick(m, inside, dt, group, adds = []) {
       b.gapAt = (b.gapAt ?? Math.random() * TAU) + (Math.random() < 0.5 ? -1 : 1) * 1.1;
       f.tolls.push({ x: room.x, z: room.z, d: 0, speed: TOLLS.speed, gapAt: b.gapAt, gap: TOLLS.gap, reach: TOLLS.reach, hit: new Set() });
     }
+    // the patterns only the later dungeons have, a wave at a time
+    if (DEEP_WAVES[b.name] && (b.wait -= dt) <= 0 && b.waves > 0) {
+      const rule = DEEP_WAVES[b.name], n = b.n++;
+      b.waves--; b.wait = rule.apart;
+      if (b.name === 'lanes') {
+        for (let i = -2; i <= 2; i++) {
+          const x = room.x + i * 14 + (n % 2 ? 7 : 0);
+          cast('line', rule.warn, { x, z: room.z - room.r, angle: Math.PI / 2, length: room.r * 2, width: 6, damage: rule.damage, lanes: true });
+        }
+      } else if (b.name === 'quarters') {
+        for (const side of [0, Math.PI]) cast('cone', rule.warn, { angle: b.turn + (n % 2) * Math.PI / 2 + side, r: room.r, half: 0.7, damage: rule.damage });
+      } else if (n % 2) cast('donut', rule.warn, { inner: 9, r: room.r, damage: rule.damage });
+      else cast('slam', rule.warn, { r: 10, damage: rule.damage });
+    }
     // it is over once nothing of it is left on the floor
-    const pending = b.waves > 0 || b.rings > 0 || f.tolls.length || ['haven', 'wall', 'beam', 'chain', 'tomb', 'soak', 'knell', 'crack'].some(live);
+    const pending = b.waves > 0 || b.rings > 0 || f.tolls.length || ['haven', 'wall', 'beam', 'chain', 'tomb', 'soak', 'knell', 'crack'].some(live)
+      || (!!DEEP_WAVES[b.name] && ['line', 'cone', 'slam', 'donut'].some(live));
     if (!pending && b.t > 1) { f.big = null; f.next = 1.5; }
   }
 
@@ -269,10 +302,14 @@ function belfryTick(m, inside, dt, group, adds = []) {
 
   // ---- the smaller attacks ----
   const winding = f.casts.some(c => c.shape !== 'drop' && c.shape !== 'tomb');
-  if (!f.big && !winding && !f.volley && !f.dash && (f.next -= dt) <= 0) {
+  if (!f.big && !winding && !f.volley && !f.quake && !f.dash && (f.next -= dt) <= 0) {
     const attack = FILLER[kind][f.turns++ % FILLER[kind].length];
     if (attack === 'cone') cast('cone', CONE.warn, { angle: angleTo(prey), r: CONE.radius, half: CONE.half });
     else if (attack === 'slam') cast('slam', BELL_SLAM.warn, { r: BELL_SLAM.radius });
+    else if (attack === 'quake') {
+      cast('quake', QUAKE.warn, { r: QUAKE.radius, low: true });
+      say(`${m.def.name} raises both fists. JUMP over every wave!`);
+    }
     else if (attack === 'donut') cast('donut', BELL_DONUT.warn, { inner: BELL_DONUT.inner, r: BELL_DONUT.radius });
     else if (attack === 'line') cast('line', CHARGE.warn, { angle: angleTo(prey), length: CHARGE.length, width: CHARGE.width, dash: true, damage: CHARGE.damage });
     else if (attack === 'lash') cast('line', LASH.warn, { angle: angleTo(prey), length: LASH.length, width: LASH.width, damage: LASH.damage });
@@ -281,10 +318,10 @@ function belfryTick(m, inside, dt, group, adds = []) {
       for (let i = 0; i < 4; i++) cast('line', LASH.warn + 0.3, { angle: turn + i * Math.PI / 2, length: LASH.length, width: LASH.width, damage: LASH.damage, cross: true });
     } else if (attack === 'brand') {
       cast('bomb', BRAND.warn, { on: prey, x: prey.p.x, z: prey.p.z, r: BRAND.radius });
-      say('Frost brand! Carry it away from the others.');
+      say(room.theme?.brand || 'Frost brand! Carry it away from the others.');
     } else if (attack === 'stack') {
       cast('stack', BELL_STACK.warn, { on: prey, x: prey.p.x, z: prey.p.z, r: BELL_STACK.radius });
-      say('The Wraith marks someone. Stack on them!');
+      say(room.theme?.stack || 'The Wraith marks someone. Stack on them!');
     } else if (attack === 'rings') cast('rings', BELL_RINGS.warn, { r: BELL_RINGS.radius, turn: Math.random() * TAU, gaps: BELL_RINGS.gaps, gap: BELL_RINGS.gap });
     else if (attack === 'drops') { f.volley = BELL_DROPS.times; f.volleyT = 0; }
     else if (attack === 'pools') for (const a of inside) cast('pool', 1.4, { x: a.p.x, z: a.p.z, r: 3.5 });
@@ -339,7 +376,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
       continue;
     }
     if (c.shape === 'knell') {
-      if (!adds.some(a => a.deadT <= 0)) { drop(c); say('The echoes fall silent.'); }
+      if (!adds.some(a => a.deadT <= 0)) { drop(c); say(room.theme?.silenced || 'The echoes fall silent.'); }
       else if (c.t >= c.total) {
         drop(c);
         hit(() => true, ECHOES.damage, { sure: true });
@@ -358,21 +395,21 @@ function belfryTick(m, inside, dt, group, adds = []) {
         f.dash = { from: { x: c.x, z: c.z }, to, t: 0 };
       }
     } else if (c.shape === 'cone') {
-      hit(p => { const d = Math.hypot(p.x - c.x, p.z - c.z); return d < c.r && turnGap(Math.atan2(p.z - c.z, p.x - c.x), c.angle) < c.half; }, CONE.damage);
-    } else if (c.shape === 'slam') hit(p => Math.hypot(p.x - c.x, p.z - c.z) < c.r + 0.3, BELL_SLAM.damage);
-    else if (c.shape === 'donut') hit(p => { const d = Math.hypot(p.x - c.x, p.z - c.z); return d > c.inner && d < c.r; }, BELL_DONUT.damage);
+      hit(p => { const d = Math.hypot(p.x - c.x, p.z - c.z); return d < c.r && turnGap(Math.atan2(p.z - c.z, p.x - c.x), c.angle) < c.half; }, c.damage || CONE.damage);
+    } else if (c.shape === 'slam') hit(p => Math.hypot(p.x - c.x, p.z - c.z) < c.r + 0.3, c.damage || BELL_SLAM.damage);
+    else if (c.shape === 'donut') hit(p => { const d = Math.hypot(p.x - c.x, p.z - c.z); return d > c.inner && d < c.r; }, c.damage || BELL_DONUT.damage);
     else if (c.shape === 'rings') {
       hit(p => Math.hypot(p.x - c.x, p.z - c.z) < c.r
         && !Array.from({ length: c.gaps }, (_, i) => c.turn + i * TAU / c.gaps).some(g => turnGap(Math.atan2(p.z - c.z, p.x - c.x), g) < c.gap / 2), BELL_RINGS.damage);
     } else if (c.shape === 'drop') {
       for (const a of inside) if (!c.struck.has(a) && near(a, c, c.r + 0.3)) { c.struck.add(a); a.blast(BELL_DROPS.damage); }
-    } else if (c.shape === 'pool') f.pools.push({ x: c.x, z: c.z, r: c.r, tick: 0.5, life: 16 });
+    } else if (c.shape === 'pool') f.pools.push({ x: c.x, z: c.z, r: c.r, tick: 0.5, life: 16, tint: room.theme?.pool });
     else if (c.shape === 'bomb') {
       for (const a of inside) {
         if (a === c.on) a.blast(BRAND.carrier, { sure: true });
         else if (near(a, c, c.r + 0.3)) a.blast(BRAND.damage, { sure: true });
       }
-      f.pools.push({ x: c.x, z: c.z, r: c.r * 0.7, tick: 0.5, life: BRAND.stays });
+      f.pools.push({ x: c.x, z: c.z, r: c.r * 0.7, tick: 0.5, life: BRAND.stays, tint: room.theme?.pool });
     } else if (c.shape === 'stack') {
       const within = inside.filter(a => near(a, c, c.r + 0.4));
       const count = group === 1 ? Math.max(2, within.length) : within.length;
@@ -382,7 +419,16 @@ function belfryTick(m, inside, dt, group, adds = []) {
       const within = inside.filter(a => near(a, c, c.r + 0.4));
       if (within.length) for (const a of within) a.blast(ANVILS.damage, { sure: true });
       else hit(() => true, ANVILS.each, { sure: true });
-    } else if (c.shape === 'crack') { f.edge = c.inner; say('The outer floor falls away into the dark.'); }
+    } else if (c.shape === 'quake') f.quake = { x: c.x, z: c.z, waves: QUAKE.waves, wait: 0 };
+    else if (c.shape === 'crack') { f.edge = c.inner; say('The outer floor falls away into the dark.'); }
+  }
+  // the waves of a floor slam, one after another
+  if (f.quake && (f.quake.wait -= dt) <= 0) {
+    const wave = { x: f.quake.x, z: f.quake.z, d: 0, speed: QUAKE.speed, gapAt: 0, gap: 0, reach: QUAKE.reach, hit: new Set(), low: true };
+    Object.defineProperty(wave, 'due', { value: new Map() });    // who it has reached and not yet settled; not sent anywhere
+    f.tolls.push(wave);
+    f.quake.wait = QUAKE.apart;
+    if (!--f.quake.waves) f.quake = null;
   }
   // the bell's rings roll outward
   for (const s of [...f.tolls]) {
@@ -390,9 +436,18 @@ function belfryTick(m, inside, dt, group, adds = []) {
     for (const a of inside) {
       if (s.hit.has(a) || Math.hypot(a.p.x - s.x, a.p.z - s.z) > s.d) continue;
       s.hit.add(a);
-      if (turnGap(Math.atan2(a.p.z - s.z, a.p.x - s.x), s.gapAt) > s.gap / 2) a.blast(TOLLS.damage);
+      if (s.low) s.due.set(a, QUAKE.late);
+      else if (turnGap(Math.atan2(a.p.z - s.z, a.p.x - s.x), s.gapAt) > s.gap / 2) a.blast(TOLLS.damage);
     }
-    if (s.d > s.reach) f.tolls.splice(f.tolls.indexOf(s), 1);
+    // a wave along the ground: in the air as it passes, or just after, and you are over it
+    for (const [a, left] of s.due || []) {
+      const up = a.p.jump > JUMP_CLEAR && a.p.jump < JUMP_TIME - JUMP_CLEAR;
+      if (up) a.blast(QUAKE.damage, { low: true });
+      else if (left > dt) { s.due.set(a, left - dt); continue; }
+      else a.blast(QUAKE.damage, { sure: true });
+      s.due.delete(a);
+    }
+    if (s.d > s.reach && !s.due?.size) f.tolls.splice(f.tolls.indexOf(s), 1);
   }
   if (f.dash) {
     const d = f.dash, k = Math.min(1, (d.t += dt) / 0.35);
@@ -402,8 +457,8 @@ function belfryTick(m, inside, dt, group, adds = []) {
     if (k >= 1) f.dash = null;
     return true;
   }
-  const busy = f.casts.find(c => ['line', 'cone', 'slam', 'donut', 'rings', 'beam', 'haven', 'knell', 'wall', 'soak', 'crack'].includes(c.shape));
-  if (busy && (busy.shape === 'line' || busy.shape === 'cone' || busy.shape === 'beam') && !busy.cross) m.face = Math.atan2(Math.cos(busy.angle), Math.sin(busy.angle));
+  const busy = f.casts.find(c => ['quake', 'line', 'cone', 'slam', 'donut', 'rings', 'beam', 'haven', 'knell', 'wall', 'soak', 'crack'].includes(c.shape));
+  if (busy && (busy.shape === 'line' || busy.shape === 'cone' || busy.shape === 'beam') && !busy.cross && !busy.lanes) m.face = Math.atan2(Math.cos(busy.angle), Math.sin(busy.angle));
   return !!busy || !!f.tolls.length || f.big?.name === 'avalanche';
 }
 

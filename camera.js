@@ -125,11 +125,14 @@ function createSky(THREE, scene) {
   dome.visible = false;
   scene.add(dome);
   // horizon (also the color of the haze), overhead, and the hills, for each kind of country
-  const MOODS = [[0x86b2a0, 0x4a86b8, 0x1f4a38], [0xc2d2e4, 0x6c8fd0, 0x7890b8], [0xe2c99a, 0x5f9ad0, 0x8a7040], [0x4a2e0a, 0x140b02, 0x2a1a04], [0x2c5580, 0x060c22, 0x14264a]];
+  const MOODS = [[0x86b2a0, 0x4a86b8, 0x1f4a38], [0xc2d2e4, 0x6c8fd0, 0x7890b8], [0xe2c99a, 0x5f9ad0, 0x8a7040], [0x4a2e0a, 0x140b02, 0x2a1a04], [0x2c5580, 0x060c22, 0x14264a],
+    [0x9a96a8, 0x3c405c, 0x3a3844], [0x4a3a68, 0x0c0818, 0x1a1230],     // 5 the Castle, 6 its Depths
+    [0x6a2408, 0x120502, 0x2a0e04], [0x3a1a5a, 0x08030f, 0x180a28]];    // 7 the Ember Foundry, 8 the Hollow Cathedral
+  const LAND_MOOD = [0, 1, 2, 5, 6];
   return {
     // returns the haze color for the area
     show(camera, tile, time) {
-      const [low, top, land] = MOODS[tile.id === 'belfry' ? 4 : tile.dungeon ? 3 : tile.biome || 0];
+      const [low, top, land] = MOODS[tile.mood ?? (tile.id === 'belfry' ? 4 : tile.dungeon ? 3 : LAND_MOOD[tile.biome || 0])];
       uniforms.low.value.setHex(low); uniforms.top.value.setHex(top); uniforms.land.value.setHex(land);
       uniforms.outdoors.value = tile.dungeon ? 0 : 1;
       uniforms.time.value = time;

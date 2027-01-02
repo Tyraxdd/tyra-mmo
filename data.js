@@ -1,8 +1,10 @@
 // All tunable game content. Edit numbers here and refresh the page.
 'use strict';
 
-const MOB_RATE = { hp: 1.8 };   // on every monster's health except dungeon bosses'; tuning.json can change it live
-const MAX_LEVEL = 50;     // the finished game goes to 250; this is what is designed so far
+const MOB_RATE = { hp: 1.8, dmg: 1.3 };   // hp: on every monster's health except dungeon bosses' (tuning.json can change it live). dmg: on blows in the open world
+const MAX_LEVEL = 100;    // the finished game goes to 250; this is what is designed so far
+// The share of an ordinary hit that armor takes off. Past 50 it takes more armor for the same, or nothing would hurt.
+const armorCut = (armor, level) => armor / (armor + 40 + Math.max(0, level - 50) * 0.8);
 const BAG_SIZE = 24;
 // Item types that can drop, and the places you can wear them (some types have two).
 const SLOTS = ['weapon', 'offhand', 'helmet', 'shoulders', 'chest', 'cloak', 'gloves', 'belt', 'pants', 'boots',
@@ -28,6 +30,8 @@ const subSlots = rank => Math.min(3, Math.floor(rank / 2));
 const XP_TABLE = [160, 290, 420, 545, 675, 850, 955, 1075, 1095, 1190, 1435, 1590, 1735, 1900, 1920, 2165, 2380, 2515, 2630, 2710, 2925,
   3070, 3245, 3275, 3420, 3610, 3750, 3960, 4165, 4185, 4340, 4580, 4840, 4945, 5065, 5260, 5360, 5480, 5675, 5785, 5910, 5930, 6120,
   6380, 6400, 6575, 6825, 6845, 7025];
+// Past 50 creatures give more for each level, so the levels ask for more as well.
+for (let level = 50; level < MAX_LEVEL; level++) XP_TABLE.push(8000 + 785 * (level - 50));   // about two hours of hunting from 50 to 100
 // From level 30 the area spells are in and hunting goes far faster, so those levels ask for 40% more (2027-01-01).
 const SLOW_FROM = 30, SLOW_BY = 1.4;
 const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1));
@@ -44,13 +48,13 @@ const CLASSES = {
     name: 'Paladin', about: "A holy defender in heavy plate who keeps enemies on themselves and off their friends.", gear: 'plate', weapon: 'Sword', role: 'Tank', color: 0x4a7bd0, hp: 170, hpPerLevel: 22, power: 10, armor: 8,
     threat: 3, tank: 2,
     skills: [
-      skill('strike', 'Shield Strike', 'damage', 1, 0,2.8, 1.6, 0.3, 'A heavy blow.', [
+      skill('strike', 'Shield Strike', 'damage', 1, 0,2.8, 1.1, 0.21, 'A heavy blow.', [
         sub('leech', 'Vigor', 'Heals you for 40% of the damage.', { leech: 0.4 }),
         sub('crush', 'Crush', '+50% damage.', { mult: 1.5 })]),
       skill('taunt', 'Taunt', 'taunt', 2, 0, 0, 0, 0, 'Forces nearby monsters to attack you. Higher rank, bigger radius.', [
         sub('wide', 'Battle Roar', 'Much larger radius.', { radiusAdd: 4 }),
         sub('guard', 'Braced', 'Also gives you a shield, but Taunt gets an 8s cooldown.', { selfShield: 30, cdAdd: 8 })], { radius: 6 }),
-      skill('whirl', 'Whirlwind', 'aoe', 24, 7, 0, 1.6, 0.32, 'Hits everything around you.', [
+      skill('whirl', 'Whirlwind', 'aoe', 24, 7, 0, 2, 0.4, 'Hits everything around you.', [
         sub('wide', 'Long Reach', 'Larger radius.', { radiusAdd: 2 }),
         sub('leech', 'Bloodspin', 'Heals you for 25% of the damage.', { leech: 0.25 })], { radius: 4 }),
       skill('wall', 'Stone Wall', 'shield', 5, 18, 0, 40, 18, 'Absorbs damage for 8s.', [
@@ -84,7 +88,7 @@ const CLASSES = {
       skill('pyro', 'Pyroblast', 'damage', 15, 12, 12, 5.5, 1, 'A slow, enormous fireball.', [
         sub('swift', 'Kindled', 'Cast time 25% shorter.', { castMult: 0.75 }),
         sub('hot', 'Inferno', '+30% damage.', { mult: 1.3 })]),
-      skill('frostwave', 'Frost Wave', 'aoe', 20, 8, 0, 1.5, 0.3, 'A burst of cold around you that slows.', [
+      skill('frostwave', 'Frost Wave', 'aoe', 20, 8, 0, 1.7, 0.34, 'A burst of cold around you that slows.', [
         sub('wide', 'Wide Wave', 'Larger radius.', { radiusAdd: 2 }),
         sub('quick', 'Quick Chill', 'Cooldown 30% shorter.', { cdMult: 0.7 })], { radius: 4.5, slow: 4 }),
       skill('icelance', 'Ice Lance', 'damage', 20, 5, 11, 1.2, 0.24, 'Instant. Triple damage to slowed or frozen targets.', [
@@ -96,10 +100,10 @@ const CLASSES = {
       skill('blizzard', 'Blizzard', 'aoe', 25, 0, 12, 1.6, 0.3, 'Ice storm on your target that slows everything in it.', [
         sub('wide', 'Wide Storm', 'Larger radius.', { radiusAdd: 2 }),
         sub('hot', 'Bitter Cold', '+35% damage.', { mult: 1.35 })], { radius: 5, atTarget: true, slow: 4 }),
-      skill('nova', 'Flame Nova', 'aoe', 30, 8, 0, 1.1, 0.22, 'A ring of fire around you.', [
+      skill('nova', 'Flame Nova', 'aoe', 30, 8, 0, 1.25, 0.25, 'A ring of fire around you.', [
         sub('wide', 'Wildfire', 'Larger radius.', { radiusAdd: 2.5 }),
         sub('quick', 'Kindling', 'Cooldown 35% shorter.', { cdMult: 0.65 })], { radius: 4.5 }),
-      skill('explosion', 'Arcane Explosion', 'aoe', 35, 4, 0, 1, 0.2, 'An instant blast all around you.', [
+      skill('explosion', 'Arcane Explosion', 'aoe', 35, 4, 0, 0.9, 0.18, 'An instant blast all around you.', [
         sub('wide', 'Shockwave', 'Larger radius.', { radiusAdd: 2 }),
         sub('quick', 'Pulse', 'Cooldown 40% shorter.', { cdMult: 0.6 })], { radius: 5 }),
       skill('frostnova', 'Frost Nova', 'aoe', 40, 20, 0, 0.5, 0.1, 'Freezes monsters around you in place for 4s.', [
@@ -149,7 +153,7 @@ const CLASSES = {
     name: 'Warrior', about: "A fearless fighter who wades into melee with a great axe.", gear: 'plate', weapon: 'Greatsword', role: 'Off-tank DPS', color: 0xa84a3c, hp: 140, hpPerLevel: 18, power: 14, armor: 5,
     threat: 2, tank: 1,
     skills: [
-      skill('cleave', 'Cleave', 'damage', 1, 0, 2.8, 1.6, 0.3, 'A swing of the axe.', [
+      skill('cleave', 'Cleave', 'damage', 1, 0, 2.8, 1.25, 0.23, 'A swing of the axe.', [
         sub('leech', 'Second Wind', 'Heals you for 30% of the damage.', { leech: 0.3 }),
         sub('hot', 'Heavy Swing', '+45% damage.', { mult: 1.45 })]),
     ],
@@ -158,7 +162,7 @@ const CLASSES = {
     name: 'Rogue', about: "A quick blade who strikes fast and close with a dagger in each hand.", gear: 'leather', weapon: 'Daggers', role: 'DPS', color: 0x3f4a52, hp: 110, hpPerLevel: 14, power: 15, armor: 3,
     threat: 1,
     skills: [
-      skill('stab', 'Quick Stab', 'damage', 1, 0, 2.8, 1.5, 0.3, 'A fast strike with both daggers.', [
+      skill('stab', 'Quick Stab', 'damage', 1, 0, 2.8, 1.2, 0.23, 'A fast strike with both daggers.', [
         sub('exec', 'Finisher', 'Double damage below 35% health.', { execute: 2 }),
         sub('hot', 'Sharpened', '+40% damage.', { mult: 1.4 })]),
     ],
@@ -176,7 +180,7 @@ const CLASSES = {
     name: 'Enchanter', about: "A staff fighter who supports allies from the thick of the fight.", gear: 'mail', weapon: 'Staff', role: 'Melee Support', color: 0x3fa89a, hp: 135, hpPerLevel: 17, power: 13, armor: 4,
     threat: 1,
     skills: [
-      skill('staff', 'Staff Strike', 'damage', 1, 0, 2.8, 1.4, 0.28, 'A sweep of the staff that mends you a little.', [
+      skill('staff', 'Staff Strike', 'damage', 1, 0, 2.8, 1.1, 0.22, 'A sweep of the staff that mends you a little.', [
         sub('leech', 'Flowing Chi', 'Heals you for more of the damage.', { leech: 0.6 }),
         sub('hot', 'Iron Staff', '+45% damage.', { mult: 1.45 })], { leech: 0.25 }),
     ],
@@ -247,8 +251,12 @@ const POTIONS = {
 };
 const POTION_RANKS = [{ level: 1, pct: 0.15 }, { level: 20, pct: 0.2 }, { level: 35, pct: 0.25 }, { level: 50, pct: 0.3 }];
 const POTION_CD = 30;
+const JUMP_TIME = 0.6;   // seconds in the air
+const JUMP_CLEAR = 0.07;   // at take-off and landing your feet are still in reach of a `low` attack
 
 const SPREAD = 0.1;   // hits and heals vary this much either way, on top of the weapon's range
+// What a kill at this level is worth in coins. Prices are multiplied by the same, so coins from low ground go a short way.
+const coinsFor = level => 1 + Math.floor(level / 10);
 const TRAIN_TOTAL = 1600;   // coins to buy every spell rank your class has
 const SIT_REGEN = 0.02;   // share of health and mana that sitting gives back each second
 const MELEE = 4;   // melee reach
@@ -275,7 +283,16 @@ const AUTO = {
   paladin: { every: 2.2, range: 2.8 }, warrior: { every: 2.6, range: 2.8 }, rogue: { every: 1.4, range: 2.8 },
   enchanter: { every: 2, range: 2.8 }, hunter: { every: 2, range: RANGED_RANGE },
 };
-const AUTO_BARE = 0.75, AUTO_WEAPON = 1.5;   // damage a second: with bare hands, and for each point of weapon damage
+const AUTO_BARE = 1.125, AUTO_WEAPON = 2.25;   // damage a second: with bare hands, and for each point of weapon damage
+// Talent points: two every three levels (66 at level 100). That fills one tree of 44 to its last talent and
+// half of another.
+const talentPoints = level => Math.floor(level * 2 / 3);
+const TALENT_PLAN = 2;   // raise this to hand every character their talent points back once
+// Each level gives attribute points to spend yourself. Gear carries less of them than it used to, so a geared
+// character is about as strong as before.
+const ATTRS = ['strength', 'agility', 'intellect', 'stamina', 'luck'];
+const ATTR_PER_LEVEL = 1;
+const GEAR_ATTR = 0.6;
 const STAT_POWER = 0.35;  // damage or healing from one point of strength, agility or intellect
 const STAMINA_HP = 3;     // health from one point of stamina
 const DODGE_DISTANCE = 5;   // metres covered by one dodge
@@ -331,7 +348,7 @@ const ARMOR_TYPES = {
 };
 const OWN_TYPE_CHANCE = 0.7;   // how often a drop is made for your own class
 const UPGRADE_MAX = 5;
-const DROP_CHANCE = 0.18;      // per kill; kept low so good gear is worth trading
+const DROP_CHANCE = 0.15;      // per kill; kept low so good gear is worth trading
 const ARMOR_SLOTS = Object.keys(ARMOR_TYPES.cloth.names);
 
 // What gear is called. Below NAMED_LEVEL it has a plain name (a finer rarity says so); from there on weapons, off-hands
@@ -371,9 +388,40 @@ const BOSS_LOOT = {
     { slot: 'gloves', name: "Frostkeeper's Mitts" },
   ] },
   warden: { rarity: 'rare', skin: 'frost', items: [
+    { slot: 'offhand', name: "The Warden's Frostbound {offhand}" },
     { slot: 'shoulders', name: "The Warden's Chain Pauldrons" },
     { slot: 'chest', name: "The Warden's Shackled Mail" },
     { slot: 'belt', name: "The Warden's Chainbelt" },
+  ] },
+  smith: { rarity: 'rare', skin: 'forge', items: [
+    { slot: 'weapon', name: "Brakk's Forgebound {weapon}" },
+    { slot: 'gloves', name: "Brakk's Hammer Mitts" },
+    { slot: 'belt', name: "Brakk's Tool Belt" },
+  ] },
+  furnace: { rarity: 'rare', skin: 'forge', items: [
+    { slot: 'offhand', name: 'Heartfire {offhand}' },
+    { slot: 'chest', name: 'Furnaceplate Vest' },
+    { slot: 'shoulders', name: 'Furnaceplate Pauldrons' },
+  ] },
+  magnate: { rarity: 'epic', skin: 'forge', items: [
+    { slot: 'weapon', name: "The Magnate's Gilded {weapon}" },
+    { slot: 'helmet', name: "The Magnate's Top Plate" },
+    { slot: 'ring', name: "The Magnate's Signet" },
+  ] },
+  choir: { rarity: 'rare', skin: 'crown', items: [
+    { slot: 'weapon', name: "Choirmother's {weapon}" },
+    { slot: 'cloak', name: "Choirmother's Veil" },
+    { slot: 'necklace', name: "Choirmother's Chime" },
+  ] },
+  confessor: { rarity: 'rare', skin: 'crown', items: [
+    { slot: 'offhand', name: "The Confessor's {offhand}" },
+    { slot: 'shoulders', name: "The Confessor's Mantle" },
+    { slot: 'belt', name: "The Confessor's Cord" },
+  ] },
+  saint: { rarity: 'epic', skin: 'crown', items: [
+    { slot: 'weapon', name: "The Hollow Saint's {weapon}" },
+    { slot: 'helmet', name: 'Halo of the Hollow Saint' },
+    { slot: 'chest', name: 'Vestment of the Hollow Saint' },
   ] },
   wraith: { rarity: 'epic', skin: 'bell', items: [
     { slot: 'weapon', name: "The Bellringer's {weapon}" },

@@ -23,6 +23,15 @@ const LANDMARK_PLAN = [
   [['longhouse', "The Warchief's Hall", -46, -20, 14, [[-4, 0, 4], [4, 0, 4]]], ['skulltotem', 'The Skull Pole', 40, 30, 8, [[0, 0, 2]]], ['catapult', 'The Siege Yard', 48, -38, 10, [[0, 0, 2.6]]]],
 ];
 
+// The later lands use shapes that are already built, under names of their own.
+const SLOTS_FOR_MARKS = [[[44, 26], [-46, 4], [40, -44]], [[-44, 34], [46, -6], [-42, -46]]];
+for (const [n, zone] of LANDS.entries()) {
+  LANDMARK_PLAN.push(zone.marks.map(([kind, name], i) => {
+    const built = LANDMARK_PLAN.flat().find(l => l[0] === kind), [x, z] = SLOTS_FOR_MARKS[n % 2][i];
+    return [kind, name, x, z, built[4], built[5]];
+  }));
+}
+
 // Zone n (0 = the first) lies at z = -400 * (n + 1).
 const LANDMARKS = LANDMARK_PLAN.flatMap((list, n) => list.map(([kind, name, x, dz, r, solid]) =>
   ({ kind, name, x, z: -400 * (n + 1) + dz, r, solid: solid.map(([sx, sz, sr]) => ({ x: x + sx, z: -400 * (n + 1) + dz + sz, r: sr })) })));

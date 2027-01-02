@@ -280,7 +280,7 @@ const KINDS = {
 };
 const COMMANDS = {
   cast: ['slot', 'early', 'spot', 'spot'], moveTo: ['number', 'number'], dodge: [], nextTarget: [], interact: [], enterDungeon: ['flag'],
-  sit: [], usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'],
+  sit: [], jump: [], usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'], addAttr: ['word', 'number'], resetAttrs: [],
   swapSlots: ['slot', 'slot'], placeSkill: ['slot', 'word'], clearSlot: ['slot'], equip: ['id', 'maybe'], arrange: ['id', 'number'], unequip: ['word'], discard: ['id'],
   salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setTitle: ['maybe'], teleport: ['word'], exitDungeon: [],
 };
@@ -453,7 +453,7 @@ function shareEvents(outbox) {
   }
 }
 
-const HIDDEN_MONSTER = new Set(['type', 'level', 'area', 'fullHp', 'champion', 'zone', 'pack', 'boss', 'summon', 'ranged', 'event', 'tough', 'dmg']);
+const HIDDEN_MONSTER = new Set(['type', 'level', 'area', 'fullHp', 'champion', 'zone', 'pack', 'boss', 'summon', 'ranged', 'event', 'tough', 'dmg', 'elite']);
 function monstersFor(client) {
   const { sim, seen } = client, p = sim.player, here = sim.area(), changed = [], gone = [];
   for (const m of sim.monsters) {
@@ -501,6 +501,7 @@ function snapshot(client, events) {
     ev: events,
     others: others.map(o => ({ pid: o.pid, p: placed(o, writer.fields(o.sim.player)), maxHp: o.sim.stats().maxHp, z: writer.write(o.sim.zones), o: writer.write(o.sim.orbs) })),
     // things that change rarely
+    events: fresh(client, 'events', sim.allEvents().map(({ kind, zone, x, z, title, boss }) => ({ kind, zone, x, z, title, boss }))),
     event: fresh(client, 'event', sim.event() ? (({ kind, zone, x, z, title, boss }) => ({ kind, zone, x, z, title, boss }))(sim.event()) : null),
     who: fresh(client, 'who', others.map(o => ({ pid: o.pid, name: o.name, classId: o.classId, mate: o.party === party, equip: o.sim.character.equip, look: o.sim.character.look }))),
     party: fresh(client, 'party', {

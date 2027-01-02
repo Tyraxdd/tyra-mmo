@@ -33,10 +33,19 @@ const PEOPLE_WEAPONS = ['sword_1handed', 'sword_2handed', 'dagger', 'axe_2handed
   'bow_A_withString', 'bow_B_withString', 'bow', 'bow_A', 'bow_B',
   // the Hive's own gear, made in Blender from the free weapons
   'bee_sword', 'bee_greatsword', 'bee_dagger', 'bee_staff', 'bee_bow', 'bee_orb', 'bee_shield', 'bee_buckler', 'bee_tome',
-  'bee_grimoire', 'bee_pot', 'bee_charm', 'bee_quiver', 'bee_sheath'];
+  'bee_grimoire', 'bee_pot', 'bee_charm', 'bee_quiver', 'bee_sheath',
+  // the Belfry's frozen gear, made the same way
+  'frost_sword', 'frost_greatsword', 'frost_dagger', 'frost_staff', 'frost_bow', 'frost_orb', 'frost_shield', 'frost_buckler', 'frost_tome',
+  'frost_grimoire', 'frost_pot', 'frost_charm', 'frost_quiver', 'frost_sheath',
+  'forge_sword', 'forge_greatsword', 'forge_dagger', 'forge_staff', 'forge_bow', 'forge_orb', 'forge_shield', 'forge_buckler', 'forge_tome', 'forge_grimoire', 'forge_pot', 'forge_charm', 'forge_quiver', 'forge_sheath',
+  'crown_sword', 'crown_greatsword', 'crown_dagger', 'crown_staff', 'crown_bow', 'crown_orb', 'crown_shield', 'crown_buckler', 'crown_tome', 'crown_grimoire', 'crown_pot', 'crown_charm', 'crown_quiver', 'crown_sheath'];
 // The Queen's weapons and the Broodguard's off-hands have shapes of their own.
 const BEE_WEAPONS = { Sword: 'bee_sword', 'Twin Swords': 'bee_sword', Greatsword: 'bee_greatsword', Daggers: 'bee_dagger', Staff: 'bee_staff', Bow: 'bee_bow', Orb: 'bee_orb' };
 const BEE_OFFHANDS = { paladin: 'bee_shield', warrior: 'bee_buckler', wizard: 'bee_tome', warlock: 'bee_grimoire', priest: 'bee_pot', enchanter: 'bee_charm', hunter: 'bee_quiver', rogue: 'bee_sheath' };
+// So do the Belfry's weapons and off-hands.
+const reskin = (set, prefix) => Object.fromEntries(Object.entries(set).map(([kind, name]) => [kind, name.replace('bee_', prefix + '_')]));
+const DUNGEON_WEAPONS = { queen: BEE_WEAPONS, frost: reskin(BEE_WEAPONS, 'frost'), bell: reskin(BEE_WEAPONS, 'frost'), forge: reskin(BEE_WEAPONS, 'forge'), crown: reskin(BEE_WEAPONS, 'crown') };
+const DUNGEON_OFFHANDS = { brood: BEE_OFFHANDS, frost: reskin(BEE_OFFHANDS, 'frost'), forge: reskin(BEE_OFFHANDS, 'forge'), crown: reskin(BEE_OFFHANDS, 'crown') };
 // Each kind of weapon and off-hand comes in three looks; an item keeps its look, and its icon matches (gear.js).
 const WEAPON_LOOKS = {
   sword: ['sword_1handed', 'sword_D', 'sword_B'],
@@ -410,7 +419,7 @@ function createPeople(THREE, scene, assets, kit) {
       const key = (o.material.map?.uuid || o.material.name) + '/' + tint + (lit ? '/lit' : '');
       if (!shiny.has(key)) shiny.set(key, toonMaterial(lit
         ? { map: o.material.map, color: new THREE.Color(tint).lerp(new THREE.Color(0xffffff), 0.15), emissive: new THREE.Color(tint).multiplyScalar(0.24) }
-        : own ? { vertexColors: !!o.geometry.attributes.color, color: own.clone(), emissive: new THREE.Color(0x241404) } : { map: o.material.map, color: tint ?? 0xffffff }));
+        : own ? { vertexColors: !!o.geometry.attributes.color, color: own.clone(), emissive: new THREE.Color(o.material.name.startsWith('ice') ? 0x0c1e30 : o.material.name.startsWith('crown') ? 0x180c2c : 0x241404) } : { map: o.material.map, color: tint ?? 0xffffff }));
       o.material = shiny.get(key);
       o.geometry = o.geometry.clone();        // areas throw shapes away when you leave
       o.castShadow = true;
@@ -473,7 +482,7 @@ function createPeople(THREE, scene, assets, kit) {
   const unsettle = pose => { for (const arm of pose.arms) if (arm.made.lengthSq()) arm.bone.quaternion.copy(arm.made); };
 
   function arm(classId, worn, bones, skin, hands, offSkin) {
-    const tint = skin === 'frost' || skin === 'bell' ? 0x9fd8ff : skin ? 0xffc040 : undefined, weapon = worn.weapon, look = worn.weaponLook || 0;
+    const tint = skin === 'frost' || skin === 'bell' ? 0x9fd8ff : skin === 'crown' ? 0xd0a0ff : skin === 'forge' ? 0xffa050 : skin ? 0xffc040 : undefined, weapon = worn.weapon, look = worn.weaponLook || 0;
     const grips = {};
     // a handle lying across the palm: +y runs out past the thumb, +x towards the knuckles
     const take = (side, tip = 0) => {
@@ -493,7 +502,8 @@ function createPeople(THREE, scene, assets, kit) {
       grip.position.copy(hands[side].grip);
       return grips[side] = grip;
     };
-    const bee = skin === 'queen' ? BEE_WEAPONS[weapon] : null;
+    const bee = DUNGEON_WEAPONS[skin]?.[weapon] || null;       // a dungeon weapon's own shape
+    const light = { queen: 0xffc040, forge: 0xff8a20, crown: 0xc080ff }[skin] || 0x7fe0ff;
     const put = (grip, name, size, dye = tint) => { const m = bee && name === bee ? weaponModel(name, size) : weaponModel(name, size, dye, !!skin); grip.add(m); return m; };
     const pick = kind => bee || WEAPON_LOOKS[kind][look];
     if (weapon === 'Sword') put(take('r', -1.15), pick('sword'), look === 1 ? 0.6 : 0.64);
@@ -513,7 +523,7 @@ function createPeople(THREE, scene, assets, kit) {
         const staff = new THREE.Group();
         put(staff, pick('staff'), 0.68);
         if (!bee) add(staff, ball(look === 0 ? 0.095 : 0.065), flat(color), 0, top, 0);    // the stone takes the class's colour
-        glow(staff, bee ? 0xffc040 : color, 0.45, 0, bee ? top * 0.68 : top, 0, bee ? 0.4 : 0.6);
+        glow(staff, bee ? light : color, 0.45, 0, bee ? top * 0.68 : top, 0, bee ? 0.4 : 0.6);
         return staff;
       };
       const inHand = piece(), slung = piece();
@@ -552,7 +562,7 @@ function createPeople(THREE, scene, assets, kit) {
       grips.bow = holder;    } else if (weapon === 'Orb' && bee) {
       const grip = take('r'), side = grip.userData.palm * 0.025, orb = put(grip, bee, 1);
       orb.position.set(0.012, 0.012, side);
-      glow(grip, 0xffc040, 0.26, 0.012, 0.012, side, 0.6);
+      glow(grip, light, 0.26, 0.012, 0.012, side, 0.6);
     } else if (weapon === 'Orb') {
       const grip = take('r'), side = grip.userData.palm * 0.025;
       const color = [0x8dff6a, 0xc07aff, 0xff6a4a][look];
@@ -563,7 +573,7 @@ function createPeople(THREE, scene, assets, kit) {
       // the fist is behind the shield, round its strap
       const offLook = worn.offhandLook || 0;
       const grip = carry('l', [0, 1.1, 0]);
-      const shield = offSkin === 'brood' ? grip.add(weaponModel('bee_shield', 0.52)).children.at(-1) : put(grip, WEAPON_LOOKS.paladin[offLook], offLook ? 0.46 : 0.55);
+      const shield = DUNGEON_OFFHANDS[offSkin] ? grip.add(weaponModel(DUNGEON_OFFHANDS[offSkin].paladin, 0.52)).children.at(-1) : put(grip, WEAPON_LOOKS.paladin[offLook], offLook ? 0.46 : 0.55);
       shield.position.z = 0.055;
     }
     return grips;
@@ -589,9 +599,9 @@ function createPeople(THREE, scene, assets, kit) {
     return holder;
   }
   function hang(classId, worn, bones, size, skirted) {
-    const bee = worn.skin?.offhand === 'brood' && BEE_OFFHANDS[classId];
+    const bee = DUNGEON_OFFHANDS[worn.skin?.offhand]?.[classId];
     if (!worn.offhand || classId === 'paladin') return;
-    // two blades leave no room for one, except the Hive's, which rides at the hip
+    // two blades leave no room for one, except a dungeon's own, which rides at the hip
     if (!bee && (classId === 'rogue' || worn.weapon === 'Daggers' || worn.weapon === 'Twin Swords')) return;
     const { joint, reach } = size, y = joint.pelvis.y + 0.04, left = Math.sign(joint.thigh_l.x) || 1;
     const az = left * (classId === 'hunter' ? 1.9 : classId === 'rogue' ? 1.5 : 1.25);

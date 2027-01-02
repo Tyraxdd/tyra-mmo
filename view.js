@@ -33,6 +33,7 @@ const store = (key, value) => {
   }
 
   const settings = load(SETTINGS_KEY, { quality: 'medium' }, s => QUALITY[s.quality]);
+  KEYS.use(settings, () => store(SETTINGS_KEY, settings));
   let sim = null, hero = null, wornKey = null, lastWorn = '{}';
 
   // Rebuild the player's figure whenever what they wear changes.
@@ -588,19 +589,19 @@ const store = (key, value) => {
   // The Frozen Belfry's own warnings: safe rings, walls of ice, the sweeping light, chains, the tomb and the anvils.
   function bellWarning(c) {
     if (c.shape === 'knell') return [];
-    if (c.shape === 'haven') return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, ...FROST, height: 0.13 }),
+    if (c.shape === 'haven') return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, ...(c.theme?.safeBase || FROST), height: 0.13 }),
       ...c.safe.map(s => telegraphs.make({ shape: 'circle', x: s.x, z: s.z, r: s.r, ...LIGHT, height: 0.17 }))];
     if (c.shape === 'crack') return [telegraphs.make({ shape: 'donut', x: c.x, z: c.z, r: c.r, inner: c.inner, ...DANGER })];
     if (c.shape === 'cone') return [telegraphs.make({ shape: 'cone', x: c.x, z: c.z, r: c.r, angle: c.angle, gap: c.half, ...DANGER })];
     if (c.shape === 'wall') {
       const sides = [[c.x - c.half, c.gapX - c.gap / 2 - (c.x - c.half)], [c.gapX + c.gap / 2, c.x + c.half - (c.gapX + c.gap / 2)]];
-      const strips = sides.map(([x, length]) => telegraphs.make({ shape: 'line', x, z: c.z, angle: 0, length, width: 2.6, ...FROST, height: 0.16 }));
+      const strips = sides.map(([x, length]) => telegraphs.make({ shape: 'line', x, z: c.z, angle: 0, length, width: 2.6, ...(c.theme?.safeBase || FROST), height: 0.16 }));
       const ice = new THREE.Group();
       stage.add(ice);
       for (const [x, length] of sides) {
         for (let d = 0.8; d < length; d += 1.5) {
           const h = 2 + Math.random() * 2.2;
-          solid(new THREE.ConeGeometry(1, h, 5), basic(Math.random() < 0.3 ? 0xe8f8ff : 0x8fd0f5, 0.85), x + d - c.x, h / 2, Math.random() - 0.5, ice);
+          solid(new THREE.ConeGeometry(1, h, 5), basic((c.theme?.ice || [0x8fd0f5, 0xe8f8ff])[Math.random() < 0.3 ? 1 : 0], 0.85), x + d - c.x, h / 2, Math.random() - 0.5, ice);
         }
       }
       ice.position.set(c.x, 0, c.z);
@@ -621,7 +622,7 @@ const store = (key, value) => {
       for (let i = 0; i < 22; i++) solid(new THREE.TorusGeometry(0.34, 0.1, 6, 10), basic(0xcfe6ff), 0, 1, 0, links);
       return [links];
     }
-    if (c.shape === 'tomb') return [solid(new THREE.DodecahedronGeometry(1.7), basic(0xbfeaff, 0.5), c.on.p.x, 1.4, c.on.p.z)];
+    if (c.shape === 'tomb') return [solid(new THREE.DodecahedronGeometry(1.7), basic(c.theme?.impact || 0xbfeaff, 0.5), c.on.p.x, 1.4, c.on.p.z)];
     if (c.shape === 'soak') {
       const anvil = new THREE.Group();
       stage.add(anvil);
@@ -657,11 +658,20 @@ const store = (key, value) => {
     else if (c.shape === 'soak') parts[1].position.y = 16 * (1 - k * k * k);
   }
   const POOL_TINT = { spore: { color: 0x8a5ac8, hot: 0xd8b0ff }, frost: { color: 0x4fa8e8, hot: 0xe0f6ff }, fire: { color: 0xff5a1f, hot: 0xffd27a } };
+  const LOW = { color: 0x22c4ff, hot: 0xe4fbff };
   function makeWarning(c, frost) {
-    if (c.shape === 'doom') return [];
+    if (c.shape === 'doom') {    // the blast fills the room: the whole floor turns red, with a brighter rim
+      const wide = c.wide || 54, deep = c.deep || 36;
+      const floor = ground(new THREE.PlaneGeometry(wide, deep), 0xff1408, 0, 0.1);
+      const rim = ground(new THREE.RingGeometry(Math.SQRT1_2 * 0.96, Math.SQRT1_2, 4, 1, Math.PI / 4), 0xff3020, 0, 0.11);
+      rim.scale.set(wide, deep, 1);
+      for (const m of [floor, rim]) { m.position.x = c.x; m.position.z = c.z; m.renderOrder = 1; }
+      return [floor, rim];
+    }
     const bell = bellWarning(c);
     if (bell) return bell;
-    const tint = c.shape === 'pool' ? (frost ? FROST : HONEYED) : c.shape === 'stack' ? SHARE : c.shape === 'bomb' ? CARRIED : DANGER;
+    // pale blue on the floor means: jump over it
+    const tint = c.low ? LOW : c.shape === 'pool' ? (frost ? FROST : HONEYED) : c.shape === 'stack' ? SHARE : c.shape === 'bomb' ? CARRIED : DANGER;
     const shape = { rings: 'wedges', stings: 'stings', line: 'line', donut: 'donut' }[c.shape] || 'circle';
     const main = telegraphs.make({ ...c, ...tint, shape });
     if (c.shape === 'stack') {
@@ -678,7 +688,7 @@ const store = (key, value) => {
       return [main, ...arrows];
     }
     if (c.shape === 'fall' || c.shape === 'drop') {   // the lump of comb on its way down
-      const lump = frost ? solid(new THREE.ConeGeometry(c.r * 0.4, c.r * 1.5, 6), basic(0xbfeaff, 0.9)) : art.makeComb(c.r * 0.55, 1.1);
+      const lump = c.theme ? solid(new THREE.DodecahedronGeometry(c.r * 0.42), basic(c.theme.lump)) : frost ? solid(new THREE.ConeGeometry(c.r * 0.4, c.r * 1.5, 6), basic(0xbfeaff, 0.9)) : art.makeComb(c.r * 0.55, 1.1);
       if (frost) lump.rotation.x = Math.PI;
       lump.position.set(c.x, 12, c.z);
       const dark = ground(new THREE.CircleGeometry(1, 28), 0x120a16, 0, 0.17);
@@ -687,22 +697,72 @@ const store = (key, value) => {
     }
     return [main];
   }
-  // The moment a warned attack lands: the shape flashes and things burst up out of it.
-  function land(cast, mesh) {
-    const frost = cast.frost, tint = frost ? 0x9fdcff : cast.shape === 'bomb' ? 0xd068ff : cast.shape === 'stack' ? 0x6fe0ff : cast.honey || cast.shape === 'pool' ? 0xffb312 : 0xff7a2a;
-    addEffect(0.5, k => mesh.userData.tele.fade(k), () => dispose(mesh));
-    if (cast.shape === 'pool') return;
-    if (cast.shape === 'fall' || cast.shape === 'drop') thud(cast.x, cast.z, tint, Math.min(4, cast.r * 0.8), frost ? 0xbfeaff : 0xe8a020);
-    if (cast.shape === 'wall' || cast.shape === 'beam') return;
-    const big = cast.shape === 'line' || cast.shape === 'stings' || cast.r > 6;
-    const places = telegraphs.inside(cast, big ? 40 : 14);
-    const shards = places.map(() => piece(new THREE.ConeGeometry(0.16, 1.2, 5), Math.random() < 0.35 ? 0xfff0b0 : tint));
-    const rise = places.map(() => 0.7 + Math.random() * 0.9);
-    animate(0.45, shards, k => shards.forEach((m, i) => {
+  // The moment a warned attack lands. Every kind of warning ends in something: the shape flashes, whatever it warned
+  // of bursts up all over the ground it covered, and it is heard.
+  function covered(c, count) {
+    if (c.shape === 'line' || c.shape === 'stings') return telegraphs.inside(c, count);
+    const out = [], TAU = Math.PI * 2, gapOf = (a, b) => Math.abs(((a - b) % TAU + TAU * 1.5) % TAU - Math.PI);
+    const at = c.on ? c.on.p : c;
+    for (let tries = 0; out.length < count && tries < count * 10; tries++) {
+      if (c.shape === 'doom' && c.wide) { out.push({ x: c.x + (Math.random() - 0.5) * c.wide, z: c.z + (Math.random() - 0.5) * c.deep }); continue; }
+      if (c.shape === 'wall') {
+        const x = c.x + (Math.random() - 0.5) * c.half * 2;
+        if (Math.abs(x - c.gapX) > c.gap / 2) out.push({ x, z: c.z + (Math.random() - 0.5) * 2.5 });
+        continue;
+      }
+      let a = Math.random() * TAU;
+      if (c.shape === 'cone') a = c.angle + (Math.random() - 0.5) * 2 * c.half;
+      if (c.shape === 'beam') {
+        a = c.angle + (Math.random() < 0.5 ? 0 : Math.PI);
+        const d = Math.random() * c.length;
+        out.push({ x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d });
+        continue;
+      }
+      const lo = c.inner || 0, hi = c.r || 3, d = Math.sqrt(lo * lo + Math.random() * Math.max(0, hi * hi - lo * lo));
+      if (c.shape === 'rings' && Array.from({ length: c.gaps }, (_, i) => c.turn + i * TAU / c.gaps).some(g => gapOf(a, g) < c.gap / 2)) continue;
+      const spot = { x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d };
+      if (c.safe?.some(s => Math.hypot(spot.x - s.x, spot.z - s.z) < s.r)) continue;
+      out.push(spot);
+    }
+    return out;
+  }
+  function impact(c, tint) {
+    const at = c.on ? c.on.p : c, reach = Math.min(c.r || c.length || 6, 26);
+    const wide = c.shape === 'doom' || c.shape === 'wall' || c.shape === 'haven' || c.shape === 'crack' || c.shape === 'knell';
+    const count = wide ? 48 : Math.round(Math.max(12, Math.min(40, reach * 3)));
+    const places = covered(c.shape === 'knell' ? { ...c, r: 22 } : c, count);
+    if (!places.length) return;
+    // spikes of it come up out of the ground
+    const shards = places.map(() => piece(new THREE.ConeGeometry(0.18, 1.3, 5), Math.random() < 0.35 ? 0xfff0b0 : tint));
+    const rise = places.map(() => 0.8 + Math.random() * 1.1);
+    animate(0.5, shards, k => shards.forEach((m, i) => {
       const up = Math.sin(Math.min(1, k * 1.25) * Math.PI);
       m.position.set(places[i].x, up * rise[i] - 0.3, places[i].z);
       m.scale.set(1 - k * 0.6, 0.2 + up * rise[i], 1 - k * 0.6);
     }));
+    // and pillars of light over part of it
+    const lit = places.filter((_, i) => i % 3 === 0).slice(0, 12);
+    const pillars = lit.map(s => solid(new THREE.CylinderGeometry(0.28, 0.7, 4.5, 10, 1, true), basic(tint, 0.6, true), s.x, 2.25, s.z));
+    animate(0.42, pillars, k => pillars.forEach(m => { m.scale.set(1 - k * 0.7, 0.3 + k, 1 - k * 0.7); m.material.opacity = 0.6 * (1 - k); }));
+    // a wave runs out from the middle of anything round; a line is lit from end to end
+    if (c.shape === 'line') {
+      const streak = solid(new THREE.BoxGeometry(c.length, 0.18, c.width), basic(tint, 0.75, true), c.x + Math.cos(c.angle) * c.length / 2, 0.35, c.z + Math.sin(c.angle) * c.length / 2);
+      streak.rotation.y = -c.angle;
+      animate(0.35, [streak], k => { streak.material.opacity = 0.75 * (1 - k); streak.scale.set(1, 1 + k * 4, 1 - k * 0.5); });
+    } else if (c.shape !== 'wall' && c.shape !== 'beam' && c.shape !== 'chain') {
+      const size = Math.max(2.5, Math.min(reach, 22)), ring = ground(new THREE.RingGeometry(0.86, 1, 56), tint, 0.9, 0.3);
+      ring.position.x = at.x; ring.position.z = at.z;
+      animate(0.45, [ring], k => { const out = 1 - (1 - k) * (1 - k), d = c.inner ? c.inner + (size - c.inner) * out : size * out; ring.scale.setScalar(Math.max(0.1, d)); ring.material.opacity = 0.9 * (1 - k); });
+      if (reach < 9) thud(at.x, at.z, tint, Math.min(3.5, reach * 0.65), 0x6a5a4a);
+    }
+    const far = Math.hypot(at.x - sim.player.x, at.z - sim.player.z), loud = Math.max(0, 1 - far / 45);
+    if (loud > 0.05) sound.play(c.shape === 'knell' ? 'toll' : c.shape === 'stack' || c.shape === 'bomb' ? 'crack' : wide ? 'rumble' : 'thud', loud);
+  }
+  function land(cast, mesh) {
+    const frost = cast.frost, tint = cast.tint || (frost ? 0x9fdcff : cast.shape === 'bomb' ? 0xd068ff : cast.shape === 'stack' ? 0x6fe0ff : cast.honey || cast.shape === 'pool' ? 0xffb312 : 0xff7a2a);
+    if (mesh) addEffect(0.5, k => mesh.userData.tele.fade(k), () => dispose(mesh));
+    if (cast.shape === 'fall' || cast.shape === 'drop') thud(cast.x, cast.z, tint, Math.min(4, cast.r * 0.8), cast.theme?.lump || (frost ? 0xbfeaff : 0xe8a020));
+    impact(cast, tint);
   }
   // The Queen's shockwave: a glowing wall with a burning band under it and a fading one behind.
   function drawShock(s, show) {
@@ -731,7 +791,8 @@ const store = (key, value) => {
   function drawToll(s, show) {
     const [wall, edge] = show(s, () => {
       const from = Math.PI / 2 - s.gapAt + s.gap / 2;
-      const a = solid(new THREE.CylinderGeometry(1, 1, 1.7, 96, 1, true, from, Math.PI * 2 - s.gap), basic(0x4f7fe0, 0.4), s.x, 0.9, s.z, scene);
+      // a wave to jump is knee high and bright; one with a way through stands taller
+      const a = solid(new THREE.CylinderGeometry(1, 1, s.low ? 0.7 : 1.7, 96, 1, true, from, Math.PI * 2 - s.gap), basic(s.low ? 0x22c4ff : 0x4f7fe0, s.low ? 0.65 : 0.4), s.x, s.low ? 0.4 : 0.9, s.z, scene);
       const b = solid(new THREE.BufferGeometry(), basic(0xbfe0ff, 0.85), s.x, 0.24, s.z, scene);
       b.rotation.x = -Math.PI / 2;
       return [a, b];
@@ -743,7 +804,7 @@ const store = (key, value) => {
   }
   // Doors of ice across the Belfry's halls.
   const iceDoors = new Map();
-  function drawIceDoors(gates) {
+  function drawIceDoors(gates, colors = [0x74bdee, 0xdff4ff]) {
     const wanted = new Map(gates.map(g => [g.join(), g]));
     for (const [key, group] of iceDoors) if (!wanted.has(key)) { scene.remove(group); iceDoors.delete(key); }
     for (const [key, [x1, z, x2]] of wanted) {
@@ -753,20 +814,22 @@ const store = (key, value) => {
       iceDoors.set(key, group);
       for (let x = x1 + 0.7; x < x2; x += 1.4) {
         const h = 1.6 + Math.random() * 1.4;
-        solid(new THREE.ConeGeometry(1.1, h, 5), basic(Math.random() < 0.3 ? 0xdff4ff : 0x74bdee, 0.8), x, h / 2, z, group);
+        solid(new THREE.ConeGeometry(1.1, h, 5), basic(colors[Math.random() < 0.3 ? 1 : 0], 0.8), x, h / 2, z, group);
       }
     }
   }
   const doors = [];
   function drawDoors() {
     const shut = sealedBy(sim.monsters), sealed = art.area() === 'hive' ? shut.hive : 0;
-    drawIceDoors(art.area() === 'belfry' ? shut.gates : []);
-    if (art.area() === 'belfry') {
+    const here = art.area(), hall = here === 'belfry' ? BELFRY.x : DUNGEONS[here]?.halls ? DUNGEONS[here].start.x : null;
+    drawIceDoors(hall === null ? [] : shut.gates.filter(g => Math.abs(g[0] - hall) < 100), DUNGEONS[here]?.theme?.door);
+    if (hall !== null) {
       const fights = {};
-      for (const m of sim.monsters) if (m.area === 'belfry' && m.fight && m.deadT <= 0) fights[m.def.boss] = m.fight;
+      for (const m of sim.monsters) if (m.area === here && m.fight && m.deadT <= 0) fights[m.def.boss] = m.fight;
+      const last = DUNGEONS[here].order[2];
       art.setBelfry({ lamp: fights.keeper ? (fights.keeper.casts.some(c => c.shape === 'haven') ? -1 : fights.keeper.lamp) : undefined,
         tolling: !!(fights.wraith?.tolls.length || fights.wraith?.casts.some(c => c.shape === 'knell')),
-        collapsed: !!fights.wraith && fights.wraith.edge < BELL_ROOMS.wraith.r });
+        collapsed: !!fights[last] && fights[last].edge < BELL_ROOMS[last].r });
     }
     [GATE, ENTRY_GATE].forEach(([x1, z1, x2], i) => {
       if (i >= sealed) { if (doors[i]) { doors[i].forEach(g => scene.remove(g)); doors[i] = null; } return; }
@@ -790,9 +853,17 @@ const store = (key, value) => {
       const f = m.fight;
       if (!f || m.area !== art.area()) continue;
       for (const c of f.casts) {
-        c.frost = m.area === 'belfry' || !!m.def.chill;
+        c.theme = DUNGEONS[m.area]?.theme;
+        if (c.theme) c.tint = c.theme.impact;
+        c.frost = !c.theme && (m.area === 'belfry' || !!m.def.chill);
         const parts = show(c, () => makeWarning(c, c.frost)), k = Math.max(0, Math.min(1, c.t / c.total));
         if (!parts.length) continue;
+        if (c.shape === 'doom') {   // throbs faster and deeper as the blast nears
+          const beat = 0.5 + 0.5 * Math.sin(c.t * (4 + 8 * k));
+          parts[0].material.opacity = Math.min(1, c.t * 3) * (0.34 + 0.14 * k + 0.14 * beat);
+          parts[1].material.opacity = 0.55 + 0.4 * beat;
+          continue;
+        }
         moveBellWarning(c, parts, k);
         const tele = parts[0].userData.tele;
         if (!tele) continue;
@@ -836,9 +907,10 @@ const store = (key, value) => {
     for (const [key, parts] of warnViews) {
       if (seen.has(key)) continue;
       // an attack that ran its course lands; one that was called off just vanishes
-      const landed = key.shape && key.t >= key.total && parts[0]?.userData.tele;
-      if (landed) land(key, parts[0]);
-      if (key.honey && key.t >= key.total) splashHoney(key);
+      // (online the last news of a wind-up can be a moment short of its end, so a little slack is given)
+      const done = !!key.shape && !!key.total && key.t >= key.total - 0.3, landed = done && !!parts[0]?.userData.tele;
+      if (done) land(key, landed ? parts[0] : null);
+      if (key.honey && done) splashHoney(key);
       for (const p of parts.slice(landed ? 1 : 0)) {
         scene.remove(p);
         p.traverse(o => o.geometry?.dispose());
@@ -909,7 +981,7 @@ const store = (key, value) => {
       v.model.children[0].rotation.y = time * 1.5;
       const s = project(d.x, 1.1, d.z);
       v.label.style.display = s.visible && Math.hypot(d.x - from.x, d.z - from.z) < 42 ? '' : 'none';
-      v.label.textContent = (d === near ? '[F] ' : '') + d.item.name;
+      v.label.textContent = (d === near ? `[${KEYS.label('f')}] ` : '') + d.item.name;
       v.label.classList.toggle('near', d === near);
       place(v.label, s);
     }
@@ -1092,6 +1164,8 @@ const store = (key, value) => {
       m.material.opacity = 0.5 * (1 - k);
     }, () => { scene.remove(m); m.material.dispose(); });
   }
+  // how high off the ground a jumping figure is
+  const hop = p => { const k = 1 - (p.jump || 0) / JUMP_TIME; return p.jump > 0 ? 4 * k * (1 - k) * 1.1 : 0; };
   function weigh(figure, p, moving, dt) {
     const w = figure.userData.weight ||= { lean: 0, bank: 0, face: figure.rotation.y, dust: 0, dashing: false };
     const ease = 1 - Math.exp(-10 * dt), dead = p.deadT > 0, turned = Math.atan2(Math.sin(figure.rotation.y - w.face), Math.cos(figure.rotation.y - w.face));
@@ -1104,6 +1178,7 @@ const store = (key, value) => {
     // the shade on the ground stays flat however the figure leans, or its square edges show
     w.shade ??= figure.children.find(o => o.userData.shade);
     w.shade?.quaternion.copy(figure.quaternion).invert();
+    if (w.shade) w.shade.position.y = (w.shadeAt ??= w.shade.position.y) - figure.position.y / figure.scale.y;     // it stays on the ground under a jump
     if (p.dash && !w.dashing) for (let i = 0; i < 5; i++) puff(p.x, p.z, 0.28);
     w.dashing = !!p.dash;
     if (moving && !dead && (w.dust -= dt) <= 0) { w.dust = 0.2; puff(p.x - Math.sin(p.face) * 0.35, p.z - Math.cos(p.face) * 0.35, 0.09); }
@@ -1184,7 +1259,7 @@ const store = (key, value) => {
       }
       const moving = Math.hypot(p.x - v.x, p.z - v.z) > 0.01;
       v.x = p.x; v.z = p.z;
-      v.model.position.set(p.x, 0, p.z);
+      v.model.position.set(p.x, hop(p), p.z);
       v.model.rotation.y = art.turn(v.model, p.face);
       weigh(v.model, p, moving, frameTime);
       art.animateHero(v.model, time, moving, !!p.casting, p);
@@ -1360,8 +1435,11 @@ const store = (key, value) => {
   addEventListener('blur', () => keys.clear());
   addEventListener('keydown', e => {
     if (!sim || e.ctrlKey || e.metaKey || e.altKey) return;
-    const k = e.key.toLowerCase();
-    if (watch.on) return watch.key(k);
+    const pressed = e.key.toLowerCase();
+    if (watch.on) return watch.key(pressed);
+    if (pressed === 'tab') e.preventDefault();
+    const k = KEYS.read(pressed);     // what a re-bound key stands for
+    if (k === null) return;
     // One press, one cast: holding the key down does not repeat it.
     if (k >= '1' && k <= String(BAR_SLOTS)) { if (!e.repeat) slotPressed(+k - 1); }
     else if (k === 'f') { if (sim.nearestDrop()) sim.pickup(); else sim.interact(); }
@@ -1371,8 +1449,10 @@ const store = (key, value) => {
     else if (k === ' ') {
       e.preventDefault();   // or a focused button would be pressed
       document.activeElement?.blur();
-      if (!e.repeat) { sim.setDir(direction()); sim.dodge(); }
+      if (!e.repeat) sim.jump();
     }
+    // with the bag open, Shift is for comparing items
+    else if (k === 'shift') { if (!e.repeat && !['bag', 'stash', 'trade'].includes(hud.openPanel())) { sim.setDir(direction()); sim.dodge(); } }
     else if (k === 'e') sim.usePotion('mana');
     else if (k === 't') hud.toggle('talents');
     else if (k === 'i' || k === 'b') hud.toggle('bag');
@@ -1389,7 +1469,7 @@ const store = (key, value) => {
     } else if (k === 'tab') { e.preventDefault(); sim.nextTarget(); }
     else keys.add(k);
   });
-  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('keyup', e => keys.delete(KEYS.read(e.key.toLowerCase())));
 
   function direction(dt = 0) {
     if (behind()) return rig.steer(keys, dt);
@@ -1508,7 +1588,7 @@ const store = (key, value) => {
     mark.reticle.quaternion.copy(v.quaternion).invert().multiply(camera.quaternion);      // always faces you
     mark.reticle.scale.setScalar(landing * pulse);
     mark.spin.rotation.z = time * 1.8;
-    mark.foot.scale.setScalar(m.def.size * (m.champion ? CHAMPION.size : 1) * landing);
+    mark.foot.scale.setScalar(m.def.size * (m.champion ? CHAMPION.size : m.elite ? ELITE.size : 1) * landing);
   }
 
   function monsterView(m) {
@@ -1516,9 +1596,9 @@ const store = (key, value) => {
     v.userData.rare = m.rare || null;
     const plate = element('plate');
     plate.classList.add('monster');
-    if (m.champion) plate.classList.add('champion');
+    if (m.champion || m.elite) plate.classList.add('champion');
     if (m.rare) plate.classList.add(m.rare);
-    plate.innerHTML = `<i class="debuffs"></i><span><small>${m.level}</small>${m.champion || (m.rare ? RARES[m.rare].label + ' ' : '') + (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
+    plate.innerHTML = `<i class="debuffs"></i><span><small>${m.level}</small>${m.champion || (m.elite ? 'Elite ' : m.rare ? RARES[m.rare].label + ' ' : '') + (m.ranged ? m.def.name.replace('Jelly', 'Spitter') : m.def.name)}</span><div><b></b></div>${m.def.boss || m.champion ? '<div hidden style="margin-top:3px"><b style="background:#ffd23f"></b></div>' : ''}`;
     v.userData.plate = plate;
     return v;
   }
@@ -1677,7 +1757,7 @@ const store = (key, value) => {
       const moving = Math.hypot(p.x - prev.x, p.z - prev.z) > 0.01;
       prev = { x: p.x, z: p.z };
       refreshHero();
-      hero.position.set(p.x, 0, p.z);
+      hero.position.set(p.x, hop(p), p.z);
       // gap closers: draw the run or jump from where it began
       if (rushing) {
         const k = (time - rushing.start) / 0.22;
@@ -1701,9 +1781,10 @@ const store = (key, value) => {
         camera.position.set(eye.x, 28 * zoom, eye.z + 25 * zoom);
         camera.lookAt(eye.x, 0.8, eye.z - 0.8);
       }
+      art.seeThrough(camera.position, sim.player);
       // big hits rattle the view
       drawTownPlates();
-      const rattle = spellFx.shake;
+      const rattle = settings.shake === false ? 0 : spellFx.shake;
       if (rattle) { camera.position.x += (Math.random() - 0.5) * rattle; camera.position.y += (Math.random() - 0.5) * rattle; }
     } else {
       // character select: a close view of the chosen character in front of the fountain
@@ -1767,7 +1848,7 @@ const store = (key, value) => {
         art.animateMonster(v, time, m.angry, m);
         art.posture(v, m, time);
         v.rotation.y = art.turn(v, m.face);
-        const height = 2.2 * m.def.size * (m.champion ? CHAMPION.size : 1) * (m.event === 'boss' ? 1.75 : 1);
+        const height = 2.2 * m.def.size * (m.champion ? CHAMPION.size : m.elite ? ELITE.size : 1) * (m.event === 'boss' ? 1.75 : 1);
         showMark(v, m, height, time);
         const s = project(m.x, height + 0.2, m.z);
         const near = v.visible && s.visible && dist(focus, m) < (third ? 30 : 48);

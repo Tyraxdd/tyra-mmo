@@ -7,6 +7,8 @@ const LOADING = {
   meadow: { tip: 'Pick your pulls. Monsters never give up once they are after you.' },
   hive: { tip: 'Watch the floor. Marked ground is about to hurt.' },
   belfry: { tip: 'When the cold bites, get to the lit lamp. When the bell tolls, find the gap.' },
+  foundry: { tip: 'Every marked patch of floor goes up. Keep your feet moving between the furnaces.' },
+  cathedral: { tip: 'When the choir swells, find the safe ground before it ends.' },
 };
 
 // sky from the top down, ground, mist, tree crowns
@@ -17,6 +19,10 @@ const SCENES = {
   plains: { sky: ['#5a88b8', '#f0c890', '#ffe8b0'], ground: 0xb09c4c, mist: 0xf0d8a0, crown: 0xb87c2a, sun: 0xffe2a8 },
   hive: { sky: ['#1c0e04', '#7a4708', '#e8a420'], ground: 0xc8901c, mist: 0xa86c10, crown: 0x8a5512, sun: 0xffd070 },
   belfry: { sky: ['#050b1e', '#1d3f6e', '#6fa8d0'], ground: 0x7890b4, mist: 0x2c5580, crown: 0x9fd0f0, sun: 0xcfe4ff },
+  castle: { sky: ['#2a2c48', '#6a6a8a', '#c8b8c0'], ground: 0x707080, mist: 0x8a86a0, crown: 0x55604a, sun: 0xe8e0ff },
+  depths: { sky: ['#06030c', '#1c1234', '#4a3070'], ground: 0x443a5c, mist: 0x241840, crown: 0x4a3a68, sun: 0xb090ff },
+  foundry: { sky: ['#120400', '#5a1c04', '#e86a10'], ground: 0x3a2a26, mist: 0x5a1c08, crown: 0x3a1a10, sun: 0xffa050 },
+  cathedral: { sky: ['#05020c', '#24103c', '#6a3a90'], ground: 0x403450, mist: 0x201030, crown: 0x3a2a50, sun: 0xd0a0ff },
 };
 
 // Which creatures to show: the zone's three kinds and its champion, or whatever stands in the area.
@@ -40,7 +46,7 @@ function createLoadingPainter(THREE, assets) {
     const key = `${area}/${w}x${h}`;
     if (kept.has(key)) return kept.get(key);
     const tile = tiles.find(t => t.id === area);
-    const kind = area === 'town' ? 'town' : tile?.dungeon ? area : ['forest', 'snow', 'plains'][tile?.biome || 0];
+    const kind = area === 'town' ? 'town' : tile?.dungeon ? area : ['forest', 'snow', 'plains', 'castle', 'depths'][tile?.biome || 0];
     const look = SCENES[kind];
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(look.mist, 13, 34);
@@ -78,6 +84,23 @@ function createLoadingPainter(THREE, assets) {
         spike.position.set(rand(-half * 2.2, half * 2.2), h / 2, rand(-20, -7));
         spike.castShadow = true;
         scene.add(spike);
+      }
+      for (const side of [-1, 1]) for (const [x, z, s] of [[0.9, -5, 2], [1.35, -9, 2.6]]) {
+        const pillar = assets.portal.pillar_decorated.clone();
+        pillar.position.set(side * half * x, 0, z);
+        pillar.scale.setScalar(s);
+        scene.add(pillar);
+      }
+    } else if (kind === 'foundry' || kind === 'cathedral') {
+      const forge = kind === 'foundry';
+      const dark = new THREE.MeshLambertMaterial({ color: forge ? 0x4a2a24 : 0x42386a }), trim = new THREE.MeshLambertMaterial({ color: forge ? 0xc86a20 : 0xd8c080 });
+      for (let i = 0; i < 44; i++) {
+        const h = rand(3, forge ? 7 : 10), x = rand(-half * 2.2, half * 2.2), z = rand(-22, -8), r = rand(0.4, 1.1);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.8, r, h, forge ? 8 : 4), dark);
+        post.position.set(x, h / 2, z);
+        const head = new THREE.Mesh(forge ? new THREE.CylinderGeometry(r, r, 0.4, 8) : new THREE.ConeGeometry(r, r * 3, 4), trim);
+        head.position.set(x, h + (forge ? 0.2 : r * 1.5), z);
+        scene.add(post, head);
       }
       for (const side of [-1, 1]) for (const [x, z, s] of [[0.9, -5, 2], [1.35, -9, 2.6]]) {
         const pillar = assets.portal.pillar_decorated.clone();

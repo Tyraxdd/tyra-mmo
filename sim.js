@@ -1,7 +1,7 @@
 // Game rules only: no graphics, no DOM. This is the part that will move to the server later.
 'use strict';
 
-const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const dist = (a, b) => { const x = a.x - b.x, z = a.z - b.z; return Math.sqrt(x * x + z * z); };   // (hypot is far slower)
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
@@ -55,6 +55,15 @@ function createSim(character, world = null, group = null) {
   c.potions = c.potions || { health: 1, mana: 1 };
   const potionCds = { health: 0, mana: 0 };
   c.coins = c.coins || 0;
+  c.attrs = c.attrs || {};      // attribute points you have spent
+  // never more than your level has given (offline, levels are not remembered)
+  if (ATTRS.reduce((sum, k) => sum + (c.attrs[k] || 0), 0) > ((c.level || 1) - 1) * ATTR_PER_LEVEL) c.attrs = {};
+  // gear from before attribute points: its attributes are cut once, like everything that drops now
+  for (const item of [...Object.values(c.equip || {}), ...(c.bag || []), ...(c.stash || [])]) {
+    if (!item || item.thin) continue;
+    for (const stats of [item.stats, item.base]) for (const k of ATTRS) if (stats?.[k]) stats[k] = Math.max(1, Math.round(stats[k] * GEAR_ATTR));
+    item.thin = true;
+  }
   c.visited = c.visited || [];   // zones you have been to at the right level
   c.bounties = c.bounties || []; // zones whose champion you have beaten
   c.scrap = c.scrap || 0;
@@ -84,6 +93,17 @@ function createSim(character, world = null, group = null) {
     return null;
   };
   const treePoints = tree => tree.nodes.reduce((sum, n) => sum + (n.spell ? Math.min(1, c.ranks[n.id] || 0) : c.ranks[n.id] || 0), 0);
+  // Points to spend follow from your level. Every character made under the old rules (a point a level) has its
+  // talents reset once; so does any build that costs more than its level gives.
+  if (c.talentPlan !== TALENT_PLAN || trees.reduce((sum, tree) => sum + treePoints(tree), 0) > talentPoints(c.level)) {
+    c.talentPlan = TALENT_PLAN;
+    for (const node of trees.flatMap(t => t.nodes)) {
+      if (node.spell && c.ranks[node.id] > 1) (c.trained ||= {})[node.id] = c.ranks[node.id];
+      delete c.ranks[node.id];
+    }
+    c.bar = (c.bar || []).map(id => (c.ranks[id] ? id : null));
+  }
+  c.points = talentPoints(c.level) - trees.reduce((sum, tree) => sum + treePoints(tree), 0);
   // Total percent from the passives of one kind (optionally only from one tree).
   const bonus = (effect, only) => (only ? [only] : trees).flatMap(t => t.nodes)
     .filter(n => n.effect === effect).reduce((sum, n) => sum + n.value * (c.ranks[n.id] || 0), 0);
@@ -92,6 +112,19 @@ function createSim(character, world = null, group = null) {
   const talentSum = (key, id) => trees.reduce((total, tree) => total + tree.nodes.reduce((sum, n) =>
     n.fx?.[key] && (!id || (n.spells || tree.spells).includes(id)) ? sum + n.fx[key] * (c.ranks[n.id] || 0) : sum, 0), 0);
 
+  // ---- attribute points ----
+  const freePoints = () => (c.level - 1) * ATTR_PER_LEVEL - ATTRS.reduce((sum, k) => sum + (c.attrs[k] || 0), 0);
+  function addAttr(stat, n = 1) {
+    n = Math.min(Math.floor(n), freePoints());
+    if (!ATTRS.includes(stat) || !(n > 0)) return;
+    c.attrs[stat] = (c.attrs[stat] || 0) + n;
+    emit('saved', {});
+  }
+  function resetAttrs() {
+    c.attrs = {};
+    p.hp = Math.min(p.hp, stats().maxHp);
+    emit('saved', {});
+  }
   function stats() {
     const s = {
       maxHp: cls.hp + cls.hpPerLevel * (c.level - 1),
@@ -100,6 +133,11 @@ function createSim(character, world = null, group = null) {
       haste: 0, speed: 0, castSpeed: 0,
       damage: 0, strength: 0, agility: 0, intellect: 0, stamina: 0, luck: 0, dodge: 0,
     };
+    // your own points; a bot puts most of its into its class's attribute and the rest into stamina
+    if (c.bot) {
+      const points = (c.level - 1) * ATTR_PER_LEVEL, main = Math.round(points * 0.65);
+      s[cls.main] += main; s.stamina += points - main;
+    } else for (const k of ATTRS) s[k] += c.attrs[k] || 0;
     const innate = s.power;
     let low = 0, high = 0;   // how far the weapon's roll can swing around its average
     for (const item of Object.values(c.equip)) {
@@ -140,7 +178,7 @@ function createSim(character, world = null, group = null) {
   shared.clock ||= 0;
   const monsters = shared.monsters || SPAWNS.map(([type, level, x, z, extra], i) => {
     const def = MONSTERS[type];
-    const scale = 1 + 0.22 * (level - 1), big = extra?.champion ? CHAMPION : { hp: 1, dmg: 1 };
+    const scale = 1 + 0.22 * (level - 1), big = extra?.champion ? CHAMPION : extra?.elite ? ELITE : { hp: 1, dmg: 1 };
     const rawHp = def.hp * scale * big.hp * (extra?.tough || 1), maxHp = Math.round(rawHp * (def.boss ? 1 : MOB_RATE.hp));
     return {
       id: i, type, level, def, area: tileAt(x, z)?.id, homeX: x, homeZ: z, x, z, face: def.boss || DUNGEONS[tileAt(x, z)?.id] ? 0 : Math.random() * Math.PI * 2, maxHp, fullHp: maxHp, hp: maxHp, rawHp,
@@ -162,7 +200,10 @@ function createSim(character, world = null, group = null) {
     }
   }
   // in a shared world, only the fights around you count as yours
-  const chasing = () => monsters.filter(m => m.angry && m.deadT <= 0 && (present.length === 1 || (m.area === area() && dist(m, p) < 40))).length;
+  const chasing = () => {
+    const here = area();
+    return monsters.filter(m => m.angry && m.deadT <= 0 && (present.length === 1 || (m.area === here && dist(m, p) < 40))).length;
+  };
   // Which ways into Broodguard's room are shut.
   const sealed = () => sealedBy(monsters);
   // Nobody gets back up while a dungeon boss is being fought.
@@ -310,7 +351,7 @@ function createSim(character, world = null, group = null) {
   function testLevels(count) {
     const gained = Math.min(count, MAX_LEVEL - c.level);
     c.level += gained;
-    c.points += gained;
+    c.points += talentPoints(c.level) - talentPoints(c.level - gained);
     c.coins += gained * 50;
     c.xp = 0;
     p.hp = stats().maxHp;
@@ -335,7 +376,7 @@ function createSim(character, world = null, group = null) {
     if (p.safe > 0) return emit('float', { x: p.x, z: p.z, text: 'Dodged', color: '#cfe4ff' });
     if (dodged(from)) return;
     p.sitting = false;
-    let dmg = Math.max(1, Math.round(amount * 40 / (40 + stats().armor)));
+    let dmg = Math.max(1, Math.round(amount * (1 - armorCut(stats().armor, c.level))));
     dmg = soften(dmg, false);
     if (Math.random() * 100 < (cls.block || 0) + talentSum('block')) {
       dmg = Math.round(dmg * 0.35);
@@ -349,9 +390,11 @@ function createSim(character, world = null, group = null) {
     if (dmg <= 0) return;
     wound(dmg);
   }
-  // A boss's marked attack takes a share of your health, whatever armor you wear.
-  function blast(share, { sure = false, fatal = false } = {}) {
+  // A boss's marked attack takes a share of your health, whatever armor you wear. A `low` one runs along the
+  // ground: a well-timed jump goes over it.
+  function blast(share, { sure = false, fatal = false, low = false } = {}) {
     if (p.deadT > 0) return;
+    if (low && airborne()) return emit('float', { x: p.x, z: p.z, text: 'Jumped', color: '#bff2ff' });
     if (!sure && p.safe > 0) return emit('float', { x: p.x, z: p.z, text: 'Dodged', color: '#cfe4ff' });
     let dmg = Math.round(stats().maxHp * share);
     if (fatal) { p.shield = 0; dmg = Math.ceil(p.hp); }
@@ -513,7 +556,7 @@ function createSim(character, world = null, group = null) {
     if (deaths) for (const { fn, until } of deaths.values()) if (until >= shared.clock) incoming.push({ t: 0.1, land: fn });
     m.poisonT = 0; m.burnT = 0; m.bleedT = 0; m.slowT = 0; m.freezeT = 0;
     for (const key of MARK_TIMERS) m[key] = 0;
-    m.deadT = DUNGEONS[m.area] || m.summon || m.event ? Infinity : m.champion ? CHAMPION.respawn : 14;
+    m.deadT = DUNGEONS[m.area] || m.summon || m.event ? Infinity : m.champion ? CHAMPION.respawn : m.elite ? ELITE.respawn : 14;
     settle(m);
     // a special pack's blast, and back to its own spot before it comes round again
     if (m.burst) shared.hazards.push({ x: m.x, z: m.z, r: PACK_BURST.radius, t: PACK_BURST.time + 0.1, tick: PACK_BURST.time, share: PACK_BURST.share, tint: 'spore' });
@@ -547,7 +590,7 @@ function createSim(character, world = null, group = null) {
       for (const a of players.length ? players : [near[0]]) a.loot(m);
       return;
     }
-    if (near.length && !m.summon && (m.def.boss || m.champion || m.rare || Math.random() < DROP_CHANCE)) takers[(Math.random() * takers.length) | 0].loot(m);
+    if (near.length && !m.summon && (m.def.boss || m.champion || m.rare || Math.random() < (m.elite ? ELITE.drop : DROP_CHANCE))) takers[(Math.random() * takers.length) | 0].loot(m);
   }
   const helpers = boss => monsters.filter(o => o.summon === boss.def.boss);
   // a champion's helpers go when it does
@@ -574,20 +617,20 @@ function createSim(character, world = null, group = null) {
     log.killed(m);
     // Monsters far below your level give much less experience.
     const gap = c.level - m.level;
-    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1))));
+    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1))));
     // the first time you bring a zone's champion down, its bounty is yours
     if (m.champion && !m.event && gap < 6 && !c.bounties.includes(m.area)) {
       c.bounties.push(m.area);
       emit('msg', { text: `Bounty claimed: ${m.champion} is beaten.` });
       gainXp(Math.round(xpToNext(c.level) * CHAMPION.bounty));
     }
-    // Every monster drops one coin. A group shares it, so each member's share adds up to whole coins.
-    c.purse = (c.purse || 0) + 1 / size;
+    // Every monster drops coins, more the higher its level. A group shares them, and each member's share adds up to whole coins.
+    c.purse = (c.purse || 0) + coinsFor(m.level) / size;
     const coins = Math.floor(c.purse + 1e-6);
     if (coins) {
       c.purse -= coins;
       c.coins += coins;
-      emit('float', { x: m.x, z: m.z, text: `+${coins} coin`, color: '#ffd86b' });
+      emit('float', { x: m.x, z: m.z, text: `+${coins} coin${coins > 1 ? 's' : ''}`, color: '#ffd86b' });
     }
     emit('saved', {});
   }
@@ -598,12 +641,13 @@ function createSim(character, world = null, group = null) {
     while (c.level < MAX_LEVEL && c.xp >= xpToNext(c.level)) {
       c.xp -= xpToNext(c.level);
       c.level++;
-      c.points++;
+      const point = talentPoints(c.level) - talentPoints(c.level - 1);
+      c.points += point;
       p.hp = stats().maxHp;
       p.mana = manaMax(c.level);
       emit('ring', { x: p.x, z: p.z, radius: 3, color: 0xffe27a });
       const fresh = cls.skills.filter(sk => sk.level === c.level && !isTalentSpell(sk.id)).map(sk => sk.name);
-      emit('banner', { text: 'Level ' + c.level, detail: fresh.length ? `New at your trainer: ${fresh.join(', ')}` : 'Talent point gained (T).' });
+      emit('banner', { text: 'Level ' + c.level, detail: fresh.length ? `New at your trainer: ${fresh.join(', ')}` : point ? 'Talent point gained (T).' : 'Attribute point gained (I).' });
     }
     if (c.level >= MAX_LEVEL) c.xp = 0;
   }
@@ -668,7 +712,7 @@ function createSim(character, world = null, group = null) {
     const itemStats = {};
     const give = (key, amount) => {
       const stat = key === 'main' ? maker.main : key;
-      itemStats[stat] = (itemStats[stat] || 0) + Math.max(1, Math.round(amount));
+      itemStats[stat] = (itemStats[stat] || 0) + Math.max(1, Math.round(amount * (ATTRS.includes(stat) ? GEAR_ATTR : 1)));
     };
     for (const [k, v] of Object.entries(base.stats)) give(k, v * grow);
     for (let i = 0; i < RARITIES.indexOf(rarity); i++) {
@@ -677,7 +721,7 @@ function createSim(character, world = null, group = null) {
     }
     if (zone) give(zone.lean, BONUS_STATS[zone.lean] * (1 + 0.05 * (level - 1)));
     if (slot === 'boots' && rarity.id === 'epic') itemStats.dodge = 1;
-    const item = { slot, rarity: rarity.id, level, stats: itemStats, name: '' };
+    const item = { slot, rarity: rarity.id, level, stats: itemStats, name: '', thin: true };
     if (itemStats.damage) item.range = [Math.max(1, Math.floor(itemStats.damage * 0.8)), Math.ceil(itemStats.damage * 1.2)];
     let noun = pick(base.names);
     if (slot === 'weapon' || slot === 'offhand') {
@@ -1223,7 +1267,7 @@ function createSim(character, world = null, group = null) {
     if (mods.splash) {
       emit('land', { x: target.x, z: target.z, radius: mods.splash, id });
       let dealt = 0;
-      for (const m of within(target, mods.splash)) if (m !== target) dealt += hitWith(m, dmg * 0.5, id, sk, mods, target);
+      for (const m of within(target, mods.splash)) if (m !== target) dealt += hitWith(m, dmg * (mods.splashShare || 0.5), id, sk, mods, target);
       drain(dealt);
     }
     if (mods.linger) lingerAt(target, 2.5, dmg * mods.linger, id, drain, mods);
@@ -1236,7 +1280,7 @@ function createSim(character, world = null, group = null) {
         struck.push(next);
         emit('bolt', { by: p, hop: true, from: { x: from.x, z: from.z }, to: { x: next.x, z: next.z }, color: cls.color, time: 0.2, id, aim: next });
         incoming.push({ t: 0.2, land() {
-          drain(hitWith(next, dmg * 0.6, id, sk, mods, p));
+          drain(hitWith(next, dmg * 0.4, id, sk, mods, p));
           if (left > 1) hop(next, left - 1);
         } });
       };
@@ -1597,7 +1641,7 @@ function createSim(character, world = null, group = null) {
 
   function learn(id) {
     if (blocked(id)) return;
-    c.ranks[id] = (c.ranks[id] || 0) + 1;
+    c.ranks[id] = !c.ranks[id] && c.trained?.[id] || (c.ranks[id] || 0) + 1;
     c.points--;
     emit('saved', {});
   }
@@ -1616,12 +1660,15 @@ function createSim(character, world = null, group = null) {
       if (!sk) continue;
       for (let rank = 1; rank <= SKILL_MAX; rank++) {
         const level = rankLevel(sk, rank);
-        if (level <= MAX_LEVEL && !(rank === 1 && sk.level === 1)) levels += level;
+        if (level <= 50 && !(rank === 1 && sk.level === 1)) levels += level;
       }
     }
     return levels;
   })();
-  const trainCost = id => Math.max(1, Math.round(rankLevel(findSkill(id), (c.ranks[id] || 0) + 1) * TRAIN_TOTAL / book));
+  const trainCost = id => {
+    const level = rankLevel(findSkill(id), (c.ranks[id] || 0) + 1);
+    return Math.max(1, Math.round(level * TRAIN_TOTAL / book * coinsFor(level)));
+  };
   // Why the trainer can't teach the next rank, or null if they can.
   function trainBlocked(id) {
     const sk = findSkill(id), rank = c.ranks[id] || 0;
@@ -1650,12 +1697,14 @@ function createSim(character, world = null, group = null) {
     c.subs[id] = picks;
     emit('saved', {});
   }
-  // Free talent reset: every spent point comes back and you can build again.
+  // Free talent reset: every spent point comes back and you can build again. Ranks you paid your trainer for are
+  // not points: they are remembered, and return when the spell is unlocked again.
   function resetTalents() {
     for (const tree of trees) {
       for (const node of tree.nodes) {
         if (!c.ranks[node.id]) continue;
         c.points += node.spell ? 1 : c.ranks[node.id];
+        if (node.spell && c.ranks[node.id] > 1) (c.trained ||= {})[node.id] = c.ranks[node.id];
         delete c.ranks[node.id];
       }
     }
@@ -1730,7 +1779,7 @@ function createSim(character, world = null, group = null) {
   // ---- upgrading: scrap and coins make a piece a little better, one step at a time ----
   const upgradeCost = item => {
     const step = (item.up || 0) + 1, grade = RARITIES.findIndex(r => r.id === item.rarity), tier = Math.ceil(item.level / 10);
-    return { scrap: step * (4 + 3 * grade) * tier, coins: step * 10 * tier };
+    return { scrap: step * (4 + 3 * grade) * tier, coins: step * 10 * tier * coinsFor(item.level) };
   };
   function upgradeBlocked(item) {
     if ((item.up || 0) >= UPGRADE_MAX) return 'Fully upgraded';
@@ -1797,6 +1846,14 @@ function createSim(character, world = null, group = null) {
     if (p.sitting) p.sitting = false;
     else if (!(p.deadT > 0 || p.travel || p.dash || p.casting || p.dir)) { p.sitting = true; p.dest = null; p.queued = null; }
   }
+  // Space: a hop. It is for the joy of it: it does not carry you further or keep you from being hit.
+  function jump() {
+    if (p.deadT > 0 || p.travel || p.dash || p.rooted > 0 || p.jump > 0) return;
+    p.sitting = false;
+    p.jump = JUMP_TIME;
+  }
+  // clear of the ground: all of a jump but its very start and end
+  const airborne = () => p.jump > JUMP_CLEAR && p.jump < JUMP_TIME - JUMP_CLEAR;
   function dodge() {
     if (p.deadT > 0 || p.travel || p.dash || p.rooted > 0 || p.dodges < 1) return;
     p.dodges--;
@@ -1811,6 +1868,7 @@ function createSim(character, world = null, group = null) {
   }
   function updateDodge(dt) {
     p.safe = Math.max(0, p.safe - dt);
+    p.jump = Math.max(0, (p.jump || 0) - dt);
     const max = maxDodges();
     p.dodges = Math.min(p.dodges, max);
     if (p.dodges < max && (p.dodgeT += dt) >= DODGE_RECHARGE) { p.dodges++; p.dodgeT = 0; }
@@ -1916,7 +1974,7 @@ function createSim(character, world = null, group = null) {
       if (m.deadT <= 0) {
         Object.assign(m, { ...home, hp: m.maxHp });
         // sometimes what comes back is something special
-        if (!m.champion && !m.def.boss && !m.summon && !DUNGEONS[m.area] && rollRare(m)) announce(m);
+        if (!m.champion && !m.elite && !m.def.boss && !m.summon && !DUNGEONS[m.area] && rollRare(m)) announce(m);
       }
       return;
     }
@@ -2011,9 +2069,10 @@ function createSim(character, world = null, group = null) {
     const foe = m.taunt && who.p.pet?.type === 'demon' ? who.p.pet : who.p;
     const d = dist(foe, m);
     if (m.def.still) return;          // a thing to be broken, not a creature
-    if (!m.def.boss && !DUNGEONS[m.area]) {
+    const habit = m.type === 'soldierbee' || m.def.moves ? soldierTick : DUNGEONS[m.area] ? null : m.champion ? championTick : m.elite ? eliteTick : creatureTick;
+    if (!m.def.boss && habit) {
       const here = { players: up.filter(a => a.area() === m.area), monsters, clock: shared.clock, travel, say: (text, x, z) => emit('float', { x, z, text, color: '#ffe0a0' }) };
-      if (m.champion ? championTick(m, who, dt, here) : creatureTick(m, who, dt, here)) return;
+      if (habit(m, who, dt, here)) return;
     }
     const reach = m.ranged ? RANGED_REACH : 1.2 + m.def.size * 0.6;
     const walled = !!DUNGEONS[m.area] && crossesWall(m, foe, sealed());
@@ -2032,8 +2091,9 @@ function createSim(character, world = null, group = null) {
       if (m.def.chill && foe === who.p) who.chill();
       if (m.ranged) who.shot(m, foe);
       const strength = (m.weakT > 0 ? 0.75 : 1) * (m.cowedT > 0 && who !== m.cowedBy ? 0.7 : 1);
-      if (foe === who.p) return who.hurt(m.dmg * (m.ranged ? 0.8 : 1) * strength, m);
-      foe.hp -= m.dmg * 0.6 * strength;
+      const wild = DUNGEONS[m.area] ? 1 : MOB_RATE.dmg;
+    if (foe === who.p) return who.hurt(m.dmg * wild * (m.ranged ? 0.8 : 1) * strength, m);
+      foe.hp -= m.dmg * wild * 0.6 * strength;
       if (foe.hp <= 0) { for (const o of monsters) o.taunt = false; }
     }
   }
@@ -2119,7 +2179,7 @@ function createSim(character, world = null, group = null) {
     // for a player's copy of the world: take in what the bestiary has earned
     refresh() { earned = bestiaryBonus(c); },
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
-    sees: m => sight(p, m), exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, setTitle, event: () => shared.events[area()]?.active || null, forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
+    sees: m => sight(p, m), exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
     area, arrive, enterDungeon, leave, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },
@@ -2136,7 +2196,7 @@ function createSim(character, world = null, group = null) {
       }
       steer(runSpeed(), dt);
     },
-    dodge, sit, maxDodges,
+    dodge, jump, airborne, freePoints, addAttr, resetAttrs, sit, maxDodges,
     setTarget(m) { p.target = m; p.dest = null; },
     nextTarget() {
       const near = living().filter(m => dist(p, m) < RANGED_RANGE + 2 && sight(p, m)).sort((a, b) => dist(p, a) - dist(p, b));

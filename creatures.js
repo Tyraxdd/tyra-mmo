@@ -236,7 +236,7 @@ function createCreatures(THREE, scene, assets, { toonMaterial, glow, blob }) {
     d.was = { x: at.x, z: at.z };
     d.stride += ((moved > 0.005 ? 1 : 0) - d.stride) * 0.25;
     const casts = m?.fight?.casts.length || 0;
-    const struck = m && (m.attackT > d.attackT + 0.3 || casts > d.casts);
+    const struck = m && (m.attackT > d.attackT + 0.3 || casts > d.casts || ((m.champion || m.elite) && casts < d.casts));   // a champion bites again as its blow lands
     d.attackT = m?.attackT || 0;
     d.casts = casts;
     const hurt = view.userData.hitAt !== d.hitAt;

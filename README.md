@@ -21,6 +21,7 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
 | `data.js` | Classes, skills, sub-talents, monsters, spawns, hex tiles, items. Most balancing happens here. |
 | `mobs.js` | The creatures, their traits, which three live in each zone, and each zone's champion. |
 | `zones.js` | The hunting zones: where packs, champions and trees stand. |
+| `keys.js` | Which key does what, and re-binding (Settings). |
 | `tactics.js` | Champion moves, each creature's habit, golden and giant spawns. |
 | `bestiary.js`, `bestiaryui.js` | Kill counts, their permanent bonuses and trophies, and the screen for them (J). |
 | `party.js` | Parties, invites and unique names. Bots stand in for other players until the server. |
@@ -28,8 +29,9 @@ For testing, progress is not saved: every class pick starts a new level 1 charac
 | `landmarks.js`, `landmarkart.js` | Three named places in every zone: where they are, and how they look. |
 | `hive.js` | The Hive dungeon: maze, bosses and their attacks. |
 | `belfry.js`, `belfryart.js` | The Frozen Belfry dungeon: its rules and fights, and how it looks. |
+| `deeps.js`, `deepsart.js` | The Ember Foundry and the Hollow Cathedral: their rules, and how they look. |
 | `world.js` | Hex geometry and how things move between tiles. |
-| `quests.js` | Quests: the intro, your mentor at level 5, a hunt and a bounty for every zone, the Queen and the Bell Wraith. |
+| `quests.js` | Quests: the intro, your mentor at level 5, a hunt and a bounty for every zone, and one quest per dungeon. |
 | `sim.js` | Game rules (combat, AI, XP, loot). No graphics, so it can move to a server. |
 | `iconart.js`, `spellicons.js`, `gear.js` | Icon shapes (game-icons.net) and the painted tiles for spells, talents, potions and gear. |
 | `town.js`, `townart.js` | Town layout, townsfolk and buildings. |
@@ -104,6 +106,21 @@ each bridge. Each boss has a rotation of smaller attacks and a big one at 75%, 5
 | The Bell Wraith | Rings, icicles, cone, stack, frozen pools. | The Bell Tolls: rings with one gap each. | Echoes: kill them before the knell. | The outer floor falls away. |
 
 The Keeper and Warden drop rare pieces, the Wraith epic ones. Quest: The Bell Beneath the Ice.
+
+## The Ember Foundry (level 60) and the Hollow Cathedral (level 80), four players
+
+Doors on Ironworks Road and Chapelyard Hill. Both are laid out like the Belfry (three halls, trash on the bridges) and
+run on the same fight code (`belfry.js`); `deeps.js` holds their bosses, attacks and trash. The trash has marked
+attacks too. One quest per dungeon, finished by one clear.
+
+| Boss | 75% | 50% | 25% |
+| --- | --- | --- | --- |
+| Forgehand Brakk | Anvils: someone in every circle. | The Bellows: rows of floor go up in turn. | Shockwaves with one gap. |
+| The Furnace Heart | Blast Furnace: reach a cooling vent. | Walls of fire with one gap. | The outer floor melts. |
+| Magnate Ratchet | Powder kegs: break them in time. | Magnet chains: run apart. | The cutting beam. |
+| The Choirmother | The Hymn: rings with a gap. | Silence the choir before the last note. | Reach a circle of candlelight. |
+| The Confessor | Break your friend out of the cage. | Quarters of the floor burn by turns. | Penance chains. |
+| The Hollow Saint | Out, in, out again. | The sweeping halo. | The nave falls away. |
 
 ## Class lineup (draft, change anything)
 

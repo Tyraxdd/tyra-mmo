@@ -145,7 +145,7 @@ function createSound(settings) {
   let seen = null;
   function frame(sim, dt, tile) {
     const p = sim.player, c = sim.character;
-    setPlace(tile.dungeon || tile.biome === 3 ? 'dungeon' : tile.biome === 1 ? 'wind' : tile.biome === 2 ? 'crickets' : 'birds');
+    setPlace(tile.dungeon || tile.biome >= 3 ? 'dungeon' : tile.biome === 1 ? 'wind' : tile.biome === 2 ? 'crickets' : 'birds');
     if (!seen || seen.sim !== sim) seen = { sim, x: p.x, z: p.z, walked: 0, dead: new Map(), hp: p.hp, coins: c.coins, drops: sim.drops.length, casting: null, dash: false, swings: p.swings };
     const moved = Math.hypot(p.x - seen.x, p.z - seen.z);
     seen.x = p.x; seen.z = p.z;

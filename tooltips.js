@@ -13,7 +13,12 @@ function createTooltips(getSim) {
   box.className = 'frame';
   box.hidden = true;
   document.body.appendChild(box);
-  let owner = null, write = null;
+  let owner = null, write = null, comparing = false;
+  // Shift held over an item in your bag puts what you are wearing next to it.
+  const shift = e => { if (comparing !== e.shiftKey) { comparing = e.shiftKey; refresh(); } };
+  addEventListener('keydown', shift);
+  addEventListener('keyup', shift);
+  addEventListener('blur', () => { comparing = false; });
 
   function hide() { owner = null; box.hidden = true; }
   function refresh() {
@@ -35,7 +40,7 @@ function createTooltips(getSim) {
   }
   function attach(el, html) {
     el.removeAttribute('title');
-    el.onmouseenter = () => { owner = el; write = html; refresh(); };
+    el.onmouseenter = e => { comparing = !!e.shiftKey; owner = el; write = html; refresh(); };
     el.onmouseleave = hide;
   }
 
@@ -124,6 +129,25 @@ function createTooltips(getSim) {
     if (!sim.canWear(it)) html += line(it.forClass ? `Made for ${CLASSES[it.forClass].name}s` : 'Too heavy for your class', 'bad');
     const places = EQUIP_SLOTS.filter(s => s.type === it.slot).map(s => s.id);
     if (places.some(id => worn[id] === it)) return html + line('Equipped', 'next');
+    const rivals = places.map(id => worn[id]).filter(Boolean);
+    if (comparing && rivals.length) {
+      const card = other => `<b class="${other.rarity}">${other.name}${other.up ? ' +' + other.up : ''}</b>`
+        + line(`Level ${other.level} ${other.rarity} ${other.slot}${other.armorType ? ' · ' + other.armorType : ''}`, 'dim')
+        + statLines(other).map(text => line(text)).join('') + (other.skill ? line(`+${other.skill.n} to ${other.skill.name}`, 'next') : '');
+      // the difference is against the one that would be swapped out
+      const against = worn[places.find(id => !worn[id])] ? null : worn[places[0]];
+      if (against) {
+        html += line(`Compared with ${against.name}:`, 'dim');
+        if ([...Object.keys(it.stats), ...Object.keys(against.stats)].every(k => (it.stats[k] || 0) === (against.stats[k] || 0))) html += line(`Same attributes`, `dim`);
+          for (const k of new Set([...Object.keys(it.stats), ...Object.keys(against.stats)])) {
+          const n = (it.stats[k] || 0) - (against.stats[k] || 0);
+          if (n) html += line(`${n > 0 ? '+' : ''}${n} ${STAT_NAMES[k]}`, n > 0 ? 'good' : 'bad');
+        }
+      }
+      return `<div class="compare"><div>${line('This item', 'dim')}${html}</div>`
+        + rivals.map(other => `<div>${line('Wearing', 'next')}${card(other)}</div>`).join('') + '</div>';
+    }
+    if (rivals.length) html += line('Hold Shift to compare', 'dim');
     const current = worn[places.find(id => !worn[id])] || worn[places[0]];
     if (current && sim.canWear(it)) {
       if (current.skill) html += line(`Worn now also gives +${current.skill.n} to ${current.skill.name}`, 'dim');

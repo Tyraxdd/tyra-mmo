@@ -1,5 +1,7 @@
 # Models and pictures in this folder
 
+- `map/world.webp`: the world map painting, supplied by the owner.
+
 Everything here is free to share. The packs are licensed CC0 (public domain), so credit is not required and given anyway.
 The one exception is the icons, which **must** be credited.
 
@@ -12,6 +14,8 @@ The one exception is the icons, which **must** be credited.
 | `people/` | Universal Base Characters, Universal Animation Library, Modular Character Outfits - Fantasy (Standard; the Knight, Noble and Wizard parts and the black Ranger painting from the paid Source version) | Quaternius, quaternius.com |
 | `weapons/` | KayKit Adventurers 2.0 (Free) | Kay Lousberg, kaylousberg.com |
 | `weapons/` (also) | Fantasy Weapons Bits 1.0 (Free) | Kay Lousberg, kaylousberg.com |
+| `weapons/forge_*`, `weapons/crown_*` | Made for this game in Blender; the weapons are reshaped from the two packs above (CC0) | - |
+| `weapons/frost_*` | Made for this game in Blender; the weapons are reshaped from the two packs above (CC0) | - |
 | `weapons/bee_*` | Made for this game in Blender; the weapons are reshaped from the two packs above (CC0) | - |
 | `sounds/` (`footstep_`, `impact`) | Impact Sounds | Kenney, kenney.nl |
 | `sounds/` (`knife`, `handle`, `cloth`) | RPG Audio | Kenney, kenney.nl |

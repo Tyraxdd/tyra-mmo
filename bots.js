@@ -273,6 +273,14 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
   }
 
   // ---- out in the hunting grounds: stay with the leader, fight what is fighting you, step out of warnings ----
+  // a wave along the floor: hop just as it gets to you
+  function hop(bot) {
+    const { sim } = bot, p = sim.player;
+    for (const m of sim.monsters) for (const s of m.fight?.tolls || []) {
+      const away = s.low ? dist(s, p) - s.d : -1;
+      if (away > 0 && away < s.speed * 0.15) sim.jump();
+    }
+  }
   function outdoors(bot) {
     const { sim } = bot, p = sim.player, lead = leader.player;
     if (sim.character.level !== leader.character.level) sim.character.level = leader.character.level;
@@ -473,7 +481,7 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
       const mine = soaks.find(c => c.by?.has(bot)) || [...soaks].sort((a, b) => dist(p, a) - dist(p, b))[0];
       return { at: mine, near: mine.r - 1.5 };
     }
-    const ring = f.tolls.filter(s => dist(s, p) > s.d - 0.2).sort((a, b) => b.d - a.d)[0];
+    const ring = f.tolls.filter(s => !s.low && dist(s, p) > s.d - 0.2).sort((a, b) => b.d - a.d)[0];
     if (ring) {
       const inGap = Math.abs(wrap(angleOf(ring, p) - ring.gapAt)) < ring.gap / 2 - 0.1;
       const mine = angleOf(ring, p), radius = bot.melee ? 4 : 9;
@@ -521,6 +529,7 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
   }
 
   function think(bot) {
+    hop(bot);
     if (!dungeon) return outdoors(bot);
     const { sim } = bot, p = sim.player;
     const hive = sim.monsters.filter(m => m.area === dungeon.id && m.deadT <= 0);
@@ -533,6 +542,16 @@ function createDungeonParty(leader, world, group, auto = null, dungeon = DUNGEON
     // damage dealers drop the boss to kill its helpers; the tank stays on the boss
     const helper = boss?.def.boss && (bot !== tank || boss.fight?.shield) && swarm.filter(m => m.summon).sort((a, b) => dist(p, a) - dist(p, b))[0];
     const prey = helper || boss;
+    // any bee's marked attack is stepped out of, whichever one the bot is fighting
+    const marked = hive.filter(m => !m.def.boss && m.fight?.casts.length).flatMap(m => m.fight.casts.filter(c => c.t > 0.3));
+    const caught = at => marked.find(c => inShape(c, at));
+    const under = caught(p);
+    if (under) for (const reach of [2, 3.5, 5, 7, 9]) {
+      const spots = Array.from({ length: 16 }, (_, i) => ({ x: p.x + Math.cos(i * Math.PI / 8) * reach, z: p.z + Math.sin(i * Math.PI / 8) * reach })).filter(at => !caught(at) && !crossesWall(p, at));
+      if (!spots.length) continue;
+      if (under.total - under.t < 0.25) sim.dodge();
+      return go(bot, spots.sort((a, b) => dist(a, lead) - dist(b, lead))[0], 0.3);
+    }
     if (boss) {
       const escape = dodgeSpot(bot, boss);
       if (escape) {

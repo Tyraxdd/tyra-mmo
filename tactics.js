@@ -27,7 +27,50 @@ const CHAMPION_MOVES = {
   'Chief Cinder': [move('pools', 'Firepots', { count: 4, r: 2.6, tint: 'fire' }), move('cone', 'Torch Sweep', { r: 8, half: 0.8 })],
   'The Siege Breaker': [move('lines', 'Cannonade', { width: 2.4 }), move('ring', 'Ground Pound', { inner: 4, r: 11 }), move('harden', 'Brace')],
 };
-const MOVE_SHARE = { slam: 0.24, ring: 0.24, cone: 0.24, charge: 0.22, leap: 0.22, drops: 0.18, lines: 0.2, pools: 0.07 };
+for (const zone of LANDS) {
+  const [name, moves] = zone.champion;
+  CHAMPION_MOVES[name] = moves.map(([kind, title, extra]) => move(kind, title, extra));
+}
+const MOVE_SHARE = { slam: 0.3, ring: 0.3, cone: 0.3, charge: 0.28, leap: 0.28, drops: 0.22, lines: 0.26, pools: 0.08 };
+
+// Every third move is the champion's signature: a pattern to read, which hurts badly if you get it wrong.
+//   inout    out of the circle, then straight back in        cross    four lines, then four more between them
+//   sweep    three sweeps that walk round it                 barrage  one circle after another under your feet
+const SIGNATURES = {
+  'Old Puddle': ['inout', 'Tidal Pull'], Ripplemaw: ['barrage', 'Geyser Chain'], Antlerjaw: ['sweep', 'Thrashing Antlers'],
+  'The Iron Horn': ['cross', 'Iron Star'], 'Mother Morel': ['barrage', 'Bursting Caps'], 'The Pale Light': ['inout', 'Eclipse'],
+  'Snik the Trailblazer': ['sweep', 'Blade Dance'], Hoarfang: ['barrage', 'Frenzy'], Greyhowl: ['sweep', 'Winter Gale'],
+  'Elder Frostcap': ['inout', 'Deep Freeze'], 'The Bell Spirit': ['inout', 'Great Toll'], 'Little Thunder': ['barrage', 'Tantrum'],
+  'Old Whiteout': ['sweep', 'Blizzard Wheel'], 'The Glacier King': ['cross', 'Shattered Crown'], Gorehide: ['cross', 'Stampede'],
+  'Chief Cinder': ['barrage', 'Firestorm'], 'The Siege Breaker': ['inout', 'Siege Breach'],
+};
+const SIGNATURE_SHARE = { inout: 0.5, cross: 0.45, sweep: 0.45, barrage: 0.3 };
+for (const zone of LANDS) SIGNATURES[zone.champion[0]] = [zone.champion[2], zone.champion[3]];
+// world bosses have no line of their own in the list: each gets one of the four, always the same
+const signatureOf = name => SIGNATURES[name] || [Object.keys(SIGNATURE_SHARE)[name.length % 4], 'Cataclysm'];
+
+// Queues a signature's parts. `later` runs a part after a wait; the boss stands and casts until all have landed.
+function signature(m, kind, face, world, warn, later) {
+  const wide = m.event === 'boss' ? 1.35 : 1, at = { x: m.x, z: m.z };
+  if (kind === 'inout') {
+    warn({ shape: 'circle', ...at, r: 6.5 * wide }, 1.9);
+    later(1.9, () => warn({ shape: 'donut', ...at, inner: 5 * wide, r: 16 * wide }, 1.7));
+  } else if (kind === 'cross') {
+    const star = turn => { for (let i = 0; i < 4; i++) warn({ shape: 'line', ...at, angle: face + turn + i * Math.PI / 2, length: 16 * wide, width: 2.8 * wide }, 1.7); };
+    star(0);
+    later(1.7, () => star(Math.PI / 4));
+  } else if (kind === 'sweep') {
+    const cone = i => () => warn({ shape: 'cone', ...at, r: 11 * wide, angle: face + i * TURN, half: 1.15 }, 1.5);
+    cone(0)();
+    later(1.0, cone(1));
+    later(2.0, cone(2));
+  } else {
+    const drop = () => { for (const a of world.players) warn({ shape: 'circle', x: a.p.x, z: a.p.z, r: 3 * wide }, 1.1); };
+    drop();
+    for (let i = 1; i < 4; i++) later(0.7 * i, drop);
+  }
+}
+const TURN = Math.PI * 2 / 3;
 
 // Helpers a champion can call wait out of sight until they are called.
 for (const spawn of [...SPAWNS]) {
@@ -67,9 +110,11 @@ function championTick(m, target, dt, world) {
     if ((pool.t -= dt) <= 0) { f.pools.splice(i, 1); continue; }
     if ((pool.tick -= dt) > 0) continue;
     pool.tick = 0.9;
-    for (const a of world.players) if (inShape(pool, a.p)) a.blast(MOVE_SHARE.pools);
+    for (const a of world.players) if (inShape(pool, a.p)) a.blast(MOVE_SHARE.pools * (m.level <= 8 ? 0.6 : m.level <= 15 ? 0.8 : 1), { low: pool.low });
   }
-  if (f.casts.length) {
+  const queue = f.later ||= [];
+  if (f.casts.length || queue.length) {
+    for (let i = queue.length - 1; i >= 0; i--) if ((queue[i].t -= dt) <= 0) queue.splice(i, 1)[0].run();
     for (let i = f.casts.length - 1; i >= 0; i--) {
       const c = f.casts[i];
       if ((c.t += dt) < c.total) continue;
@@ -80,27 +125,33 @@ function championTick(m, target, dt, world) {
   }
   const p = target.p, far = Math.hypot(p.x - m.x, p.z - m.z);
   if ((f.next -= dt) > 0 || far > 18) return false;
-  f.next = 4.5;
-  const mv = moves[f.turn++ % moves.length];
+  f.next = 4;
+  f.count = (f.count || 0) + 1;
+  const [pattern, title] = signatureOf(m.champion);
+  const special = f.count % 3 === 0;
+  const mv = special ? { kind: pattern, name: title + '!' } : moves[f.turn++ % moves.length];
+  // the first zones' champions teach the dance without punishing it as hard
+  const soft = m.level <= 8 ? 0.6 : m.level <= 15 ? 0.8 : 1;
   world.say(mv.name, m.x, m.z);
   const face = Math.atan2(p.z - m.z, p.x - m.x);
   m.face = Math.atan2(p.x - m.x, p.z - m.z);
   const strike = c => {
     for (const a of world.players) {
       if (!inShape(c, a.p)) continue;
-      a.blast(MOVE_SHARE[mv.kind]);
+      a.blast((special ? SIGNATURE_SHARE[mv.kind] : MOVE_SHARE[mv.kind]) * soft, { low: c.low });
       if (mv.chill) a.chill();
     }
   };
   // one warned shape; `after` is what happens besides the damage
   const warn = (shape, total = 1.4, after = null) => {
-    const c = { t: 0, total, ...shape };
+    const c = { t: 0, total, low: mv.low, ...shape };
     c.land = () => { if (c.shape !== 'doom') strike(c); after?.(c); };
     f.casts.push(c);
     return c;
   };
   const jump = spot => { Object.assign(m, clampToWorld(spot.x, spot.z)); };
-  if (mv.kind === 'slam') warn({ shape: 'circle', x: m.x, z: m.z, r: mv.r });
+  if (special) signature(m, pattern, face, world, warn, (t, run) => queue.push({ t, run }));
+  else if (mv.kind === 'slam') warn({ shape: 'circle', x: m.x, z: m.z, r: mv.r });
   else if (mv.kind === 'ring') warn({ shape: 'donut', x: m.x, z: m.z, r: mv.r, inner: mv.inner }, 1.6);
   else if (mv.kind === 'cone') warn({ shape: 'cone', x: m.x, z: m.z, r: mv.r, angle: face, half: mv.half });
   else if (mv.kind === 'charge') {
@@ -159,7 +210,7 @@ function creatureTick(m, target, dt, world) {
     target.warnAt = world.clock + WARN_GAP;
     const c = { t: 0, total, ...shape };
     c.land = () => {
-      for (const a of world.players) if (inShape(c, a.p)) { a.blast(share); after?.(a); }
+      for (const a of world.players) if (inShape(c, a.p)) { a.blast(share * MOB_RATE.dmg, { low: c.low }); after?.(a); }
       if (c.shape === 'line') Object.assign(m, clampToWorld(c.x + Math.cos(c.angle) * (c.length - 1.2), c.z + Math.sin(c.angle) * (c.length - 1.2)));
     };
     (m.fight ||= newFight()).casts.push(c);
@@ -197,6 +248,87 @@ function creatureTick(m, target, dt, world) {
 // A creature that has calmed down or died forgets what it was doing.
 function settle(m) { m.fight = null; m.dash = null; m.shell = 0; m.fled = false; m.hardened = false; }
 
+// ---- the Hive's soldiers ----
+// The big bees of the swarms have real attacks: each is marked on the floor first, and costs dearly if you stand in it.
+const SOLDIER_MOVES = [
+  { name: 'Sting Lunge', shape: 'line', reach: 11, warn: 1.3, share: 0.3, width: 2.4 },      // step aside
+  { name: 'Wing Sweep', shape: 'cone', reach: 6, warn: 1.4, share: 0.3, r: 6.5, half: 0.9 }, // get round it
+  { name: 'Venom Slam', shape: 'circle', reach: 5, warn: 1.6, share: 0.35, r: 4.5 },         // back away
+];
+function soldierTick(m, target, dt, world) {
+  const p = target.p, dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz) || 1, frozen = m.freezeT > 0;
+  m.habitT = (m.habitT ?? 1.5 + Math.random() * 2) - dt;
+  const cast = m.fight?.casts[0];
+  if (cast) {
+    if (frozen) return true;        // freezing holds the blow back
+    if ((cast.t += dt) >= cast.total) { m.fight.casts.length = 0; cast.land(); }
+    return true;
+  }
+  if (frozen || m.habitT > 0 || d > 11 || world.clock < (target.warnAt || 0) || crossesWall(m, p)) return false;
+  const moves = m.def.moves || SOLDIER_MOVES;                  // the later dungeons' swarms bring their own
+  const turn = m.turn ?? m.id, next = moves[turn % moves.length];
+  const mv = d <= next.reach ? next : moves.reduce((a, b) => b.reach > a.reach ? b : a);       // too far off for that one: its longest
+  if (d > mv.reach + 1) return false;
+  m.turn = turn + 1;
+  m.habitT = 5 + Math.random() * 2;
+  target.warnAt = world.clock + WARN_GAP;                     // two bees do not start on you in the same breath
+  const angle = Math.atan2(dz, dx);
+  m.face = Math.atan2(dx, dz);
+  const c = mv.shape === 'line' ? { shape: 'line', x: m.x, z: m.z, angle, length: Math.min(13, d + 3), width: mv.width }
+    : mv.shape === 'cone' ? { shape: 'cone', x: m.x, z: m.z, r: mv.r, angle, half: mv.half }
+    : mv.shape === 'donut' ? { shape: 'donut', x: m.x, z: m.z, r: mv.r, inner: mv.inner } : { shape: 'circle', x: m.x, z: m.z, r: mv.r };
+  Object.assign(c, { t: 0, total: mv.warn, low: mv.low });
+  c.land = () => {
+    for (const a of world.players) if (inShape(c, a.p) && !crossesWall(c, a.p)) a.blast(mv.share, { low: c.low });
+    if (c.shape !== 'line') return;
+    const end = { x: c.x + Math.cos(angle) * (c.length - 1.2), z: c.z + Math.sin(angle) * (c.length - 1.2) };
+    if (!crossesWall(c, end)) Object.assign(m, clampToWorld(end.x, end.z));
+  };
+  (m.fight ||= newFight()).casts.push(c);
+  world.say(mv.name, m.x, m.z);
+  return true;
+}
+
+// ---- elites ----
+// The leader of an elite pack has two skill checks and takes turns with them. Every ground's pairs differ.
+const ELITE_MOVES = [
+  { name: 'Crushing Leap', shape: 'leap', warn: 1.4, share: 0.38, r: 4 },                 // get off the marked spot
+  { name: 'Rending Sweep', shape: 'cone', warn: 1.4, share: 0.34, r: 7.5, half: 1.1 },    // get behind it
+  { name: 'Ring of Ruin', shape: 'donut', warn: 1.7, share: 0.4, r: 11, inner: 3.2 },     // stay close
+  { name: 'Headlong Rush', shape: 'line', warn: 1.3, share: 0.36, width: 3 },             // step aside
+  { name: 'Ground Breaker', shape: 'circle', warn: 1.7, share: 0.4, r: 6 },               // back away
+];
+function eliteTick(m, target, dt, world) {
+  const p = target.p, dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz) || 1, frozen = m.freezeT > 0;
+  m.habitT = (m.habitT ?? 1.5 + Math.random() * 1.5) - dt;
+  const cast = m.fight?.casts[0];
+  if (cast) {
+    if (frozen) return true;
+    if ((cast.t += dt) >= cast.total) { m.fight.casts.length = 0; cast.land(); }
+    return true;
+  }
+  if (frozen || m.habitT > 0 || d > 12) return false;
+  m.turn = (m.turn ?? 0) + 1;
+  const first = (Math.abs(Math.round(m.homeZ / 400)) + m.elite) % ELITE_MOVES.length;
+  const mv = ELITE_MOVES[(first + (m.turn % 2) * 2) % ELITE_MOVES.length];
+  m.habitT = 5 + Math.random() * 2;
+  const angle = Math.atan2(dz, dx), soft = m.level <= 8 ? 0.6 : m.level <= 15 ? 0.8 : 1;
+  m.face = Math.atan2(dx, dz);
+  const c = mv.shape === 'line' ? { shape: 'line', x: m.x, z: m.z, angle, length: Math.min(15, d + 4), width: mv.width }
+    : mv.shape === 'cone' ? { shape: 'cone', x: m.x, z: m.z, r: mv.r, angle, half: mv.half }
+    : mv.shape === 'donut' ? { shape: 'donut', x: m.x, z: m.z, r: mv.r, inner: mv.inner }
+    : mv.shape === 'leap' ? { shape: 'circle', x: p.x, z: p.z, r: mv.r } : { shape: 'circle', x: m.x, z: m.z, r: mv.r };
+  Object.assign(c, { t: 0, total: mv.warn, low: mv.low });
+  c.land = () => {
+    for (const a of world.players) if (inShape(c, a.p)) a.blast(mv.share * soft, { low: c.low });
+    if (mv.shape === 'leap') Object.assign(m, clampToWorld(c.x, c.z));
+    else if (mv.shape === 'line') Object.assign(m, clampToWorld(c.x + Math.cos(angle) * (c.length - 1.2), c.z + Math.sin(angle) * (c.length - 1.2)));
+  };
+  (m.fight ||= newFight()).casts.push(c);
+  world.say(mv.name, m.x, m.z);
+  return true;
+}
+
 // ---- rare visitors ----
 // Now and then something comes back golden or far too big. `kills` is what it counts for in the bestiary.
 const RARES = {
@@ -223,7 +355,7 @@ function rollRare(m, force) {
 const PACK_TIMES = { first: [60, 120], next: [150, 260], stays: 300 };
 const PACK_BURST = { time: 1.4, radius: 3.5, share: 0.14 };
 const LEADS = Object.keys(RARES).filter(k => RARES[k].lead);
-const ordinary = m => !m.champion && !m.event && !m.summon && !m.def.boss && !m.def.still && !m.rare && m.pack === undefined && m.deadT <= 0 && !m.angry;
+const ordinary = m => !m.champion && !m.elite && !m.event && !m.summon && !m.def.boss && !m.def.still && !m.rare && m.pack === undefined && m.deadT <= 0 && !m.angry;
 
 // Gathers a pack in `zone`, a walk away from `near`. Returns its members, the leader first, or null.
 function formPack(monsters, zone, near, trait = LEADS[Math.random() * LEADS.length | 0]) {

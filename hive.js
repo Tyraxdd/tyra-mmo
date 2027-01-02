@@ -287,7 +287,7 @@ function bossTick(m, inside, dt, group, adds = []) {
     if (!f.blasted && m.hp <= m.maxHp * 0.5) {
       f.blasted = true; f.casts = f.casts.filter(c => c.shape === 'pool');
       m.x = room.x; m.z = room.z;
-      f.casts.push({ shape: 'doom', x: m.x, z: m.z, t: 0, total: ROCKS.cast });
+      f.casts.push({ shape: 'doom', x: m.x, z: m.z, wide: room.half * 2, deep: room.south - room.north, t: 0, total: ROCKS.cast });
       const turn = Math.random() * TAU;
       for (let i = 0; i < ROCKS.count; i++) {
         const a = turn + i * TAU / ROCKS.count;

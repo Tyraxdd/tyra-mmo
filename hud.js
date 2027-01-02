@@ -60,7 +60,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const was = ['.talentmain', '.details'].map(q => $('talents').querySelector(q)?.scrollTop || 0);
     const sim = getSim(), c = sim.character, el = panel('talents', 'Talents');
     const bar = element('talentbar', el);
-    element('dim', bar).textContent = `${c.points} point(s) to spend. Click a talent to read it.`;
+    element('dim', bar).textContent = `${c.points} point(s) to spend (two every three levels). Click a talent to read it.`;
     button(bar, 'Reset talents', () => sim.resetTalents(), !sim.trees.some(t => sim.treePoints(t)));
 
     const main = element('talentmain', el);
@@ -75,6 +75,13 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       const rows = Math.max(...tree.nodes.map(n => n.tier)) + 1;
       for (let tier = 0; tier < rows; tier++) {
         const row = element('tier' + (tree.deep ? ' deep' : ''), column);
+        // beside each later row: the points you have in this tree, out of what the row asks for
+        const need = rowNeed(tree, tier), spent = sim.treePoints(tree);
+        if (need) {
+          const gate = element('tierneed' + (spent >= need ? ' open' : ''), row);
+          gate.innerHTML = `<b>${Math.min(spent, need)}/${need}</b><small>${spent >= need ? 'open' : need - spent + ' more'}</small>`;
+          gate.title = spent >= need ? `This row is open: it asks for ${need} points in ${tree.name}.` : `Spend ${need - spent} more point(s) in ${tree.name} to open this row.`;
+        }
         for (const node of tree.nodes.filter(n => n.tier === tier)) {
           const sk = node.spell ? sim.findSkill(node.id) : null;
           const rank = Math.min(c.ranks[node.id] || 0, node.spell ? 1 : node.max), max = node.spell ? 1 : node.max, why = sim.blocked(node.id);
@@ -235,10 +242,15 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   // ---- dragging items about ----
   let held = null;       // the item under the mouse: where it was picked up ('bag', 'equip', 'stash', 'offer'), and its id
   addEventListener('dragstart', () => { held = null; }, true);
+  // While an item from your bag is in the air, the worn places it can go into light up.
+  function showFits() {
+    const sim = getSim(), item = held && held.from === 'bag' ? sim.character.bag.find(i => i.id === held.id) : null;
+    for (const b of document.querySelectorAll('#bag [data-wear]')) b.classList.toggle('fits', !!item && b.dataset.wear === item.slot && sim.canWear(item));
+  }
   function draggable(el, from, item, place) {
     el.draggable = true;
-    el.ondragstart = e => { held = { from, id: item.id, place }; e.dataTransfer.setData('text/plain', 'item:' + item.id); tips.hide(); };
-    el.ondragend = () => { held = null; };
+    el.ondragstart = e => { held = { from, id: item.id, place }; e.dataTransfer.setData('text/plain', 'item:' + item.id); tips.hide(); showFits(); };
+    el.ondragend = () => { held = null; showFits(); };
   }
   // `take` answers to an item let go here
   function dropZone(el, take) {
@@ -249,6 +261,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       e.stopPropagation();
       const dropped = held;
       held = null;
+      showFits();
       take(dropped);
     };
   }
@@ -276,12 +289,67 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     element('dim', el).textContent = 'Click the items in your bag to tick or untick them.';
   }
 
+  // Your stats, in a column beside the inventory. Hovering one says exactly what it does.
+  const sheet = document.createElement('div');
+  sheet.id = 'statsheet';
+  sheet.className = 'frame';
+  sheet.hidden = true;
+  $('bag').after(sheet);
+  function renderSheet() {
+    const sim = getSim(), c = sim.character, s = sim.stats(), auto = AUTO[c.classId];
+    const main = STAT_NAMES[sim.cls.main], pct = n => +n.toFixed(1) + '%';
+    const range = (a, b) => a === b ? a : a + '–' + b;
+    const faster = s.haste > 0 ? pct(100 - 10000 / (100 + s.haste)) : '0%';
+    const perPoint = (key, base) => {
+      const does = [sim.cls.main === key ? '+' + STAT_POWER + ' damage' : '', base].filter(Boolean);
+      return does.length ? 'Each point gives ' + does.join(' and ') + ', before percentage bonuses.'
+        : `Does nothing for a ${sim.cls.name}. Your damage comes from ${main}.`;
+    };
+    sheet.innerHTML = '<h3>Stats</h3>';
+    const title = text => { element('section', sheet).textContent = text; };
+    const row = (name, value, what) => {
+      const r = element('statrow', sheet);
+      r.innerHTML = `<span>${name}</span><b>${value}</b>`;
+      tips.attach(r, () => `<b>${name}</b><div>${what}</div>`);
+    };
+    title('Offence');
+    row('Damage', range(s.powerMin, s.powerMax), `Your spells hit for a share of this number: the higher it is, the harder every damage spell hits. It comes from your level, your weapon, ${main} and percentage bonuses.`);
+    row('Healing', s.healing, 'Your heals and shields grow with this. It comes from your level, Intellect and percentage bonuses.');
+    if (s.autoMax) row('Auto attack', range(s.autoMin, s.autoMax), `One swing or shot every ${auto.every}s once a fight has started. It grows only with your weapon's damage.`);
+    row('Critical chance', pct(s.crit), 'The chance that a hit is a critical one. You always have 5%, and each point of Luck adds 0.3%. Talents can add more to single spells.');
+    row('Critical damage', pct(150 * (1 + s.critdmg / 100)), 'What a critical hit does, compared with a normal one. It starts at 150%, and Luck raises it.');
+    row('Haste', pct(s.haste), `Shortens spell cooldowns and cast times. Right now they are ${faster} shorter.`);
+    title('Defence');
+    row('Health', s.maxHp, 'How much damage you can take. It comes from your level, Stamina (3 health a point) and percentage bonuses.');
+    row('Armor', s.armor, `Takes ${pct(100 * armorCut(s.armor, c.level))} off ordinary hits. Each point counts for a little less than the one before. Marked attacks from elites and bosses take a share of your health and ignore armor: step out of them.`);
+    if (sim.cls.block) row('Block', pct(sim.cls.block), 'The chance to block an ordinary hit, which cuts it by 65%. Talents can add to it.');
+    row('Dodge charges', 1 + s.dodge, `How many dodges you can store. A dodge keeps you from being hit for ${DODGE_SAFE}s, and one charge comes back every ${DODGE_RECHARGE}s.`);
+    title('Other');
+    row('Mana', manaMax(c.level), `Spells cost mana. About ${+manaRegen(c.level).toFixed(1)} comes back each second, ${REST_MANA} times as fast after ${REST_AFTER}s out of a fight. Talents and buffs can add to it.`);
+    row('Move speed', '+' + pct(s.speed), 'How much faster than normal you run.');
+    title('Attributes');
+    const free = sim.freePoints();
+    element('dim', sheet).textContent = free ? `${free} point(s) to spend (Shift-click adds 5)` : 'You get a point each level.';
+    const attr = (name, key, what) => {
+      row(name, s[key], `${what} Your level points and your gear together; you have put ${sim.character.attrs[key] || 0} here.`);
+      const add = button(sheet.lastChild, '+', e => { sim.addAttr(key, e.shiftKey ? 5 : 1); renderBag(); }, !free);
+      add.className = 'addattr';
+    };
+    attr('Strength', 'strength', perPoint('strength'));
+    attr('Agility', 'agility', perPoint('agility'));
+    attr('Intellect', 'intellect', perPoint('intellect', '+' + STAT_POWER + ' healing'));
+    attr('Stamina', 'stamina', perPoint('stamina', '+' + STAMINA_HP + ' health'));
+    attr('Luck', 'luck', 'Each point gives +0.3% critical chance and +0.5% critical damage.');
+    button(sheet, 'Reset points', () => { sim.resetAttrs(); renderBag(); }, !Object.values(sim.character.attrs).some(Boolean)).className = 'resetattr';
+    tips.refresh();
+  }
+
   function renderBag() {
     const sim = getSim(), c = sim.character, s = sim.stats();
     const scroll = $('bag').scrollTop;
     const el = panel('bag', 'Character');
-    element('statline', el).textContent = `Damage ${s.powerMin === s.powerMax ? s.power : s.powerMin + '–' + s.powerMax} · Healing ${s.healing} · Health ${s.maxHp} · Armor ${s.armor} · Crit ${Math.round(s.crit)}% · Haste ${s.haste}%` + (s.autoMax ? ` · Auto attack ${s.autoMin}–${s.autoMax} every ${AUTO[sim.character.classId].every}s` : '');
-    element('statline', el).textContent = `From gear: Strength ${s.strength} · Agility ${s.agility} · Intellect ${s.intellect} · Stamina ${s.stamina} · Luck ${s.luck}`;
+    renderSheet();
+    sheet.hidden = false;
 
     const cell = (grid, item, type, place) => {
       const picking = marked && !place;   // only what is in the bag can be ticked
@@ -291,6 +359,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
         renderBag();
       });
       b.className = 'cell' + (item ? ' has ' + item.rarity : '') + (item && item.id === selected ? ' selected' : '');
+      if (place) b.dataset.wear = type;
       b.innerHTML = item ? `<span>${iconFor(item.slot, item)}</span>` : type ? `<span>${iconFor(type)}</span><small>${type}</small>` : '';
       if (item) tips.attach(b, () => tips.item(item));
       else b.title = type || 'Empty bag slot';
@@ -345,6 +414,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       }
       upgradeRow(info, sim, item);
     }
+    showFits();     // the window may be drawn again in the middle of a drag
     $('bag').scrollTop = scroll;
   }
   // What the next step would give, what it costs, and the button for it.
@@ -395,79 +465,337 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     say();
     fade.appendChild(slider);
     const dps = element('row', el);
-    const show = button(dps, `Damage meter: ${settings.meter === false ? 'off' : 'on'} (K)`, toggleMeter);
+    const show = button(dps, `Damage meter: ${settings.meter === false ? 'off' : 'on'} (${KEYS.label('k')})`, toggleMeter);
     if (settings.meter !== false) show.className = 'chosen';
     element('section', el).textContent = 'Screen';
     element('dim', el).textContent = 'Drag any window or part of the screen to move it (hold Alt for the cursor). Each character remembers its own.';
     button(el, 'Put everything back', movable.reset);
+    const shaking = button(element('row', el), `Screen shake: ${settings.shake === false ? 'off' : 'on'}`, () => { settings.shake = settings.shake === false; onSettings(); renderSettings(); });
+    if (settings.shake !== false) shaking.className = 'chosen';
     element('section', el).textContent = 'Character';
     button(el, 'Character select', onChangeClass);
     if (!ONLINE) element('section', el).textContent = 'Testing';
     if (!ONLINE) button(el, 'Gain 5 levels', () => getSim().testLevels(5));
     if (!ONLINE) button(el, 'Put a gear set in my bag', () => { getSim().testGear(); message('A set of gear is in your bag (I).'); });
     element('section', el).textContent = 'Controls';
-    element('dim', el).innerHTML = 'Click the game to lock the mouse to it<br>Move: W and S walk, A and D step sideways<br>Look around and turn: move the mouse<br>Cursor: hold Alt, press Esc, or open a window<br>Both buttons: walk forward<br>Dodge: Space (uses stamina)<br>Target: aim the dot at a monster and left click, or Tab<br>Fighters and hunters also attack on their own once the fight is on<br>Skills: 1-8 (drag from Talents onto the bar; drag off to remove)<br>Pick up loot / talk: F<br>Draw / put away staff: Z<br>Sit to recover health and mana: X<br>Health potion Q · Mana potion E<br>Talents T · Bag I · Map M · Close Esc<br>Zoom: mouse wheel<br>Top-down view: WASD moves across the screen';
+    button(el, rebinding.open ? 'Hide key bindings' : 'Key bindings', () => { rebinding.open = !rebinding.open; rebinding.id = null; renderSettings(); });
+    if (rebinding.open) {
+      element('dim', el).textContent = 'Click a key, then press the new one (Esc cancels). A key already in use swaps places. Esc, Alt, Enter, Shift, Ctrl and the arrows stay as they are.';
+      const list = element('binds', el);
+      for (const [id, name] of KEY_ACTIONS) {
+        const line = element('row bind', list);
+        element('', line).textContent = name;
+        const b = button(line, rebinding.id === id ? 'Press a key...' : KEYS.label(id), () => { rebinding.id = id; renderSettings(); });
+        if (rebinding.id === id) b.className = 'chosen';
+      }
+      button(el, 'Back to the usual keys', () => { rebinding.id = null; KEYS.reset(); renderSettings(); });
+    }
+    const K = id => KEYS.label(id);
+    element('dim', el).innerHTML = [
+      'Click the game to lock the mouse to it', `Move: ${K('w')} and ${K('s')} walk, ${K('a')} and ${K('d')} step sideways`,
+      'Look around and turn: move the mouse', 'Cursor: hold Alt, press Esc, or open a window', 'Both buttons: walk forward',
+      `Jump: ${K(' ')}`, `Dodge: ${K('shift')} (uses stamina)`, `Target: aim the dot at a monster and left click, or ${K('tab')}`,
+      'Fighters and hunters also attack on their own once the fight is on',
+      `Skills: ${K('1')} to ${K('8')} (drag from Talents onto the bar; drag off to remove)`,
+      `Pick up loot / talk: ${K('f')}`, `Draw / put away staff: ${K('z')}`, `Sit to recover health and mana: ${K('x')}`,
+      `Health potion ${K('q')} · Mana potion ${K('e')}`, `Talents ${K('t')} · Bag ${K('i')} · Map ${K('m')} · Close Esc`,
+      'Zoom: mouse wheel', 'Top-down view: the walking keys move across the screen'].join('<br>');
     element('section', el).textContent = 'Credits';
     element('dim', el).innerHTML = 'Icons from game-icons.net (CC BY 3.0) by Lorc, Delapouite, Skoll, sbed, Carl Olsen, Lucas, John Redman, Willdabeast, IronGamer, Felbrigg and DarkZaitzev, recoloured.<br>Models and sounds: Quaternius, Kay Lousberg, Kenney, Tennessippi, rubberduck, isaiah658 and others on opengameart.org.';
   }
 
-  // ---- maps ----
-  // Draws the hex world onto a canvas. view = { cx, cz, scale } in world units.
-  // The travel map: every zone up to 250. Zones that exist show their crystal.
-  const MAP_R = 38;
-  const mapSpot = (canvas, q, r) => ({
-    x: canvas.width / 2 + MAP_R * 1.5 * (q - 5.5),
-    y: canvas.height - 62 + MAP_R * Math.sqrt(3) * (r + q / 2),
-  });
-  function drawWorldMap() {
-    const sim = getSim(), canvas = $('mapCanvas'), g = canvas.getContext('2d');
-    g.clearRect(0, 0, canvas.width, canvas.height);
-    const hex = (c, fill, stroke, width = 2) => {
-      g.beginPath();
-      for (let i = 0; i < 6; i++) g[i ? 'lineTo' : 'moveTo'](c.x + Math.cos(i * Math.PI / 3) * (MAP_R - 2), c.y + Math.sin(i * Math.PI / 3) * (MAP_R - 2));
-      g.closePath();
-      g.fillStyle = fill; g.fill(); g.strokeStyle = stroke; g.lineWidth = width; g.stroke();
-    };
-    const label = (text, x, y, size, color) => {
-      g.font = `bold ${size}px "Trebuchet MS", sans-serif`; g.textAlign = 'center';
-      g.lineWidth = 3; g.strokeStyle = '#000a'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y);
-    };
-    const tileFor = w => TILES.find(t => t.mapQ === w.q && t.mapR === w.r);
-    WORLD.forEach((w, n) => {
-      const c = mapSpot(canvas, w.q, w.r), tile = tileFor(w), [, color] = BIOMES[w.q];
-      g.globalAlpha = tile ? 1 : 0.35;
-      hex(c, color, '#2a2142');
-      g.globalAlpha = 1;
-      label(`${w.lo}-${w.hi}`, c.x, c.y - 4, 12, tile ? '#fff' : '#d8d4e4');
-    });
-    const town = TILES[0];
-    hex(mapSpot(canvas, town.mapQ, town.mapR), '#c2ac90', '#2a2142');
-    label('Town', mapSpot(canvas, 0, 0).x, mapSpot(canvas, 0, 0).y - 4, 12, '#fff');
-    for (const t of TILES) {
-      const c = mapSpot(canvas, t.mapQ, t.mapR), here = sim.area() === t.id;
-      if (here) hex(c, '#ffd86b33', '#ffd86b', 4);
-      g.beginPath();
-      [[0, -9], [6, 0], [0, 9], [-6, 0]].forEach(([dx, dy], i) => g[i ? 'lineTo' : 'moveTo'](c.x + dx, c.y + 14 + dy));
-      g.closePath();
-      g.fillStyle = sim.character.crystals.includes(t.id) ? '#9ff4ff' : '#4c4964';
-      g.fill(); g.strokeStyle = '#1b1530'; g.lineWidth = 2; g.stroke();
-    }
-    BIOMES.forEach(([name], q) => {
-      const x = mapSpot(canvas, q, 0).x;
-      name.split(' ').forEach((word, i) => label(word, x, 14 + i * 12, 11, '#ffe9a8'));
-    });
-    const here = TILES.find(t => t.id === sim.area());
-    label(`You are in ${here.name}${here.levels ? ` (${here.levels})` : ''}. Click a lit crystal to teleport.`,
-      canvas.width / 2, canvas.height - 8, 14, '#fff');
+  // ---- re-binding keys ----
+  const rebinding = { open: false, id: null };
+  addEventListener('keydown', e => {
+    if (!rebinding.id) return;
+    if ($('settings').hidden) { rebinding.id = null; return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();       // the press is the answer, not a game action
+    const key = e.key.toLowerCase();
+    if (key === 'escape' || KEYS.set(rebinding.id, key)) { rebinding.id = null; renderSettings(); }
+    else message('That key cannot be bound.');
+  }, true);
+  const toolbarKeys = { talents: 't', bag: 'i', map: 'm', quests: 'l', bestiary: 'j', party: 'p' };
+  function labelKeys() {
+    for (const [panelId, key] of Object.entries(toolbarKeys)) $('btn-' + panelId).querySelector('small').textContent = KEYS.label(key);
+    for (const { type, b } of potionSlots) b.querySelector('small').textContent = KEYS.label(POTIONS[type].key);
+    if (getSim()) buildHotbar();
   }
-  // Clicking an area on the travel map teleports to its crystal, if you have attuned to it.
-  $('mapCanvas').onclick = e => {
-    const canvas = $('mapCanvas'), box = canvas.getBoundingClientRect();
-    const x = (e.clientX - box.left) * canvas.width / box.width, y = (e.clientY - box.top) * canvas.height / box.height;
-    const tile = TILES.find(t => { const c = mapSpot(canvas, t.mapQ, t.mapR); return Math.hypot(x - c.x, y - c.y) < MAP_R * 0.85; });
-    if (tile) getSim().teleport(tile.id);
+  KEYS.onChange = labelKeys;
+
+  // ---- maps ----
+  // The travel map is the owner's painting of the continent (assets/map/world.webp). Click a region to see the
+  // zones in it, drawn with pieces cut out of the same painting. The names and levels are written by the game,
+  // on plaques over the painted ones, so they are always the real ones.
+  const CROP = { x: 128, y: 108, w: 1418, h: 730 };     // the sea and land inside the painting's frame
+  // one entry per region of BIOMES, all in the painting's own pixels: its outline, the painted label to cover,
+  // a spot of bare ground, and the pieces to furnish its own view with (the first is its landmark)
+  const LANDS_ON_MAP = [
+    { edge: [135,830,200,700,200,620,290,500,370,490,470,520,555,600,560,640,520,700,500,760,440,830,300,830], name: [348,618,458,672], ground: [300,735],
+      big: [276,482,140,138], bits: [[445,758,55,58],[340,700,55,55],[372,737,54,54],[455,541,56,56]] },
+    { edge: [155,380,190,320,330,255,440,285,510,330,580,370,550,450,490,490,360,500,270,520,200,460], name: [306,374,436,428], ground: [255,420],
+      big: [316,296,70,60], bits: [[190,348,42,52],[424,438,40,46],[470,338,42,48],[252,300,34,40]] },
+    { edge: [580,370,640,345,790,410,870,450,940,500,975,520,900,650,870,670,720,640,620,620,560,600,548,520], name: [676,511,832,566], ground: [722,470],
+      big: [642,430,56,68], bits: [[590,505,52,50],[648,562,62,40],[886,508,52,62],[752,422,42,44],[820,470,48,42]] },
+    { edge: [800,350,905,345,985,300,1000,245,1080,270,1180,345,1110,440,1090,490,1040,505,940,500,870,450,790,410], name: [920,368,1042,422], ground: [1115,385],
+      big: [950,282,80,84], bits: [[1038,300,44,66],[956,440,44,48],[1056,452,44,44],[888,335,34,70]] },
+    { edge: [612,305,660,235,712,150,790,100,900,130,920,210,1000,245,985,300,905,345,760,345,660,335], name: [748,254,902,308], ground: [700,300],
+      big: [772,112,145,125], bits: [[640,238,62,52]] },
+    { edge: [890,680,975,520,1040,505,1100,490,1180,560,1260,620,1190,690,1180,780,1080,800,950,730], name: [1042,620,1156,674], ground: [1000,655],
+      big: [1112,694,64,48], bits: [[1168,572,52,56],[996,718,56,36],[1064,540,46,42]] },
+    { edge: [500,760,520,700,580,640,700,640,870,670,900,700,960,800,930,838,560,838,490,800], name: [618,724,732,779], ground: [640,795],
+      big: [778,688,80,98], bits: [[556,668,46,48],[846,770,56,52]] },
+    { edge: [335,190,450,90,640,80,712,150,660,235,610,290,520,300,420,250], name: [470,160,632,215], ground: [432,205],
+      big: [512,110,78,56], bits: [[398,150,46,56],[622,188,40,52],[504,250,40,46]] },
+    { edge: [1110,440,1190,380,1300,390,1460,430,1520,500,1470,600,1330,610,1260,620,1180,560,1100,490], name: [1198,470,1366,524], ground: [1180,520],
+      big: [1200,388,94,74], bits: [[1378,414,68,62],[1410,530,56,50]] },
+    { edge: [950,120,1100,80,1340,90,1355,150,1240,240,1150,300,1060,250,970,200], name: [1128,168,1235,222], ground: [1060,170],
+      big: [1196,80,80,88], bits: [[1030,130,52,82],[1118,90,36,56]] },
+    { edge: [1160,350,1200,285,1345,215,1470,240,1545,290,1520,420,1460,430,1300,390,1190,380], name: [1302,316,1445,370], ground: [1255,380],
+      big: [1374,208,52,84], bits: [[1216,296,72,58],[1466,300,50,50]] },
+    { edge: [1180,690,1260,620,1470,600,1540,640,1535,760,1420,838,1220,830,1180,780], name: [1325,722,1445,776], ground: [1250,700],
+      big: [1336,634,84,84], bits: [[1246,756,72,62],[1470,700,56,60]] },
+  ];
+  // the zig-zag road a region's zones are strung along, in the map's own pixels
+  const ROAD = [[300,575],[600,545],[915,600],[1135,455],[830,370],[455,330],[650,190]];
+  const OPEN_ZONES = () => TILES.filter(t => t.levels && !t.dungeon);
+  let mapRegion = null, painted = '';
+  const painting = new Image();
+  painting.onload = () => { painted = ''; cuts.clear(); };
+  painting.src = 'assets/map/world.webp';
+  Object.assign($('mapCanvas'), { width: CROP.w, height: CROP.h });
+  const mapClose = button($('map').querySelector('header'), '\u2715', () => toggle('map'));
+  mapClose.id = 'mapclose';
+  const mapBack = button($('map'), '\u2039 The whole continent', () => { mapRegion = null; mapTip.hidden = true; drawWorldMap(); });
+  mapBack.id = 'mapback';
+  const mapTip = element('frame', $('map'));
+  mapTip.id = 'maptip';
+  mapTip.hidden = true;
+
+  const inside = (edge, x, y) => {
+    let hit = false;
+    for (let i = 0, j = edge.length - 2; i < edge.length; j = i, i += 2)
+      if ((edge[i + 1] > y) !== (edge[j + 1] > y) && x < (edge[j] - edge[i]) * (y - edge[i + 1]) / (edge[j + 1] - edge[i + 1]) + edge[i]) hit = !hit;
+    return hit;
+  };
+  const regionAt = (x, y) => LANDS_ON_MAP.findIndex(r => inside(r.edge, x + CROP.x, y + CROP.y));
+  const openRegions = () => new Set(OPEN_ZONES().map(t => t.mapQ));
+  const regionLevels = q => {
+    const zones = OPEN_ZONES().filter(t => t.mapQ === q).map(t => t.levels.split('-').map(Number));
+    return zones.length ? `${Math.min(...zones.map(z => z[0]))}-${Math.max(...zones.map(z => z[1]))}` : '';
   };
 
+  const text = (g, words, x, y, size, color) => {
+    g.font = `bold ${size}px "Palatino Linotype", Georgia, serif`; g.textAlign = 'center';
+    g.lineJoin = 'round'; g.lineWidth = size / 5; g.strokeStyle = '#1a1020d0'; g.strokeText(words, x, y); g.fillStyle = color; g.fillText(words, x, y);
+  };
+  // a dark, gold-rimmed name plate, as on the painting
+  function plaque(g, x, y, title, under, size = 27, least = 0) {
+    g.font = `bold ${size}px "Palatino Linotype", Georgia, serif`;
+    let w = g.measureText(title).width;
+    g.font = `bold ${size * 0.74}px "Palatino Linotype", Georgia, serif`;
+    w = Math.max(least, w + 30, g.measureText(under || '').width + 30);
+    const h = under ? size * 2.2 : size * 1.5;
+    g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, 12);
+    g.fillStyle = '#221a1eec'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#d9b868'; g.stroke();
+    text(g, title, x, y + (under ? -size * 0.12 : size * 0.34), size, '#fff3d8');
+    if (under) text(g, under, x, y + size * 0.78, size * 0.74, '#f0d9a0');
+  }
+  function pin(g, x, y) {
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x - 14, y - 24); g.arc(x, y - 32, 16, Math.PI * 0.83, Math.PI * 0.17); g.closePath();
+    g.fillStyle = '#ffd54a'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#3a2416'; g.stroke();
+    g.beginPath(); g.arc(x, y - 32, 6, 0, Math.PI * 2); g.fillStyle = '#3a2416'; g.fill();
+  }
+
+  // A piece of the painting with the ground around it taken away.
+  const cuts = new Map();
+  function cut(rect) {
+    const key = rect.join();
+    if (cuts.has(key)) return cuts.get(key);
+    const [x, y, w, h] = rect, piece = document.createElement('canvas');
+    piece.width = w; piece.height = h;
+    const g = piece.getContext('2d', { willReadFrequently: true });
+    g.drawImage(painting, x, y, w, h, 0, 0, w, h);
+    const image = g.getImageData(0, 0, w, h), d = image.data, gone = new Uint8Array(w * h), queue = [];
+    const edge = [];
+    for (let i = 0; i < w * h; i++) if (i % w === 0 || i % w === w - 1 || i < w || i >= w * (h - 1)) edge.push(i);
+    const middle = [0, 1, 2].map(c => edge.map(i => d[i * 4 + c]).sort((a, b) => a - b)[edge.length >> 1]);
+    const apart = (i, c) => Math.abs(d[i * 4] - c[0]) + Math.abs(d[i * 4 + 1] - c[1]) + Math.abs(d[i * 4 + 2] - c[2]);
+    for (const i of edge) if (apart(i, middle) < 55) { gone[i] = 1; queue.push(i); }
+    while (queue.length) {
+      const i = queue.pop(), from = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+      for (const j of [i % w ? i - 1 : -1, i % w < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (j >= 0 && j < w * h && !gone[j] && apart(j, from) < 20 && apart(j, middle) < 60) { gone[j] = 1; queue.push(j); }
+    }
+    for (let i = 0; i < w * h; i++) {
+      // what is left fades out towards the corners, so no square edges show
+      const far = Math.hypot((i % w) / w - 0.5, Math.floor(i / w) / h - 0.5) * 2;
+      d[i * 4 + 3] = gone[i] ? 0 : 255 * Math.max(0, Math.min(1, (1.12 - far) * 5));
+    }
+    g.putImageData(image, 0, 0);
+    cuts.set(key, piece);
+    return piece;
+  }
+  const stamp = (g, rect, x, y, scale) => { const piece = cut(rect), w = piece.width * scale, h = piece.height * scale; g.drawImage(piece, x - w / 2, y - h * 0.7, w, h); };
+  // the painting's colour at a spot of bare ground
+  function groundOf([x, y]) {
+    const one = document.createElement('canvas'), g = one.getContext('2d');
+    one.width = one.height = 1;
+    g.drawImage(painting, x - 6, y - 6, 12, 12, 0, 0, 1, 1);
+    return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }
+  const shade = (c, k) => `rgb(${c.map(v => Math.round(Math.max(0, Math.min(255, v * k))))})`;
+
+  // Everything that can be clicked in the region now shown: its zones, the town and the dungeon doors.
+  function regionSpots(q) {
+    const spots = OPEN_ZONES().filter(t => t.mapQ === q).map((tile, i) => ({ tile, x: ROAD[i % ROAD.length][0], y: ROAD[i % ROAD.length][1] }));
+    for (const spot of [...spots]) {
+      for (const door of PORTALS) if (door.area === spot.tile.id && DUNGEONS[door.to]) {
+        // beside its zone, on the first side with room for its name
+        const places = [[190,-65],[-40,-150],[-200,-20],[-220,60],[220,50]].map(([dx, dy]) => ({ x: spot.x + dx, y: spot.y + dy }));
+        const at = places.find(p => p.y > 165 && spots.every(o => Math.abs(o.x - p.x) > 190 || Math.abs(o.y - p.y) > 100)) || places[0];
+        spots.push({ dungeon: DUNGEONS[door.to], gate: spot.tile, ...at });
+      }
+    }
+    if (q === TILES[0].mapQ) spots.push({ tile: TILES[0], x: 185, y: 420 });
+    return spots;
+  }
+  // The land of one region: an island in the painted sea, with its road and its scenery.
+  function paintRegion(g, q, spots) {
+    const land = LANDS_ON_MAP[q], ground = groundOf(land.ground);
+    let seed = 5 + q * 977;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const sea = g.createRadialGradient(CROP.w / 2, CROP.h / 2, 200, CROP.w / 2, CROP.h / 2, 800);
+    sea.addColorStop(0, '#5aa7c4'); sea.addColorStop(1, '#1f5478');
+    g.fillStyle = sea;
+    g.fillRect(0, 0, CROP.w, CROP.h);
+    g.strokeStyle = '#ffffff22'; g.lineWidth = 2;
+    for (let i = 0; i < 90; i++) { const x = rand() * CROP.w, y = rand() * CROP.h; g.beginPath(); g.arc(x, y, 14, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke(); }
+    const coast = [];
+    for (let i = 0; i < 72; i++) {
+      const a = i / 72 * Math.PI * 2, r = 1 + 0.045 * Math.sin(a * 5 + q) + 0.03 * Math.sin(a * 11 + q * 3) + (rand() - 0.5) * 0.035;
+      // squarish, so the corners of the map are land too
+      const c = Math.cos(a), s = Math.sin(a);
+      coast.push([CROP.w / 2 + Math.sign(c) * Math.abs(c) ** 0.7 * 665 * r, CROP.h / 2 + Math.sign(s) * Math.abs(s) ** 0.7 * 335 * r]);
+    }
+    const shore = () => { g.beginPath(); coast.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x, y)); g.closePath(); };
+    g.lineJoin = 'round';
+    shore(); g.lineWidth = 34; g.strokeStyle = '#bfe6ee55'; g.stroke();
+    shore(); g.lineWidth = 16; g.strokeStyle = '#ecd9a4'; g.stroke();
+    shore(); g.fillStyle = shade(ground, 1); g.fill();
+    g.save(); shore(); g.clip();
+    for (let i = 0; i < 260; i++) {
+      g.beginPath(); g.ellipse(rand() * CROP.w, rand() * CROP.h, 20 + rand() * 70, 10 + rand() * 30, 0, 0, Math.PI * 2);
+      g.fillStyle = shade(ground, rand() < 0.5 ? 0.9 : 1.1).replace('rgb', 'rgba').replace(')', ',0.35)'); g.fill();
+    }
+    g.restore();
+    // the road from one zone to the next, and the tracks to the dungeon doors
+    const zones = spots.filter(s => s.tile?.levels), paths = [zones.map(s => [s.x, s.y])];
+    for (const s of spots.filter(s => s.dungeon || (s.tile && !s.tile.levels))) {
+      const from = s.dungeon ? zones.find(z => z.tile === s.gate) : zones[0];
+      paths.push([[from.x, from.y], [s.x, s.y]]);
+    }
+    const trace = path => {
+      g.beginPath(); g.moveTo(...path[0]);
+      for (let i = 1; i < path.length; i++) {
+        const [ax, ay] = path[i - 1], [bx, by] = path[i], bend = (i % 2 ? 1 : -1) * 34;
+        g.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + bend, bx, by);
+      }
+    };
+    g.lineCap = 'round';
+    for (const path of paths) { trace(path); g.lineWidth = 20; g.strokeStyle = '#6b4a2a80'; g.stroke(); }
+    for (const path of paths) { trace(path); g.lineWidth = 12; g.strokeStyle = '#ead29a'; g.stroke(); }
+    const things = [{ rect: land.big, x: spots.some(s => s.dungeon) && zones.length > 6 ? 1060 : 985, y: 240, scale: 1.9 }];
+    const clear = (x, y) => !spots.some(s => Math.abs(s.x - x) < 110 && y - s.y > -75 && y - s.y < 125)
+      && !things.some(t => Math.hypot(t.x - x, (t.y - y) * 1.3) < (t.scale > 1.5 ? 170 : 66))
+      && !(Math.abs(x - CROP.w / 2) < 250 && y < 150) && paths.every(p => p.every(([px, py], i) => {
+        if (!i) return true;
+        const [ax, ay] = p[i - 1], t = Math.max(0, Math.min(1, ((x - ax) * (px - ax) + (y - ay) * (py - ay)) / ((px - ax) ** 2 + (py - ay) ** 2)));
+        return Math.hypot(x - ax - (px - ax) * t, y - ay - (py - ay) * t) > 42;
+      }));
+    for (let tries = 0; tries < 2400 && things.length < 58; tries++) {
+      const x = 90 + rand() * (CROP.w - 180), y = 95 + rand() * (CROP.h - 150);
+      if (!clear(x, y)) continue;
+      things.push({ rect: land.bits[Math.floor(rand() * land.bits.length)], x, y, scale: 1.05 + rand() * 0.45 });
+    }
+    for (const t of things.sort((a, b) => a.y - b.y)) stamp(g, t.rect, t.x, t.y, t.scale);
+  }
+  function drawRegion(g, q) {
+    const sim = getSim(), spots = regionSpots(q);
+    paintRegion(g, q, spots);
+    for (const s of spots) {
+      const here = sim.area() === s.tile?.id;
+      g.beginPath(); g.arc(s.x, s.y, 19, 0, Math.PI * 2);
+      g.fillStyle = s.dungeon ? '#3a2048' : '#2c2430'; g.fill();
+      g.lineWidth = 4; g.strokeStyle = here ? '#ffd54a' : '#d9b868'; g.stroke();
+      g.beginPath(); g.moveTo(s.x, s.y - 11); g.lineTo(s.x + 7, s.y); g.lineTo(s.x, s.y + 11); g.lineTo(s.x - 7, s.y); g.closePath();
+      g.fillStyle = s.dungeon ? '#c86bff' : sim.character.crystals.includes(s.tile.id) ? '#9ff4ff' : '#77708a'; g.fill();
+      plaque(g, s.x, s.y + 56, s.dungeon ? s.dungeon.name : s.tile.name, s.dungeon ? `Dungeon \u00B7 Level ${s.dungeon.level}` : s.tile.levels ? `Level ${s.tile.levels}` : 'Safe ground', 22);
+      if (here) pin(g, s.x, s.y - 22);
+    }
+    plaque(g, CROP.w / 2, 52, BIOMES[q][0], `Level ${regionLevels(q)}`, 34, 300);
+    plaque(g, CROP.w / 2, CROP.h - 26, 'Click a place to see it. A lit crystal can be teleported to.', '', 21);
+  }
+  function drawContinent(g, ground) {
+    const open = openRegions(), here = TILES.find(t => t.id === getSim().area());
+    g.drawImage(painting, CROP.x, CROP.y, CROP.w, CROP.h, 0, 0, CROP.w, CROP.h);
+    // the painting's own close button, under open sea
+    g.drawImage(painting, 1418, 140, 60, 34, 1486 - CROP.x, 106 - CROP.y, 62, 36);
+    let pinned = null;
+    LANDS_ON_MAP.forEach((land, q) => {
+      const [x0, y0, x1, y1] = land.name, x = (x0 + x1) / 2 - CROP.x, y = (y0 + y1) / 2 - CROP.y;
+      plaque(g, x, y, BIOMES[q][0], open.has(q) ? `Level ${regionLevels(q)}` : 'Unexplored', 27, x1 - x0 + 8);
+      if (ground && q === ground.mapQ) pinned = [x, y - 34];
+    });
+    if (pinned) pin(g, ...pinned);
+    plaque(g, CROP.w / 2, CROP.h - 24, `You are in ${here.name}. Click a region to look inside.`, '', 22);
+  }
+
+  // drawn only when something on it changes
+  function drawWorldMap() {
+    const sim = getSim(), g = $('mapCanvas').getContext('2d');
+    mapBack.hidden = mapRegion === null;
+    if (!painting.complete || !painting.naturalWidth) return;
+    const here = sim.area(), key = [mapRegion, here, sim.character.crystals.length].join();
+    if (key === painted) return;
+    painted = key;
+    g.clearRect(0, 0, CROP.w, CROP.h);
+    if (mapRegion !== null) return drawRegion(g, mapRegion);
+    // in a dungeon you are where its door is
+    drawContinent(g, DUNGEONS[here] ? TILES.find(t => t.id === PORTALS.find(k => k.to === here)?.area) : TILES.find(t => t.id === here));
+  }
+
+  $('mapCanvas').onclick = e => {
+    const sim = getSim(), canvas = $('mapCanvas'), box = canvas.getBoundingClientRect();
+    const x = (e.clientX - box.left) * canvas.width / box.width, y = (e.clientY - box.top) * canvas.height / box.height;
+    const show = (title, lines, extra) => {
+      mapTip.innerHTML = '';
+      element('mapname', mapTip).textContent = title;
+      for (const words of lines) element('dim', mapTip).textContent = words;
+      extra?.();
+      mapTip.hidden = false;
+      // beside the click, kept inside the map
+      const wide = canvas.clientWidth / canvas.width, high = canvas.clientHeight / canvas.height;
+      mapTip.style.left = Math.max(4, Math.min(canvas.clientWidth - mapTip.offsetWidth - 4, canvas.offsetLeft + x * wide + 12)) + 'px';
+      mapTip.style.top = Math.max(4, canvas.offsetTop + y * high - mapTip.offsetHeight - 6) + 'px';
+    };
+    mapTip.hidden = true;
+    if (mapRegion === null) {
+      const q = regionAt(x, y);
+      if (q < 0) return;
+      if (!openRegions().has(q)) return show(BIOMES[q][0], ['Unexplored', 'Not open yet']);
+      mapRegion = q;
+      return drawWorldMap();
+    }
+    const spot = regionSpots(mapRegion).find(s => Math.abs(x - s.x) < 85 && y - s.y > -30 && y - s.y < 85);
+    if (!spot) return;
+    if (spot.dungeon) return show(spot.dungeon.name, [`Level ${spot.dungeon.level} dungeon`, `Its door is in ${spot.gate.name}`]);
+    const tile = spot.tile, lines = [tile.levels ? 'Levels ' + tile.levels : 'Safe ground'];
+    const attuned = sim.character.crystals.includes(tile.id), here = sim.area() === tile.id;
+    if (here) lines.push('You are here');
+    else if (!attuned) lines.push('Touch its crystal to teleport there');
+    show(tile.name, lines, () => { if (attuned && !here) button(mapTip, 'Teleport', () => { mapTip.hidden = true; getSim().teleport(tile.id); }); });
+  };
   function star(g, x, y, r) {
     g.beginPath();
     for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k); }
@@ -484,8 +812,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
     const order = id => TILES.findIndex(t => t.id === id);
     if (quest.area === 'hive') return here === 'meadow' ? PORTALS[0] : EXITS.find(e => e.from === here && (here === 'town' || order(e.to) < order(here)));
-    if (quest.area === 'belfry') {
-      const door = PORTALS.find(k => k.id === 'belfry-in');
+    if (DUNGEONS[quest.area]) {       // the Hive was handled above
+      const door = PORTALS.find(k => k.id === quest.area + '-in');
       if (here === door.area) return door;
       return EXITS.find(e => e.from === here && (order(e.to) > order(here)) === (order(door.area) > order(here)));
     }
@@ -520,8 +848,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       g.beginPath(); g.arc(sx(x), sz(z), r, 0, Math.PI * 2); g.fillStyle = color; g.fill();
       g.lineWidth = 1.2; g.strokeStyle = '#0b1214'; g.stroke();       // stands out on any ground
     };
-    if (sim.area() === 'belfry') {    // the halls
-      g.strokeStyle = '#bfe4ff'; g.lineWidth = 2.5; g.lineCap = 'round';
+    if (sim.area() === 'belfry' || DUNGEONS[sim.area()]?.halls) {    // the halls
+      g.strokeStyle = '#' + (DUNGEONS[sim.area()].theme?.impact || 0xbfe4ff).toString(16).padStart(6, '0'); g.lineWidth = 2.5; g.lineCap = 'round';
       for (const [x1, z1, x2, z2] of BELFRY_WALLS) { g.beginPath(); g.moveTo(sx(x1), sz(z1)); g.lineTo(sx(x2), sz(z2)); g.stroke(); }
     }
     if (sim.area() === 'hive') {     // the maze
@@ -530,16 +858,27 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
     for (const m of sim.monsters) if (m.deadT <= 0) dot(m.x, m.z, 2.5, m.angry ? '#ff3b30' : '#8c2f4d');
     for (const d of sim.drops) dot(d.x, d.z, 2.5, '#ffe14d');
+    for (const m of sim.monsters) if (m.elite && m.deadT <= 0) dot(m.x, m.z, 4.5, '#ff6a2a');
     for (const m of sim.monsters) if (m.rare && m.deadT <= 0) { dot(m.x, m.z, 6, '#1b1530'); dot(m.x, m.z, 4.5, m.rare === 'golden' ? '#ffd34a' : '#ff8a3a'); }
     for (const n of NPCS) dot(n.x, n.z, 3, '#4aa8ff');
     for (const e of EXITS) dot(e.x, e.z, 4, '#9ff4ff');
     for (const k of CRYSTALS) dot(k.x, k.z, 4.5, '#d58cff');
     const p = sim.player, goal = goalSpot(), event = sim.event();
-    if (event) {      // an invasion or a world boss, held on the rim when far off
-      const dx = sx(event.x) - w / 2, dz = sz(event.z) - h / 2, far = Math.max(Math.abs(dx) / (w / 2 - 14), Math.abs(dz) / (h / 2 - 14), 1);
-      const ex = w / 2 + dx / far, ez = h / 2 + dz / far;
-      g.beginPath(); g.arc(ex, ez, 10, 0, Math.PI * 2); g.fillStyle = '#c22a1e'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#ffe2a0'; g.stroke();
-      g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(event.boss ? '★' : '⚔', ex, ez + 4.5);
+    // invasions and world bosses, wherever they are: one that is off the map is held on its round rim, with an
+    // arrow pointing the way (other grounds' ones are drawn smaller). Dungeons lie apart from the open world.
+    const outdoors = !DUNGEONS[sim.area()];
+    for (const e of outdoors ? sim.allEvents() : event ? [event] : []) {
+      const dx = sx(e.x) - w / 2, dz = sz(e.z) - h / 2, d = Math.hypot(dx, dz), rim = w / 2 - 18, off = d > rim;
+      const here = e.zone === sim.area(), r = here ? 10 : 8;
+      const ex = off ? w / 2 + dx / d * rim : sx(e.x), ez = off ? h / 2 + dz / d * rim : sz(e.z);
+      if (off) {
+        g.save(); g.translate(ex, ez); g.rotate(Math.atan2(dz, dx));
+        g.beginPath(); g.moveTo(r + 8, 0); g.lineTo(r - 1, -6); g.lineTo(r - 1, 6); g.closePath();
+        g.fillStyle = '#ffe2a0'; g.strokeStyle = '#1b1530'; g.lineWidth = 2; g.stroke(); g.fill();
+        g.restore();
+      }
+      g.beginPath(); g.arc(ex, ez, r, 0, Math.PI * 2); g.fillStyle = '#c22a1e'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#ffe2a0'; g.stroke();
+      g.font = `bold ${here ? 13 : 11}px sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(e.boss ? '★' : '⚔', ex, ez + 4.5);
     }
     if (goal) {       // held on the rim of the map when it is further off than the map shows
       const dx = sx(goal.x) - w / 2, dz = sz(goal.z) - h / 2, far = Math.max(Math.abs(dx) / (w / 2 - 12), Math.abs(dz) / (h / 2 - 12), 1);
@@ -572,7 +911,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     if (!$('party').hidden) renderParty();
   }
   function closeAll() {
-    marked = null; sure = false; tips.hide(); for (const id of PANELS) $(id).hidden = true; }
+    marked = null; sure = false; tips.hide(); for (const id of PANELS) $(id).hidden = true; sheet.hidden = true; }
   function toggle(id) {
     const open = $(id).hidden;
     closeAll();
@@ -758,7 +1097,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     tips.hide();
     slots = sim.character.bar.map((id, i) => {
       const b = button(bar, '', () => (pressSlot || (n => getSim().cast(n, true)))(i));
-      b.innerHTML = `<small>${i + 1}</small>` + (id ? `<span>${ICONS[id]}</span><i></i><em></em>` : '');
+      b.innerHTML = `<small>${KEYS.label(String(i + 1))}</small>` + (id ? `<span>${ICONS[id]}</span><i></i><em></em>` : '');
       b.className = id ? 'slot' : 'slot empty';
       b.draggable = !!id;
       b.ondragstart = e => e.dataTransfer.setData('text/plain', 'slot:' + i);
@@ -781,9 +1120,11 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   const potionSlots = Object.entries(POTIONS).map(([type, potion]) => {
     const b = button($('potions'), '', () => getSim().usePotion(type));
     b.className = 'slot';
-    b.innerHTML = `<small>${potion.key.toUpperCase()}</small><span>${potionIcon(type)}</span><i></i><em></em>`;
+    b.innerHTML = `<small>${KEYS.label(potion.key)}</small><span>${potionIcon(type)}</span><i></i><em></em>`;
     return { type, b };
   });
+
+  labelKeys();
 
   // ---- messages ----
   function message(text, rarity) {
@@ -828,7 +1169,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const seconds = Math.max(1, fight.last - fight.start);
     const rows = members.map(m => ({ ...m, done: (m.player.dealt || 0) - (fight.base.get(m.player) || 0) })).filter(m => m.done > 0).sort((a, b) => b.done - a.done);
     const all = rows.reduce((sum, m) => sum + m.done, 0) || 1, top = rows[0]?.done || 1;
-    const html = `<b>Damage · ${Math.round(seconds)}s <small>K</small></b>` + rows.map(m =>
+    const html = `<b>Damage · ${Math.round(seconds)}s <small>${KEYS.label('k')}</small></b>` + rows.map(m =>
       `<div class="dps"><i style="width:${Math.round(100 * m.done / top)}%"></i><span>${classIcon(m.classId)}<em></em></span><span>${Math.round(m.done / seconds)}/s · ${Math.round(100 * m.done / all)}%</span></div>`).join('');
     if (meterBox.dataset.text !== html + rows.map(m => m.name)) {
       meterBox.dataset.text = html + rows.map(m => m.name);
@@ -848,6 +1189,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
   let skipAsk = null, skipT = 0;
   tracker.onclick = e => {
     const id = e.target.closest('.skip')?.dataset.id;
+    const other = !id && e.target.closest('.also')?.dataset.id;      // a click on another quest follows it
+    if (other) getSim().character.tracked = other;
     if (!id) return;
     clearTimeout(skipT);
     if (skipAsk === id) { skipAsk = null; return getSim().log.skip(id); }
@@ -881,6 +1224,9 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     $('xpText').textContent = capped ? 'Max level' : `${c.xp} / ${need} XP`;
     $('points').hidden = !c.points;
     $('points').textContent = c.points;
+    const spare = sim.freePoints();
+    $('attrpoints').hidden = !spare;
+    $('attrpoints').textContent = spare;
 
     const tile = tileAt(p.x, p.z) || nearestTile(p.x, p.z);
     $('zone').textContent = tile.name;
@@ -892,7 +1238,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
     const near = sim.nearestInteract();
     $('prompt').hidden = !near || !!sim.nearestDrop();
-    if (near) $('prompt').textContent = `[F] ${near.name} · ${near.title}`;
+    if (near) $('prompt').textContent = `[${KEYS.label('f')}] ${near.name} · ${near.title}`;
     if (visiting && dist(p, visiting) > INTERACT_RANGE + 2) {
       visiting = null;
       for (const id of ['trainer', 'stash', 'talk']) $(id).hidden = true;
@@ -936,12 +1282,16 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     }
     const goal = sim.quest(), followed = trackedQuest();
     tracker.hidden = !goal && !followed;
-    const text = followed ? `<b>${followed.name}</b>${followed.task}<small>${rewardText(followed) ? rewardText(followed) + ' · ' : ''}L: quest log</small>${followed.skip ? `<button class="skip" data-id="${followed.id}" title="Skip this quest (no reward)">\u279C${skipAsk === followed.id ? ' Skip it? Click again' : ''}</button>` : ''}`
+    // the followed quest first, then the rest of what you have under way, five in all
+    const also = followed ? sim.log.entries().filter(r => r.id !== followed.id).slice(0, 4) : [];
+    const text = followed ? `<b>${followed.name}</b>${followed.task}<small>${rewardText(followed) ? rewardText(followed) + ' · ' : ''}${KEYS.label('l')}: quest log</small>${followed.skip ? `<button class="skip" data-id="${followed.id}" title="Skip this quest (no reward)">\u279C${skipAsk === followed.id ? ' Skip it? Click again' : ''}</button>` : ''}`
+        + also.map(r => `<div class="also" data-id="${r.id}" title="Click to follow"><b>${r.name}</b>${r.task}</div>`).join('')
       : goal ? `<b>Travel</b>Head to ${goal.name}<small>Levels ${goal.levels}</small>` : '';
     if (tracker.dataset.text !== text) tracker.innerHTML = tracker.dataset.text = text;
     tips.refresh();
     drawMap($('minimap'), { cx: p.x, cz: p.z, scale: 1.8 });
     if (!$('map').hidden) drawWorldMap();
+    else { mapTip.hidden = true; mapRegion = null; }
   }
 
   return {

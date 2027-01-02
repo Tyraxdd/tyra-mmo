@@ -76,13 +76,24 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Hotfixes: spell numbers go in `tuning.json` (rules in `tuning.js`). The running server reads it from GitHub `main` every minute
   (`config.tuning`: `"local"` for testing) and sends it to players: no restart, no download. Numbers only; anything else needs
   a normal update. When a hotfix is folded into the shipped numbers, take it out of `tuning.json`.
+- Every hunting ground has two elite-led packs (`ELITE` in `mobs.js`, `eliteTick` in `tactics.js`): the leader's attacks
+  are skill checks. Champions and world bosses also have a signature pattern every third move (`SIGNATURES`).
+- Attribute points (`ATTR_PER_LEVEL` a level, spent in the stats column): gear carries `GEAR_ATTR` of the attributes it once did,
+  so keep the two in step.
+- Jumping (Space; dodge is Shift) is for mechanics too: give a ground attack `low: true` (a move in `tactics.js`, a pool, or the
+  options of `blast`) and a well-timed jump goes over it. Low warnings are pale blue. Teach bots with
+  the first such mechanic, and allow for online delay when timing one. The `quake` floor slam (`belfry.js`) is the first:
+  Forgehand Brakk and the Confessor use it, and bots hop its waves (`hop` in `bots.js`).
 - The first five zones are peaceful (`PEACEFUL_ZONES` in `events.js`): no hordes or world bosses. Special packs still gather there.
 - Dungeon walls and shut doors block sight: a new way of reaching a monster or ally must go through `sight` in `sim.js`.
   Boss doors shut only once every living player in the dungeon is inside (`pastDoor`).
+- The Ember Foundry and Hollow Cathedral (`deeps.js`, `deepsart.js`) are Belfry-shaped and fight through `belfry.js`; each boss
+  has three great attacks (`DEEP_GREAT`). Dungeon trash can have marked attacks of its own (`moves` on the monster). One quest per
+  dungeon, done in one clear. Their weapons and off-hands (`forge_*`, `crown_*`) were made in Blender.
 - A spell with `pierce: true` flies its full range towards the target and hits everything in its path.
 - Bots are deliberately weak in the Hive (`BOT_SOFT` in `hive.js`). Dungeons have a Leave dungeon button (`exitDungeon`).
 - Sub-talents (`twists.js`): every spell has five and takes up to three; all change behaviour and must stack, so a spell's five
-  use five different effects. A new spell needs its five there. Area spells you farm with wait 0.7s (`QUICK_CD`).
+  use five different effects. A new spell needs its five there. Area spells that land as one big hit have a cooldown; only lasting ones can be spammed.
 - Trading (`trade.js`, online only): from a party member's portrait; both accept, then confirm.
 - Enemy debuffs show on name plates and the target frame (`debuffs.js`). Top down, your bars sit over your head and ground
   spells are aimed with the mouse (`cast(slot, early, x, z)`).
@@ -96,3 +107,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Sub-talent picks follow the spell's level (trained rank plus gear): one at 2, two at 4, three at 6 (`subSlots`). Descriptions state exact numbers.
 - Packs are 4-5 monsters, 7-8 from level 25 (`BIG_PACKS_FROM` in `zones.js`), where area spells are in.
 - Every window and HUD piece can be dragged (`drag.js`), saved per character; a new one goes in `MOVABLE` there.
+- The stats column beside the inventory (`renderSheet` in `hud.js`) explains every stat on hover: when a stat's rule
+  changes, change its text there.
+- Talent points: two every three levels (`talentPoints` in `data.js`), 66 at level 100: one tree of 44 to its last
+  talent and half of another. Keep every tree at 44. Raising `TALENT_PLAN` hands all characters their points back once.

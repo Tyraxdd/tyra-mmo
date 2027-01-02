@@ -7,7 +7,7 @@ const vm = require('vm');
 const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
-const RULES = ['data', 'mobs', 'landmarks', 'zones', 'spells', 'trees', 'classtrees', 'twists', 'subkit', 'classsubs', 'classsubs2', 'looks', 'town', 'hive', 'belfry', 'world',
+const RULES = ['data', 'mobs', 'lands', 'landmarks', 'zones', 'spells', 'trees', 'classtrees', 'twists', 'subkit', 'classsubs', 'classsubs2', 'looks', 'town', 'hive', 'belfry', 'deeps', 'world',
   'tactics', 'bestiary', 'events', 'quests', 'tuning', 'trade', 'sim', 'bots', 'party', 'netcode'];
 const NAMES = ['createSim', 'newCharacter', 'createDungeonParty', 'createWriter', 'buildFiles', 'nameProblem', 'titleName', 'tileAt', 'nearestTile',
   'CLASSES', 'DUNGEONS', 'MONSTERS', 'NPCS', 'ADVENTURERS', 'PARTY_SIZE', 'NET_PORT', 'BAR_SLOTS', 'DODGE_DISTANCE', 'HAIR_STYLES', 'HAIR_COLORS', 'EYE_COLORS', 'ACCESSORIES', 'applyTuning', 'createTrade', 'TRADE_REACH'];

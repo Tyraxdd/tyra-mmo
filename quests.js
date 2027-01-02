@@ -27,14 +27,26 @@ function questList(classId) {
     list.push({ id: 'hunt-' + t.id, name: `Clearing ${t.name}`, level: lo, zone: t.id, goal: { kill: t.id, count: 12 }, xp: 0.3, coins: 8 });
     list.push({ id: 'champ-' + t.id, name: `Bounty: ${ZONE_MOBS[n][3]}`, level: lo, zone: t.id, goal: { champion: t.id, name: ZONE_MOBS[n][3] }, xp: 0.2, coins: 12 });
   });
-  list.push({ id: 'queen', name: 'The Heart of the Hive', level: HIVE_LEVEL, to: 'guide', goal: { boss: 'queen', first: 'charger' }, xp: 0.5, coins: 50,
-    offer: ['The hive beneath the woods is stirring. Its guard, the Broodguard, and then its Queen must fall.', 'Do not go alone: the door will gather a group for you.'],
-    from: 'guide', doing: 'Find the hive door and, with a group of four, defeat the Broodguard and then the Queen in one visit.',
-    done: ['The Queen is beaten! Songs will be sung. Well, hummed.'] });
-  list.push({ id: 'bell', name: 'The Bell Beneath the Ice', level: BELFRY_LEVEL, to: 'guide', goal: { boss: 'wraith' }, xp: 0.5, coins: 50,
-    offer: ['A bell has begun to toll under Glacier Foot. Nobody alive is ringing it.', 'Take a group down into the Frozen Belfry and silence the Bell Wraith.'],
-    from: 'guide', doing: 'Find the door at Glacier Foot and defeat the Bell Wraith with a group of four.',
-    done: ['Silence at last. I can hear myself think again, which is a mixed blessing.'] });
+  // One quest a dungeon, finished by one clear: the last boss completes it, and the two before are noted as they fall.
+  const dive = (id, name, dungeon, level, bosses, offer, doing, done) => list.push({ id, name, level, from: 'guide', to: 'guide',
+    goal: { boss: bosses.at(-1), first: bosses.slice(0, -1), dungeon }, xp: 0.5, coins: 50, offer, doing, done: [done] });
+  dive('queen', 'The Heart of the Hive', 'hive', HIVE_LEVEL, ['charger', 'queen'],
+    ['The hive beneath the woods is stirring. Its guard, the Broodguard, and then its Queen must fall.', 'Do not go alone: the door will gather a group for you.'],
+    'Find the hive door and, with a group of four, defeat the Broodguard and then the Queen Bee in one visit.',
+    'The Queen is beaten! Songs will be sung. Well, hummed.');
+  dive('bell', 'The Bell Beneath the Ice', 'belfry', BELFRY_LEVEL, ['keeper', 'warden', 'wraith'],
+    ['A bell has begun to toll under Glacier Foot. Nobody alive is ringing it.', 'Take a group down into the Frozen Belfry. The Frostkeeper and the Chain Warden stand between you and the Bell Wraith.'],
+    'Find the door at Glacier Foot and, with a group of four, defeat the Frostkeeper, the Chain Warden and the Bell Wraith in one visit.',
+    'Silence at last. I can hear myself think again, which is a mixed blessing.');
+  dive('foundry', 'Fires on the Ironworks Road', 'foundry', DUNGEONS.foundry.level, ['smith', 'furnace', 'magnate'],
+    ['Smoke by day and hammering by night. The goblins have lit something under the Ironworks Road.', 'Take a group into the Ember Foundry: break Forgehand Brakk, quench the Furnace Heart and put Magnate Ratchet out of business.'],
+    'Find the door on the Ironworks Road and, with a group of four, defeat Forgehand Brakk, the Furnace Heart and Magnate Ratchet in one visit.',
+    'The fires are out. The air smells almost of nothing. Marvellous.');
+  dive('cathedral', 'The Hollow Hymn', 'cathedral', DUNGEONS.cathedral.level, ['choir', 'confessor', 'saint'],
+    ['There is singing under Chapelyard Hill, and no one has held a service there in three hundred years.', 'Take a group down into the Hollow Cathedral: still the Choirmother, answer the Confessor and end the Saint they sing for.'],
+    'Find the door on Chapelyard Hill and, with a group of four, defeat the Choirmother, the Confessor and the Hollow Saint in one visit.',
+    'Quiet under the hill. I shall sleep with the window open again.');
+  for (const q of list) q.coins *= coinsFor(q.level || 1);
   return list;
 }
 
@@ -44,6 +56,10 @@ function createQuestLog(c, emit, gainXp) {
   const byId = id => list.find(q => q.id === id);
   const state = q => c.quests[q.id]?.state;
   const need = q => q.goal.count || 1;
+  const bossName = kind => Object.values(MONSTERS).find(m => m.boss === kind).name;
+  // the bosses of a dungeon quest already down, and those still to go
+  const noted = q => [].concat(c.quests[q.id]?.first || []).filter(kind => q.goal.first.includes(kind));
+  const standing = q => [...q.goal.first.filter(kind => !noted(q).includes(kind)), q.goal.boss].map(bossName).join(', ');
   // the starting-out quests and the zone ones can be passed over, for no reward; the dungeon ones cannot
   const skippable = q => !q.goal.boss;
   // too far behind you to be worth offering
@@ -96,10 +112,10 @@ function createQuestLog(c, emit, gainXp) {
       for (const q of list) {
         if (state(q) !== 'active') continue;
         const goal = q.goal;
-        // the first boss on the way: noted, and the quest goes on to the next without leaving
-        if (goal.first && goal.first === m.def.boss && !c.quests[q.id].first) {
-          c.quests[q.id].first = true;
-          emit('msg', { text: `${q.name}: the ${m.def.name} is down. Now the Queen.` });
+        // a boss on the way to the last: noted, and the quest goes on without leaving
+        if (goal.first?.includes(m.def.boss) && !noted(q).includes(m.def.boss)) {
+          c.quests[q.id].first = [...noted(q), m.def.boss];
+          emit('msg', { text: `${q.name}: ${m.def.name} is down. Still to go: ${standing(q)}.` });
           emit('saved', {});
         }
         if (goal.kill === m.area || (goal.champion === m.area && m.champion && !m.event) || (goal.boss && goal.boss === m.def.boss)) progress(q);
@@ -144,10 +160,10 @@ function createQuestLog(c, emit, gainXp) {
         const task = !got ? `Talk to ${npc(q.from).name}, ${npc(q.from).title}, in town`
           : got.state === 'ready' ? `Return to ${npc(q.to).name}, ${npc(q.to).title}`
             : q.goal.kill ? `Defeat creatures in ${TILES.find(t => t.id === q.goal.kill).name}: ${got.n}/${need(q)}`
-              : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : q.goal.boss === 'wraith' ? 'Defeat the Bell Wraith in the Frozen Belfry' : got.first ? 'Broodguard defeated. Now defeat the Queen Bee' : 'Defeat the Broodguard, then the Queen Bee, in one visit';
+              : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : noted(q).length ? `Down: ${noted(q).map(bossName).join(', ')}. Now defeat ${standing(q)}` : q.doing;
         const target = !got ? q.from : got.state === 'ready' ? q.to : null;
         rows.push({ id: q.id, name: q.name, task, skip: skippable(q), level: q.level, coins: q.coins, xp: q.xp, npc: target,
-          area: target ? 'town' : q.zone || q.goal.kill || (q.goal.boss ? (q.goal.boss === 'wraith' ? 'belfry' : 'hive') : null), champion: q.goal.champion ? q.goal.name : null,
+          area: target ? 'town' : q.zone || q.goal.kill || q.goal.dungeon || null, champion: q.goal.champion ? q.goal.name : null,
           rank: (q.id === 'welcome' ? 0 : got?.state === 'ready' ? 1 : q.id === 'mentor' || q.goal.boss ? 2 : 3) });
       }
       if (!rows.length) { const next = ahead(); if (next) rows.push(next); }

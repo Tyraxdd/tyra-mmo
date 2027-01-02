@@ -11,7 +11,7 @@ function createMovable(settings, save) {
   const sheet = document.head.appendChild(document.createElement('style'));
   let who = '', spots = {}, drag = null, moved = false;
   const write = () => {
-    sheet.textContent = Object.entries(spots).map(([id, s]) => `#${id} { translate: ${s.x}px ${s.y}px; }`).join('\n');
+    sheet.textContent = Object.entries(spots).map(([id, s]) => `#${id}${id === 'bag' ? ', #statsheet' : ''} { translate: ${s.x}px ${s.y}px; }`).join('\n');
   };
   const keep = () => {
     settings.layout = { ...settings.layout, [who]: spots };

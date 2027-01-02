@@ -18,6 +18,10 @@ const WORLD_BOSSES = [
   ['The Blizzard Beast', 'yeti', 'cone'], ['The Walking Glacier', 'golem', 'lines'], ['The Great Razorback', 'plainsboar', 'charge'],
   ['Gobbo the Enormous', 'goblinbrute', 'ring'], ['The Iron Colossus', 'wargolem', 'lines'],
 ];
+for (const zone of LANDS) {
+  const [name, which, third] = zone.boss;
+  WORLD_BOSSES.push([name, zone.mobs[which][0], third]);
+}
 const THIRD_MOVE = {
   ring: move('ring', 'Shockwave', { inner: 5, r: 14 }), cone: move('cone', 'Great Sweep', { r: 12, half: 0.8 }),
   charge: move('charge', 'Stampede', { width: 4.5 }), lines: move('lines', 'Upheaval', { width: 2.6 }),

@@ -60,9 +60,14 @@ const LORE = {
   wargolem: 'Built for a war nobody remembers starting.',
   workerbee: 'Works. Guards. Does not negotiate.',
   soldierbee: 'Bred to stand in the doorway and fill it.',
+  slagbrute: 'Poured, not born. It keeps the shape as long as it keeps moving.',
+  sparker: 'Keeps a lit coal in one pocket, which explains the trousers.',
+  templar: 'Kneels between fights. Nobody answers.',
+  chorister: 'Holds one note, and has for a very long time.',
   sentry: 'Still at its post. Nobody has come to relieve it.',
   chime: 'Rings faintly when it is about to strike.',
 };
+for (const zone of LANDS) for (const creature of zone.mobs) LORE[creature[0]] = creature[6];
 const CHAMPION_LORE = {
   'Old Puddle': 'The first jelly in the woods, if you ask it. Splits when pressed.',
   Ripplemaw: 'Swallowed a millwheel once and has been making ripples since.',
@@ -82,6 +87,7 @@ const CHAMPION_LORE = {
   'Chief Cinder': 'Cooks with the same pots he fights with.',
   'The Siege Breaker': 'Walls were made to keep it out. There are no walls left.',
 };
+for (const zone of LANDS) CHAMPION_LORE[zone.champion[0]] = zone.champion[4];
 
 // Everything that can be hunted, in the order you meet it. Built from who is actually out there.
 let pages = null;

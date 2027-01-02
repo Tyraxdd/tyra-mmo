@@ -47,6 +47,9 @@ const TREES = {
       talent('burningsoul', 4, 2, '💥', 'Burning Soul', 2, 'Fire criticals hit 15% harder per rank.', { critdmg: 15 }),
       talent('moltenfury', 5, 1, '😡', 'Molten Fury', 3, '+7% fire damage per rank to monsters below 35% health.', { exec: 7 }),
       talent('furnace', 6, 1, '👑', 'Inner Furnace', 1, '+15% fire critical chance and +10% fire damage.', { crit: 15, dmg: 10 }, { req: 'moltenfury' }),
+      talent('flashfire', 7, 1, '🗡️', 'Flashfire', 2, '+4% fire damage per rank.', { dmg: 4 }),
+      talent('cinders', 7, 2, '📢', 'Cinders', 2, 'Fire spells burn for 5% extra damage per rank over 4s.', { burn: 5 }),
+      talent('phoenix', 8, 1, '🔨', 'Phoenix', 1, 'Fire spells do 12% more damage and cast 10% faster.', { dmg: 12, cast: 10 }),
     ] },
     { name: 'Frost', color: '#6fd0f5', deep: true, spells: ['frostbolt', 'barrier', 'frostwave', 'icelance', 'blizzard', 'frostnova', 'orb'], nodes: [
       talent('quickice', 0, 1, '❄️', 'Improved Frostbolt', 5, 'Frostbolt casts 5% faster per rank.', { cast: 5 }, { spells: ['frostbolt'] }),
@@ -63,6 +66,9 @@ const TREES = {
       talent('widestorm', 4, 2, '🌨️', 'Wide Storm', 2, 'Blizzard and Frost Nova reach 1m further per rank.', { radius: 1 }, { spells: ['blizzard', 'frostnova'] }),
       talent('winterbite', 5, 1, '🐺', 'Winter\'s Bite', 3, 'Frost criticals hit 12% harder per rank.', { critdmg: 12 }),
       talent('zero', 6, 1, '👑', 'Absolute Zero', 1, '+25% frost damage to slowed or frozen monsters.', { frozendmg: 25 }, { req: 'winterbite' }),
+      talent('glacier', 7, 1, '🏔️', 'Glacier', 2, '+4% frost damage per rank.', { dmg: 4 }),
+      talent('deepcold', 7, 2, '❤️', 'Deep Cold', 2, '+4% maximum health per rank.', { hp: 4 }),
+      talent('everwinter', 8, 1, '🎯', 'Everwinter', 1, '+10% frost critical chance, and frost criticals hit 20% harder.', { crit: 10, critdmg: 20 }),
     ] },
     { name: 'Arcane', color: '#b98cff', deep: true, spells: ['blast', 'missiles', 'blink', 'explosion', 'surge', 'barrage'], nodes: [
       talent('arcmind', 0, 1, '🔵', 'Arcane Mind', 5, '+5% mana regeneration per rank.', { regen: 5 }),
@@ -79,6 +85,9 @@ const TREES = {
       talent('shockwave', 4, 2, '💠', 'Shockwave', 2, 'Arcane Explosion reaches 1m further per rank.', { radius: 1 }, { spells: ['explosion'] }),
       talent('swiftness', 5, 1, '🌀', 'Swift Mind', 3, 'Arcane spells cast 4% faster per rank.', { cast: 4 }),
       talent('timewarp', 6, 1, '👑', 'Time Warp', 1, 'Arcane cooldowns 25% shorter and casts 10% faster.', { cd: 25, cast: 10 }, { req: 'swiftness' }),
+      talent('resonance', 7, 1, '🗡️', 'Resonance', 3, '+3% arcane damage per rank.', { dmg: 3 }),
+      talent('wellspring', 7, 2, '🌀', 'Wellspring', 2, '+3% power per rank.', { power: 3 }),
+      talent('singularity', 8, 1, '🔨', 'Singularity', 1, 'Arcane spells do 15% more damage and cost 15% less mana.', { dmg: 15, mana: 15 }),
     ] },
   ],
   priest: [

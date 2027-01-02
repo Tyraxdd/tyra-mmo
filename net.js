@@ -272,7 +272,7 @@ function createMirror({ pid, character }, send) {
     if (target.fresh) { target.x = fields.x; target.z = fields.z; target.fresh = false; }
   }
 
-  let event = null, trade = null, asked = null, party = { leader: true, members: [], online: [], invite: null };
+  let events = [], event = null, trade = null, asked = null, party = { leader: true, members: [], online: [], invite: null };
   let holdFace = 0, shownFace = p.face, before = performance.now();
   p.fresh = true;
 
@@ -345,7 +345,7 @@ function createMirror({ pid, character }, send) {
     epoch = s.mv;
     if (moved) { drivenUntil = now + 120; p.dash = null; p.drive = null; sentPos = ''; }
     const turning = now < holdFace || !!p.dir;
-    applyPlayer(p, s.p, k => ['x', 'z', 'drawn', 'dir', 'drive', 'dash'].includes(k) || (k === 'face' && turning && !moved));
+    applyPlayer(p, s.p, k => ['x', 'z', 'drawn', 'dir', 'drive', 'dash', 'jump'].includes(k) || (k === 'face' && turning && !moved));
     shownFace = p.face;
     Object.assign(sim.potionCds, s.cds);
     if (s.party !== undefined) party = s.party;
@@ -388,6 +388,7 @@ function createMirror({ pid, character }, send) {
     replace(sim.orbs, s.o);
     replace(sim.hazards, s.h);
     if (s.event !== undefined) event = s.event;
+    if (s.events !== undefined) events = s.events;
     for (const e of s.ev) if (!e.now) show(e);
   }
 
@@ -399,12 +400,15 @@ function createMirror({ pid, character }, send) {
   // ---- what you press goes to the server ----
   const cmd = (n, ...a) => { sendPos(true); send({ t: 'cmd', n, a }); };     // the server should know where you stand first
   for (const name of ['cast', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'train', 'chooseSub',
-    'resetTalents', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'arrange', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
+    'resetTalents', 'addAttr', 'resetAttrs', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'arrange', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
     'togglePet', 'setTitle', 'teleport', 'exitDungeon']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < (name === 'cast' ? 4 : 2)));
   sim.interact = () => cmd('interact');
   sim.log.answer = talk => cmd('answer', talk);
   sim.log.skip = id => cmd('skip', id);
   sim.sit = () => cmd('sit');
+  sim.jump = () => {
+    if (p.deadT <= 0 && !p.travel && !p.dash && !(p.rooted > 0) && !(p.jump > 0)) { p.jump = JUMP_TIME; cmd('jump'); }
+  };
   sim.moveTo = (x, z) => cmd('moveTo', x, z);
   sim.setTarget = m => { p.target = m; cmd('setTarget', m ? m.id : -1); };
   sim.dodge = () => {
@@ -425,6 +429,7 @@ function createMirror({ pid, character }, send) {
   sim.leave = () => {};
   sim.testLevels = sim.testGear = sim.forceEvent = () => {};
   sim.event = () => event;
+  sim.allEvents = () => events;
   const walk = sim.walk;
   let last = performance.now();
   sim.update = () => {

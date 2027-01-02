@@ -43,8 +43,47 @@ function fxText(key, n, word = 'damage') {
 const sentence = text => text[0].toUpperCase() + text.slice(1);
 // spec: [name, colour, spells its bonuses cover, [row1a, row1b, row2a, row2b, row3, spell, row4a, row4b, spell, row6, capstone]]
 // a talent: [icon, name, max, { effect: per rank }]; a spell node: the spell id.
-const PLACES = [[0, 1], [0, 2], [1, 1], [1, 2], [2, 2], [2, 1], [3, 1], [3, 2], [4, 1], [5, 1], [6, 1]];
-function buildSpec(classId, index, [name, color, listed, list]) {
+const PLACES = [[0, 1], [0, 2], [1, 1], [1, 2], [2, 2], [2, 1], [3, 1], [3, 2], [4, 1], [5, 1], [6, 1], [4, 2], [5, 2], [7, 1], [7, 2], [8, 1]];
+// Rows added below the first seven: [row5, row6, row8a, row8b, row9]. The first two fill out older rows.
+const MORE_SPECS = {
+  paladin: [
+    [['💧', 'Stone Stance', 3, { hp: 2 }], ['🗡️', 'Weighted Hammer', 3, { dmg: 4 }], ['🛡️', 'Shield Wall', 3, { armor: 5 }], ['⏱️', 'Ever Ready', 3, { cd: 4 }], ['⏳', 'Living Fortress', 1, { hp: 10, block: 6 }]],
+    [['🕯️', 'Vigil Light', 3, { dmg: 4 }], ['🎯', 'Blessed Aim', 3, { crit: 3 }], ['❤️', 'Sanctified', 3, { hp: 3 }], ['⭕', 'Hallowed Reach', 3, { radius: 0.4 }], ['🗡️', 'Dawnbringer', 1, { dmg: 18, crit: 8 }]],
+    [['🗡️', 'Honed Edge', 3, { crit: 3 }], ['💥', 'Heavy Verdict', 3, { critdmg: 10 }], ['💪', 'Righteous Might', 3, { power: 2 }], ['🔨', 'Maul', 3, { dmg: 4 }], ['🏹', 'Wrath Unbound', 1, { dmg: 15, critdmg: 25 }]],
+  ],
+  priest: [
+    [['✨', 'Bright Faith', 3, { dmg: 4 }], ['🎯', 'True Light', 3, { crit: 3 }], ['💫', 'Inner Sun', 3, { power: 2 }], ['💥', 'Searing Grace', 3, { critdmg: 10 }], ['🗡️', 'Daystar', 1, { dmg: 18, crit: 8 }]],
+    [['🗡️', 'Soft Touch', 3, { dmg: 4 }], ['❤️', 'Shared Strength', 3, { hp: 3 }], ['💥', 'Great Mercy', 3, { critdmg: 10 }], ['💫', 'Devoted', 3, { power: 2 }], ['🔨', 'Saving Grace', 1, { dmg: 18, crit: 8 }]],
+    [['🛡️', 'Bulwark of Faith', 3, { armor: 5 }], ['💫', 'Firm Belief', 3, { power: 2 }], ['❤️', 'Blessed Body', 3, { hp: 3 }], ['🔷', 'Deep Wards', 3, { dmg: 5 }], ['🏔️', 'Holy Keep', 1, { hp: 10, block: 8 }]],
+  ],
+  warrior: [
+    [['❤️', 'Battle Hardened', 3, { hp: 3 }], ['💪', 'Brute Force', 3, { power: 2 }], ['🗡️', 'Twin Fangs', 3, { dmg: 4 }], ['🎯', 'Opening Cuts', 3, { crit: 3 }], ['🔨', 'Thousand Cuts', 1, { dmg: 15, critdmg: 25 }]],
+    [['💪', 'Red Rage', 3, { power: 2 }], ['💥', 'Savage Swings', 3, { critdmg: 10 }], ['🌀', 'Gale', 3, { dmg: 4 }], ['❤️', 'Iron Blood', 3, { hp: 3 }], ['🩸', 'Crimson Tempest', 1, { dmg: 18, crit: 8 }]],
+    [['🔨', 'Shield Bash', 3, { dmg: 4 }], ['💪', 'Veteran', 3, { power: 2 }], ['⛓️', 'Tempered Plate', 3, { armor: 5 }], ['❤️', 'Stout Heart', 3, { hp: 3 }], ['🏔️', 'Mountain', 1, { hp: 10, block: 8 }]],
+  ],
+  rogue: [
+    [['💪', 'Quick Blood', 3, { power: 2 }], ['❤️', 'Hard to Kill', 3, { hp: 3 }], ['🌑', 'Night Blade', 3, { stealthdmg: 8 }], ['🎯', 'Marked Prey', 3, { crit: 3 }], ['💫', 'Eclipse', 1, { stealthdmg: 25, power: 8 }]],
+    [['🗡️', 'Coated Edge', 3, { dmg: 4 }], ['❤️', 'Immunity', 3, { hp: 3 }], ['🧪', 'Black Vial', 3, { poison: 8 }], ['💪', 'Alchemist', 3, { power: 2 }], ['☠️', 'Pandemic', 1, { poison: 20, dmg: 12 }]],
+    [['💪', 'Sure Hands', 3, { power: 2 }], ['💥', 'Deep Cuts', 3, { critdmg: 10 }], ['🗡️', 'Razor Work', 3, { dmg: 4 }], ['❤️', 'Duelist', 3, { hp: 3 }], ['⚔️', 'Dance of Blades', 1, { dmg: 18, crit: 8 }]],
+  ],
+  warlock: [
+    [['💪', 'Dark Power', 3, { power: 2 }], ['❤️', 'Soul Skin', 3, { hp: 3 }], ['🌑', 'Black Tome', 3, { dmg: 4 }], ['🎯', 'Evil Eye', 3, { crit: 3 }], ['🗡️', 'The Abyss', 1, { dmg: 18, critdmg: 20 }]],
+    [['💪', 'Cinder Heart', 3, { power: 2 }], ['❤️', 'Charred Skin', 3, { hp: 3 }], ['🔥', 'White Heat', 3, { dmg: 4 }], ['♨️', 'Smoulder', 3, { burn: 8 }], ['🌋', 'Cataclysm', 1, { dmg: 18, critdmg: 20 }]],
+    [['💪', 'Bound Strength', 3, { power: 2 }], ['👺', 'Pack Tactics', 3, { petdmg: 6 }], ['❤️', 'Fel Blood', 3, { hp: 3 }], ['👹', 'Iron Hide', 3, { pethp: 8 }], ['👑', 'Army of One', 1, { petdmg: 20, power: 8 }]],
+  ],
+  enchanter: [
+    [['❤️', 'Iron Body', 3, { hp: 3 }], ['🐒', 'Nimble Strikes', 3, { dmg: 4 }], ['💪', 'Mountain Breath', 3, { power: 2 }], ['💥', 'Thunder Staff', 3, { critdmg: 10 }], ['🗡️', 'Monkey King', 1, { dmg: 18, crit: 8 }]],
+    [['⛓️', 'Still Water', 3, { armor: 5 }], ['💪', 'Balance', 3, { power: 2 }], ['🎵', 'Deep Song', 3, { dmg: 4 }], ['❤️', 'Calm Heart', 3, { hp: 3 }], ['💫', 'Perfect Harmony', 1, { power: 8, hp: 8 }]],
+    [['❤️', 'Bound in Ink', 3, { hp: 3 }], ['🎯', 'Exact Strokes', 3, { crit: 3 }], ['🔷', 'Old Script', 3, { dmg: 4 }], ['💪', 'Sigil Lore', 3, { power: 2 }], ['🗡️', 'First Word', 1, { dmg: 18, crit: 8 }]],
+  ],
+  hunter: [
+    [['❤️', 'Trail Hardened', 3, { hp: 3 }], ['💪', 'Steady Arm', 3, { power: 2 }], ['🏹', 'Heavy Arrows', 3, { dmg: 4 }], ['💥', 'Heart Seeker', 3, { critdmg: 10 }], ['🗡️', 'One Shot', 1, { dmg: 18, crit: 8 }]],
+    [['💪', 'Hunter\'s Cunning', 3, { power: 2 }], ['🎯', 'Sprung Jaws', 3, { crit: 3 }], ['🪤', 'Barbed Iron', 3, { dmg: 4 }], ['⛓️', 'Leather Guard', 3, { armor: 5 }], ['🗡️', 'No Escape', 1, { dmg: 18, crit: 8 }]],
+    [['💪', 'Wild Strength', 3, { power: 2 }], ['🎯', 'Keen Nose', 3, { crit: 3 }], ['🌿', 'Bramble Lore', 3, { dmg: 4 }], ['❤️', 'Thick Hide', 3, { hp: 3 }], ['🗡️', 'Heart of the Wild', 1, { dmg: 15, hp: 8 }]],
+  ],
+};
+function buildSpec(classId, index, [name, color, listed, first]) {
+  const list = [...first, ...MORE_SPECS[classId][index]];
   // the spell unlocked inside a tree is helped by that tree's talents too
   const spells = [...new Set([...listed, ...list.filter(entry => typeof entry === 'string')])];
   const known = CLASSES[classId].skills.filter(sk => spells.includes(sk.id));
@@ -150,18 +189,18 @@ const CLASS_SPECS = {
 // Extra spells unlocked in the trees: [class, id, name, kind, level, cd, range, base, per rank, icon, mana, cast, description, extra]
 for (const [classId, id, name, kind, level, cd, range, base, perRank, icon, mana, cast, desc, extra] of [
   ['paladin', 'aegisguard', 'Unyielding', 'buff', 12, 40, 0, 0, 0, '🗿', 25, 0, 'Far more armor for 12s.', { dur: 12, buff: { armor: 60 } }],
-  ['paladin', 'sunburst', 'Sunburst', 'aoe', 22, 14, 0, 1.4, 0.26, '🌅', 30, 0, 'Light bursts from you and heals you.', { radius: 5, selfHeal: 1 }],
+  ['paladin', 'sunburst', 'Sunburst', 'aoe', 22, 14, 0, 1.6, 0.3, '🌅', 30, 0, 'Light bursts from you and heals you.', { radius: 5, selfHeal: 1 }],
   ['priest', 'sunspear', 'Sun Spear', 'damage', 12, 10, 12, 3, 0.55, '🔆', 30, 0, 'An instant spear of light.'],
-  ['warrior', 'twinstrike', 'Twin Strike', 'damage', 12, 5, 2.8, 2.6, 0.5, '⚔️', 16, 0, 'Both blades at once.'],
-  ['warrior', 'leapquake', 'Crimson Spin', 'aoe', 22, 16, 0, 1.6, 0.3, '🌪️', 35, 0, 'A wild spin that heals you.', { radius: 5, leech: 0.08, spin: true }],
+  ['warrior', 'twinstrike', 'Twin Strike', 'damage', 12, 5, 2.8, 3.6, 0.7, '⚔️', 16, 0, 'Both blades at once.'],
+  ['warrior', 'leapquake', 'Crimson Spin', 'aoe', 22, 16, 0, 2.4, 0.45, '🌪️', 35, 0, 'A wild spin that heals you.', { radius: 5, leech: 0.08, spin: true }],
   ['warrior', 'laststand', 'Last Stand', 'buff', 12, 45, 0, 0, 0, '🚩', 20, 0, 'Much more health and armor for 12s.', { dur: 12, buff: { hp: 30, armor: 30 } }],
-  ['rogue', 'shadowstrike', 'Shadow Strike', 'damage', 12, 8, 2.8, 2.4, 0.45, '🌘', 20, 0, 'Hits much harder from stealth.', { ambush: 2.5 }],
+  ['rogue', 'shadowstrike', 'Shadow Strike', 'damage', 12, 8, 2.8, 3.4, 0.63, '🌘', 20, 0, 'Hits much harder from stealth.', { ambush: 2.5 }],
   ['rogue', 'plague', 'Toxic Burst', 'aoe', 22, 14, 0, 0.3, 0.06, '☠️', 30, 0, 'Poisons everything around you.', { radius: 5, poison: 0.3 }],
-  ['rogue', 'flurry', 'Whirling Daggers', 'aoe', 22, 9, 0, 1.5, 0.3, '🌪️', 30, 0, 'A dance of blades.', { radius: 4, spin: true }],
+  ['rogue', 'flurry', 'Whirling Daggers', 'aoe', 22, 9, 0, 3.8, 0.76, '🌪️', 30, 0, 'A dance of blades.', { radius: 4, spin: true }],
   ['warlock', 'voidbolt', 'Void Lance', 'damage', 12, 8, 12, 2.8, 0.5, '🌌', 28, 0, 'An instant lance of shadow.'],
   ['warlock', 'conflagrate', 'Ignition', 'damage', 12, 9, 12, 3, 0.55, '☄️', 28, 0, 'An instant burst of fire.'],
   ['warlock', 'felfury', 'Fel Fury', 'buff', 12, 40, 0, 0, 0, '💢', 30, 0, 'You and your minion hit harder for 15s.', { dur: 15, buff: { power: 30 } }],
-  ['enchanter', 'skyfall', 'Skyfall Staff', 'aoe', 22, 14, 10, 1.8, 0.34, '🌩️', 35, 0, 'Your staff grows and crashes down.', { radius: 4.5, atTarget: true, freeze: 2 }],
+  ['enchanter', 'skyfall', 'Skyfall Staff', 'aoe', 22, 14, 10, 2.5, 0.48, '🌩️', 35, 0, 'Your staff grows and crashes down.', { radius: 4.5, atTarget: true, freeze: 2 }],
   ['enchanter', 'lotus', 'Lotus Circle', 'aoe', 22, 18, 0, 0.4, 0.08, '🪷', 35, 0, 'A circle that hurts foes and heals you.', { radius: 4.5, zone: 8, selfHeal: 2, color: 0xff9ad0 }],
   ['enchanter', 'runestorm', 'Rune Field', 'aoe', 22, 16, 0, 0.5, 0.1, '🔯', 35, 0, 'Runes on the ground burn for 8s.', { radius: 5, zone: 8, color: 0x6fb8e8 }],
   ['hunter', 'piercer', 'Piercing Arrow', 'damage', 12, 9, 13, 2.8, 0.5, '📌', 22, 0, 'An instant arrow that flies its full range, through everything in its way.', { pierce: true }],

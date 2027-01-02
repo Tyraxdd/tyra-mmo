@@ -9,7 +9,15 @@ const corners = (t, scale = 1) => [0, 60, 120, 180, 240, 300].map(d => ({
 }));
 
 // How far outside a hex a point is (<= 0 means inside).
-const outside = (t, x, z) => Math.max(...EDGE_NORMALS.map(n => (x - t.x) * n.x + (z - t.z) * n.z - t.apothem));
+// (a plain loop: the server asks this many thousand times a tick)
+const outside = (t, x, z) => {
+  let far = -Infinity;
+  for (let i = 0; i < EDGE_NORMALS.length; i++) {
+    const n = EDGE_NORMALS[i], d = (x - t.x) * n.x + (z - t.z) * n.z - t.apothem;
+    if (d > far) far = d;
+  }
+  return far;
+};
 const tileAt = (x, z) => tiles.find(t => outside(t, x, z) <= 0.001) || null;
 const nearestTile = (x, z) => tiles.reduce((a, b) => outside(b, x, z) < outside(a, x, z) ? b : a);
 // The closest point inside one hex.
