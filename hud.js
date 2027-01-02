@@ -320,13 +320,12 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     const c = sim.character, row = element('scrapbar', el);
     const redraw = () => { sure = false; renderBag(); };
     if (!marked) {
-      button(row, 'Scrap several', () => { marked = new Set(); selected = null; redraw(); }, !c.bag.length);
+      button(row, 'Scrap multiple', () => { marked = new Set(); selected = null; redraw(); }, !c.bag.length);
       return;
     }
     const chosen = c.bag.filter(it => marked.has(it.id));
     const worth = chosen.reduce((sum, it) => sum + sim.scrapValue(it), 0);
     const fine = chosen.filter(it => it.rarity !== 'common' || it.up).length;
-    button(row, 'All common', () => { for (const it of c.bag) if (it.rarity === 'common' && !it.up) marked.add(it.id); redraw(); });
     button(row, sure ? `Sure? ${fine} rare, epic or upgraded` : `Scrap ${chosen.length} (+${worth})`, () => {
       if (fine && !sure) { sure = true; return renderBag(); }
       marked = null; sure = false;
@@ -334,7 +333,15 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       renderBag();
     }, !chosen.length).className = 'scrapgo';
     button(row, 'Cancel', () => { marked = null; redraw(); });
-    element('dim', el).textContent = 'Click the items in your bag to tick or untick them.';
+    // a whole rarity at a press; upgraded pieces and dungeon boss pieces are only ticked by hand
+    const picks = element('filters', el);
+    element('dim', picks).textContent = 'Select all:';
+    for (const { id } of RARITIES) {
+      const all = c.bag.filter(it => it.rarity === id && !it.up && !it.boss), on = all.length > 0 && all.every(it => marked.has(it.id));
+      const b = button(picks, `${id[0].toUpperCase() + id.slice(1)} (${all.length})`, () => { for (const it of all) on ? marked.delete(it.id) : marked.add(it.id); redraw(); }, !all.length);
+      b.className = id + (on ? ' on' : '');
+    }
+    element('dim', el).textContent = 'Or click items in your bag to tick and untick them. Upgraded and dungeon boss pieces are only ticked this way.';
   }
 
   // Your stats, in a column beside the inventory. Hovering one says exactly what it does.
