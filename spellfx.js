@@ -841,10 +841,18 @@ function createSpellFx(THREE, scene, assets) {
         temp(m, 0.34, q => { m.scale.setScalar(0.2 + 0.8 * Math.sqrt(q)); m.material.opacity = 0.6 * (1 - q); });
       });
     }
-    else if (kind === 'knife') shoot(g => {
-      const blade = weapon('dagger', 0.95, g);
-      return t => { blade.rotation.x = t * 28; };
-    }, { trail: [0x8a94a2], trailSize: 0.35 }, 0.8);
+    else if (kind === 'knife') {
+      const size = hop && aim && !aim.def ? 1.4 : 1;     // on its way home to you it is bigger still
+      // no flash at the hand and no blob over you: it starts a step out, and the glow is a rim round the steel
+      const way = Math.atan2(to.x - from.x, to.z - from.z), out = { x: from.x + Math.sin(way) * 0.9, y: 1.3, z: from.z + Math.cos(way) * 0.9 };
+      fly(hop ? from : out, to, t, g => {
+      // big enough to follow: bright steel turning end over end
+      halo(0xffb52e, 1.15 * size, g);
+      const blade = weapon('dagger', 2.3 * size, g);
+      return t => { blade.rotation.x = t * 19; };
+    }, { trail: [0xffc94a, 0xffffff, 0xff8a2a], trailSize: 0.7 * size, every: 0.012, arc: hop ? 1.6 : 0.25 });
+      land(0.9);
+    }
     else if (kind === 'axe') shoot(g => {
       const axe = weapon('axe_2handed', 1.7, g);
       return t => { axe.rotation.x = t * 20; };

@@ -284,7 +284,7 @@ const BIG_SPELLS = {
   ascend: 'slam', spiritstrike: 'pounce', tempest: 'spin', skyfall: 'rise',
 };
 // Arrows loosed from a full draw fly this much faster than other shots.
-const HARD_SHOTS = { shot: 2.2, killshot: 2.2, piercer: 2.2 };
+const HARD_SHOTS = { shot: 2.2, killshot: 2.2, piercer: 2.2, knife: 0.75 };     // a knife is slower, so you can follow it
 const RANGED_RANGE = 20;   // how far everything that is shot, thrown or cast at something reaches
 // Auto attack: fighters and the hunter keep hitting their target on their own once the fight is on. Bare hands do next
 // to nothing; the rest comes from the weapon's damage alone, so it grows with your weapon and stays well behind spells.

@@ -333,15 +333,15 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       renderBag();
     }, !chosen.length).className = 'scrapgo';
     button(row, 'Cancel', () => { marked = null; redraw(); });
-    // a whole rarity at a press; upgraded pieces and dungeon boss pieces are only ticked by hand
+    // a whole rarity at a press; upgraded, elite and dungeon boss pieces are only ticked by hand
     const picks = element('filters', el);
     element('dim', picks).textContent = 'Select all:';
     for (const { id } of RARITIES) {
-      const all = c.bag.filter(it => it.rarity === id && !it.up && !it.boss), on = all.length > 0 && all.every(it => marked.has(it.id));
+      const all = c.bag.filter(it => it.rarity === id && !it.up && !it.boss && !it.elite), on = all.length > 0 && all.every(it => marked.has(it.id));
       const b = button(picks, `${id[0].toUpperCase() + id.slice(1)} (${all.length})`, () => { for (const it of all) on ? marked.delete(it.id) : marked.add(it.id); redraw(); }, !all.length);
       b.className = id + (on ? ' on' : '');
     }
-    element('dim', el).textContent = 'Or click items in your bag to tick and untick them. Upgraded and dungeon boss pieces are only ticked this way.';
+    element('dim', el).textContent = 'Or click items in your bag to tick and untick them. Upgraded, elite and dungeon boss pieces are only ticked this way.';
   }
 
   // Your stats, in a column beside the inventory. Hovering one says exactly what it does.
@@ -417,6 +417,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       if (place) b.dataset.wear = type;
       b.innerHTML = item ? `<span>${iconFor(item.slot, item)}</span>` : type ? `<span>${iconFor(type)}</span><small>${type}</small>` : '';
       if (item) tips.attach(b, () => tips.item(item));
+      if (item?.elite) element('elitetag', b).textContent = 'Elite';
       else b.title = type || 'Empty bag slot';
       if (!item) b.classList.add('empty');
       if (picking && item && marked.has(item.id)) b.classList.add('marked');
@@ -462,7 +463,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
         const b = button(row, id[0].toUpperCase() + id.slice(1), () => sim.setFilter(openFilter, id));
         b.className = id + (on ? ' on' : '');
       }
-      if (scrap) element('dim', row).textContent = 'Dungeon boss pieces are always kept.';
+      if (scrap) element('dim', row).textContent = 'Elite and dungeon boss pieces are always kept.';
     }
     element('section', el).textContent = `Bag ${c.bag.length}/${BAG_SIZE}  ·  ${c.coins} coins  ·  ${c.scrap} scrap`;
     scrapBar(el, sim);     // above the bag, clear of the item box pinned below
@@ -483,7 +484,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     if (!item) {
       info.innerHTML = '<span class="dim">Click an item to see it. Drag it, or double-click, to equip or remove.</span>';
     } else {
-      info.innerHTML = `<b class="${item.rarity}">${item.name}${item.up ? ' +' + item.up : ''}</b> <span class="dim">${item.slot}${item.armorType ? ' · ' + item.armorType + (getSim().canWear(item) ? '' : ' (too heavy for you)') : ''}</span><br>${statText(item)}<br>`;
+      info.innerHTML = `<b class="${item.rarity}">${item.name}${item.up ? ' +' + item.up : ''}</b>${item.elite ? ' <span class="elitetag">Elite</span>' : ''} <span class="dim">${item.slot}${item.armorType ? ' · ' + item.armorType + (getSim().canWear(item) ? '' : ' (too heavy for you)') : ''}</span><br>${statText(item)}<br>`;
       if (place) button(info, 'Remove', () => sim.unequip(place));
       else {
         button(info, 'Equip', () => sim.equip(item.id));

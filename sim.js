@@ -786,6 +786,7 @@ function createSim(character, world = null, group = null) {
     const tile = tileAt(m.homeX, m.homeZ);
     const item = makeItem(slot, rarity, m.level, undefined, tile && zoneGear(tile));
     if (m.champion) item.name = m.champion + "'s " + item.name.split(' ').pop();
+    if (m.elite) item.elite = true;     // tagged, and never scrapped unasked
     const spot = clampToWorld(m.x + Math.random() * 1.6 - 0.8, m.z + Math.random() * 1.6 - 0.8);
     drops.push({ id: shared.nextDropId++, owner: present.length > 1 ? team : undefined, ...spot, item, t: 300, only: c.name });
     return item;
@@ -794,8 +795,8 @@ function createSim(character, world = null, group = null) {
   const nearestDrop = () => drops.filter(d => mayTake(d) && dist(p, d) <= PICKUP_RANGE).sort((a, b) => dist(p, a) - dist(p, b))[0] || null;
 
   // Two lists of rarities you set in your inventory: what your pet leaves lying, and what is scrapped as it is picked up.
-  // A dungeon boss's own pieces are never scrapped this way.
-  const scraps = item => !item.boss && !!c.autoScrap?.includes(item.rarity);
+  // A dungeon boss's own pieces, and what an elite leaves, are never scrapped this way.
+  const scraps = item => !item.boss && !item.elite && !!c.autoScrap?.includes(item.rarity);
   const petTakes = item => !c.petSkip?.includes(item.rarity);
   function setFilter(which, rarity) {
     const key = which === 'pet' ? 'petSkip' : which === 'scrap' ? 'autoScrap' : null;
@@ -1416,7 +1417,8 @@ function createSim(character, world = null, group = null) {
     const drain = dealt => { if (share) heal(dealt * share); };
     if (sk.kind === 'damage' || sk.kind === 'aoe' || sk.kind === 'heal' || sk.kind === 'shield') p.shots = (p.shots || 0) + 1;   // for the pictures
     // fighters hit with the weapon in their hands: the pictures swing it
-    if ((sk.kind === 'damage' || sk.kind === 'aoe') && ['paladin', 'warrior', 'rogue', 'enchanter'].includes(c.classId)) {
+    if (id === 'knife') p.throws = (p.throws || 0) + 1;
+    else if ((sk.kind === 'damage' || sk.kind === 'aoe') && ['paladin', 'warrior', 'rogue', 'enchanter'].includes(c.classId)) {
       p.swings = (p.swings || 0) + 1;
       p.swingHeavy = sk.kind === 'aoe' || sk.cd > 4;
       const at = sk.kind === 'damage' && target ? target : { x: p.x + Math.sin(p.face) * 1.8, z: p.z + Math.cos(p.face) * 1.8 };
@@ -1502,12 +1504,24 @@ function createSim(character, world = null, group = null) {
       const finisher = sk.execute || 0;
       if (finisher && target.hp < target.maxHp * 0.35) dmg *= finisher;
       const far = dist(p, target), flight = sk.range <= MELEE ? 0 : far > 3 ? Math.min(0.7, far / (20 * (HARD_SHOTS[id] || 1))) : 0.1;      // a blade lands as you press
-      emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time: flight, id, aim: target });
-      incoming.push({ t: flight, land() {
-        if (target.deadT <= 0) drain(hitWith(target, dmg, id, sk, mods, p));
-        followThrough(sk, id, target, dmg, mods, drain);
-        landed(mods, { x: target.x, z: target.z }, [target]);
-      } });
+      const fire = (target, dmg, mods, wait) => {
+        emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time: wait, id, aim: target });
+        incoming.push({ t: wait, land() {
+          if (target.deadT <= 0) drain(hitWith(target, dmg, id, sk, mods, p));
+          followThrough(sk, id, target, dmg, mods, drain);
+          landed(mods, { x: target.x, z: target.z }, [target]);
+        } });
+      };
+      fire(target, dmg, mods, flight);
+      // a sub-talent that throws at more than one: each extra one bounces and returns on its own account
+      if (mods.throws) {
+        const others = within(target, 9).filter(m => m !== target && dist(p, m) - m.def.size * 0.5 <= sk.range && sight(p, m))
+          .sort((a, b) => dist(target, a) - dist(target, b)).slice(0, mods.throws);
+        for (const other of others) {
+          const own = { ...mods, ctx: subKit(kit, { ...cast0, target: other, spot: { x: other.x, z: other.z } }) };
+          fire(other, dmg * mods.throwShare, own, Math.min(0.7, Math.max(0.1, dist(p, other) / (20 * (HARD_SHOTS[id] || 1)))));
+        }
+      }
     } else if (sk.orb) {
       const far = dist(p, target) || 1;
       orbs.push({ x: p.x, z: p.z, dx: (target.x - p.x) / far, dz: (target.z - p.z) / far, flying: sk.range + 1,

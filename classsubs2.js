@@ -318,6 +318,7 @@
       pinned('pinning', 'Pinning Knife', 'Roots the target for 2s.'),
       S('venom', 'Venom Tip', 'Poisons for 10% of your power each second for 8s, 20% from behind.', { hit: (x, m) => x.poison(m, x.power * (behind(x, m) ? 0.4 : 0.2)) }),
       interrupt('distract', 'Distracting Throw', "Delays the target's next attack by 3s.", 3),
+      S('triple', 'Triple Throw', 'Throws daggers at up to 3 enemies: your target and the 2 nearest within 9m of it. The extra two do 70% damage. Each bounces and returns by itself.', {}, { throws: 2, throwShare: 0.7 }),
     ],
     shadowstep: [
       S('ambush', 'Shadow Ambush', 'Deals 120% of your power within 4m where you arrive.', { cast: x => x.burst(x.p, 4, x.power * 1.2) }),

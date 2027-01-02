@@ -128,6 +128,7 @@ function createTooltips(getSim) {
   function item(it) {
     const sim = getSim(), worn = sim.character.equip;
     let html = `<b class="${it.rarity}">${it.name}${it.up ? ' +' + it.up : ''}</b>` + line(`Level ${it.level} ${it.rarity} ${it.slot}${it.armorType ? ' · ' + it.armorType : ''}`, 'dim');
+    if (it.elite) html += '<div><span class="elitetag">Elite</span> <span class="dim">never auto scrapped</span></div>';
     for (const text of statLines(it)) html += line(text);
     if (it.skill) html += line(`+${it.skill.n} to ${it.skill.name}`, 'next');
     if (it.from) html += line(`Found in ${it.from}`, 'dim');

@@ -809,6 +809,28 @@ function createPeople(THREE, scene, assets, kit) {
     }
   }
 
+  // The throwing arm: drawn back behind the ear, whipped forward, then carried down across the body, with the
+  // chest turning behind it. k runs from 0 to 1.
+  function poseThrow(d, k) {
+    const soft = x => { const y = Math.max(0, Math.min(1, x)); return y * y * (3 - 2 * y); };
+    // [when, hand from between the shoulders (side, up, forward), the way the fingers point, chest turn]
+    const KEYS = [[0, [-0.3, -0.35, 0.1], [0, -0.3, 1], 0], [0.2, [-0.34, 0.3, -0.28], [0, 1, -0.4], -0.55],
+      [0.42, [-0.16, 0.14, 0.6], [0, 0.1, 1], 0.4], [0.68, [0.12, -0.3, 0.36], [0.4, -0.8, 0.5], 0.5], [1, [-0.28, -0.4, 0.1], [0, -0.6, 1], 0]];
+    const i = Math.max(1, KEYS.findIndex(key => key[0] >= k)), a = KEYS[i - 1], b = KEYS[i], t = soft((k - a[0]) / (b[0] - a[0]));
+    const mix = n => a[n].map((v, j) => v + (b[n][j] - v) * t), weight = soft(k / 0.1) * soft((1 - k) / 0.28);
+    d.rig.updateMatrixWorld(true);
+    const twist = (a[3] + (b[3] - a[3]) * t) * weight * d.left / (d.spine.length || 1);
+    for (const bone of d.spine) {
+      d.undo.push([bone, bone.quaternion.clone()]);
+      const turned = new THREE.Quaternion().setFromAxisAngle(v3(0, 1, 0), twist).multiply(worldTurn(bone));
+      bone.quaternion.copy(worldTurn(bone.parent).invert().multiply(turned));
+      bone.updateMatrixWorld(true);
+    }
+    const turn = worldTurn(d.rig), size = d.rig.getWorldScale(v3()).x, dir = ([side, up, fwd]) => v3(side * d.left, up, fwd).applyQuaternion(turn);
+    const centre = d.limbs.l.upper.getWorldPosition(v3()).add(d.limbs.r.upper.getWorldPosition(v3())).multiplyScalar(0.5);
+    reachArm(d, 'r', centre.addScaledVector(dir(mix(1)), size), dir([-0.2, 0, 1]), dir(mix(2)), weight, v3(-d.left * 1.3, -0.3, -0.4));
+  }
+
   function stringBow(d, casting) {
     const { holder, string, arrow } = d.bow, act = d.drawing || 0;
     const turn = worldTurn(d.rig);
@@ -1099,7 +1121,7 @@ function createPeople(THREE, scene, assets, kit) {
 
   // ---- moving ----
   const eased = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
-  const SWING = 0.55, LOOSE = 0.56;
+  const SWING = 0.55, LOOSE = 0.56, THROW = 0.55;
   const soft = k => { const x = Math.max(0, Math.min(1, k)); return x * x * (3 - 2 * x); };
   // `who` is the player being drawn, when there is one: their swings and shots are counted there.
   function animate(hero, time, moving, casting, who) {
@@ -1135,6 +1157,11 @@ function createPeople(THREE, scene, assets, kit) {
     if (d.style && who && who.shots !== d.shots) {
       if (d.shots !== undefined) d.one = { act: d.acts.loose, time: 0, length: LOOSE, from: 0, to: 1 };
       d.shots = who.shots;
+    }
+    // a knife thrown overarm
+    if (who && who.throws !== d.throws) {
+      if (d.throws !== undefined || who.throws === 1) { d.throwing = 0; d.one = null; }
+      d.throws = who.throws;
     }
     // a great spell going off takes the place of the ordinary swing or throw
     const held = casting && who?.casting ? BIG_SPELLS[who.casting.id] : null;
@@ -1200,6 +1227,10 @@ function createPeople(THREE, scene, assets, kit) {
       poseBig(d, time, pose, (wasCast ? 1 : soft(since / 0.08)) * (1 - soft((k - 0.6) / 0.4)), 1, since, wasCast);
     } else if (d.brace > 0.01 && d.stance) poseBig(d, time, d.stance, d.brace, d.wind, null);
     else poseArms(d, time, casting);
+    if (d.throwing !== undefined) {
+      d.throwing += dt / THROW;
+      if (d.throwing >= 1) d.throwing = undefined; else poseThrow(d, d.throwing);
+    }
     if (d.charge) {
       d.charge.visible = d.cast > 0.05;
       if (d.charge.visible) {
