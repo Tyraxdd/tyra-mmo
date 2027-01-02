@@ -160,6 +160,7 @@ function createSky(THREE, scene) {
       uniforms.outdoors.value = tile.dungeon ? 0 : 1;
       uniforms.time.value = time;
       dome.position.copy(camera.position);
+      dome.scale.setScalar(Math.min(1, camera.far * 0.9 / 300));   // a short view must not cut the sky off
       dome.visible = true;
       // the shafts keep their places in the world, moving on only once you have left them behind
       shafts.visible = !tile.dungeon;

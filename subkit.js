@@ -9,7 +9,10 @@ const MARK_TIMERS = ['sunderT', 'condemnT', 'noHealT', 'blindT', 'sluggishT', 'c
 function subKit(d, cast) {
   const { p, me, c, id, sk } = cast.of;
   const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  // every area asked for goes as far further as your talents reach (anything under 1m only picks out one enemy)
+  const wide = r => r >= 1 ? r + d.reach() : r;
   const x = {
+    wide,
     d: {}, me, p, c, id, sk, last: false, crit: false, over: 0,
     // the enemy this cast was aimed at, whatever you have picked since
     foe: cast.target && !cast.target.spot ? cast.target : null,
@@ -23,10 +26,11 @@ function subKit(d, cast) {
     chance: pct => Math.random() * 100 < pct,
 
     // ---- enemies ----
-    foes: (at, r) => d.within(at, r),
-    others: (at, r, n) => d.within(at, r).filter(m => m !== at && gap(m, at) > 0.05).sort((a, b) => gap(a, at) - gap(b, at)).slice(0, n),
+    foes: (at, r) => d.within(at, wide(r)),
+    others: (at, r, n) => d.within(at, wide(r)).filter(m => m !== at && gap(m, at) > 0.05).sort((a, b) => gap(a, at) - gap(b, at)).slice(0, n),
     line(a, b, width) {
       const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, mid = { x: a.x + dx / 2, z: a.z + dz / 2 };
+      width = wide(width);
       return d.within(mid, len / 2 + width).filter(m => {
         const along = ((m.x - a.x) * dx + (m.z - a.z) * dz) / len, off = Math.abs((m.x - a.x) * dz - (m.z - a.z) * dx) / len;
         return along > -0.5 && along < len + 0.5 && off <= width + m.def.size * 0.5;
@@ -58,6 +62,7 @@ function subKit(d, cast) {
     },
     burn(m, total, secs) {
       if (m.deadT > 0) return;
+      if (c.classId === 'wizard') secs = IGNITE_SECS;
       const left = m.burnT > 0 ? m.burnDps * m.burnT : 0;
       if (!(m.burnT > 0)) m.burnTick = 1;
       m.burnT = secs; m.burnBy = me; m.burnDps = (left + total) / secs;
@@ -97,15 +102,15 @@ function subKit(d, cast) {
     // ---- things that happen later, or stay on the ground ----
     later: (t, fn) => d.later(t, fn),
     during(secs, fn, every = 0.5) { for (let t = every; t <= secs + 0.01; t += every) d.later(t, fn); },
-    ring: (at, r) => d.emit('land', { x: at.x, z: at.z, radius: r, id }),
+    ring: (at, r) => d.emit('land', { x: at.x, z: at.z, radius: wide(r), id }),
     burst(at, r, amount, each) {
-      d.emit('land', { x: at.x, z: at.z, radius: r, id });
-      const hits = d.within(at, r);
+      d.emit('land', { x: at.x, z: at.z, radius: wide(r), id });
+      const hits = d.within(at, wide(r));
       for (const m of hits) { x.dmg(m, amount); if (m.deadT <= 0) each?.(m); }
       return hits;
     },
     // ground with a `tag` takes the place of the last one with it
-    patch: (at, r, secs, every, tick, tag) => d.patch({ x: at.x, z: at.z }, r, secs, every, tick, id, tag),
+    patch: (at, r, secs, every, tick, tag) => d.patch({ x: at.x, z: at.z }, wide(r), secs, every, tick, id, tag),
     // like during, but starting it again ends the one before, so it never piles up
     only(tag, secs, fn, every) {
       const token = {}, running = (p.running ||= {});
@@ -120,7 +125,7 @@ function subKit(d, cast) {
       while (lines.length > most) lines.shift();
       x.during(secs, () => {
         if (!lines.includes(token)) return;
-        for (let i = 0; i <= n; i++) d.emit('land', { x: from.x + (to.x - from.x) * i / n, z: from.z + (to.z - from.z) * i / n, radius: width, id, faint: true });
+        for (let i = 0; i <= n; i++) d.emit('land', { x: from.x + (to.x - from.x) * i / n, z: from.z + (to.z - from.z) * i / n, radius: wide(width), id, faint: true });
         for (const m of x.line(from, to, width)) x.dmg(m, amount * 0.5);
       });
     },

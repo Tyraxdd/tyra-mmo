@@ -2,11 +2,13 @@
 'use strict';
 
 const SETTINGS_KEY = 'emberfall-settings-v1';
+// A preset sets all of these; Options > Graphics can then change any one of them (`settings.gfx`, except `fog`).
 const QUALITY = {
-  low:    { scale: 0.7, shadows: 0,    decor: 0,   fog: [65, 110] },
-  medium: { scale: 1.4, shadows: 2048, decor: 0.75, fog: [78, 135] },
-  high:   { scale: 2,   shadows: 4096, decor: 1,    fog: [90, 170] },
+  low:    { scale: 0.7, shadows: 0,    decor: 0,    fog: [65, 110], view: 0.75, bloom: false, creatureShadows: true, effects: 0.5 },
+  medium: { scale: 1.4, shadows: 2048, decor: 0.75, fog: [78, 135], view: 1,    bloom: true,  creatureShadows: true, effects: 1 },
+  high:   { scale: 2,   shadows: 4096, decor: 1,    fog: [90, 170], view: 1,    bloom: true,  creatureShadows: true, effects: 1 },
 };
+const graphics = settings => ({ ...QUALITY[settings.quality], ...settings.gfx });
 
 function load(key, fallback, valid) {
   try {
@@ -166,23 +168,31 @@ function keepShaders(THREE) {
     });
   }
   // ---- graphics quality ----
+  let gfx, applied = '';      // what the screen is drawn with now
   function applyQuality() {
-    const q = QUALITY[settings.quality];
-    renderer.setPixelRatio(q.scale >= 2 ? Math.min(Math.max(devicePixelRatio, 1.75), 2) : q.scale);
+    store(SETTINGS_KEY, settings);
+    fpsTag.hidden = settings.fpsShown === false;
+    gfx = graphics(settings);
+    // every changed setting comes through here (a volume slider too): the costly part only when the picture changes
+    const key = JSON.stringify(gfx);
+    if (key === applied) return;
+    applied = key;
+    renderer.setPixelRatio(gfx.scale >= 2 ? Math.min(Math.max(devicePixelRatio, 1.75), 2) : gfx.scale);
     renderer.setSize(innerWidth, innerHeight);
-    renderer.shadowMap.enabled = q.shadows > 0;
-    sun.castShadow = q.shadows > 0;
-    if (q.shadows) {
-      sun.shadow.mapSize.set(q.shadows, q.shadows);
+    renderer.shadowMap.enabled = gfx.shadows > 0;
+    sun.castShadow = gfx.shadows > 0;
+    if (gfx.shadows) {
+      sun.shadow.mapSize.set(gfx.shadows, gfx.shadows);
       sun.shadow.map?.dispose();
       sun.shadow.map = null;
     }
     scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; });
-    art.setDetail(q.decor);
-    scene.fog.near = q.fog[0];
-    scene.fog.far = q.fog[1];
-    store(SETTINGS_KEY, settings);
+    art.setDetail(gfx.decor);
+    spellFx.thin(gfx.effects);
+    otherFx.thin(gfx.effects);
   }
+  // frames drawn each second, small in the corner
+  const fpsTag = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'fps' }));
   applyQuality();
 
   // ---- nameplates, loot, floating text, effects ----
@@ -1525,7 +1535,7 @@ function keepShaders(THREE) {
     if (found) return sim.setTarget(sim.monsters[found.userData.monsterId]);
     if (grabbing) return;      // otherwise that click only takes the mouse
     if (npc && dist(sim.player, npc) <= INTERACT_RANGE) sim.interact(npc);
-    else sim.setTarget(null);
+    else { hunted = null; sim.setTarget(null); }
   });
   // ---- aiming area spells, top down ----
   // The spell's circle follows the mouse; a click casts it there. Esc, a right click or the same key puts it away.
@@ -1584,6 +1594,27 @@ function keepShaders(THREE) {
     p.face = Math.atan2(m.x - p.x, m.z - p.z);
     return { x: Math.sin(p.face), z: Math.cos(p.face) };
   }
+  // ---- on to the next of the pack (an option) ----
+  // Your target dies: the nearest one still standing in its group is picked for you.
+  let hunted = null, huntedPack, lost = 0;
+  const packOf = m => m.lead ?? (sim.monsters.some(o => o.lead === m.id) ? m.id : m.pack ?? m.crew);
+  function nextOfPack(dt) {
+    const p = sim.player, m = p.target;
+    if (p.deadT > 0 || p.travel) { hunted = null; return; }
+    if (m && !(m.deadT > 0)) {
+      if (m !== hunted) { hunted = m; huntedPack = packOf(m); }
+      lost = 0; return;
+    }
+    if (!hunted) return;
+    // online the target can drop a moment before the death is drawn here, so wait for it
+    if (!(hunted.deadT > 0)) { if ((lost += dt) > 1.5) hunted = null; return; }
+    const dead = hunted, far = o => Math.hypot(o.x - p.x, o.z - p.z);
+    hunted = null;
+    if (!settings.packTarget || huntedPack === undefined) return;
+    const next = sim.monsters.filter(o => o !== dead && !(o.deadT > 0) && !o.returning && far(o) < RANGED_RANGE + 10 && packOf(o) === huntedPack && sim.sees(o))
+      .sort((a, b) => far(a) - far(b))[0];
+    if (next) sim.setTarget(next);
+  }
   function syncAim() {
     const id = aiming !== null && sim ? sim.character.bar[aiming] : null;
     if (aiming !== null && (!id || behind() || watch.on || sim.player.deadT > 0 || sim.player.travel || hud.openPanel())) stopAiming();
@@ -1633,7 +1664,7 @@ function keepShaders(THREE) {
     else if (k === 'escape') {
       if (aiming !== null) stopAiming();
       else if (hud.openPanel()) hud.closeAll();
-      else if (sim.player.target) sim.setTarget(null);
+      else if (sim.player.target) { hunted = null; sim.setTarget(null); }
       else if (!e.repeat && !sim.player.travel && $('loading').hidden) hud.toggle('gamemenu');      // never on the way between zones
     } else if (k === 'tab') { e.preventDefault(); sim.nextTarget(); }
     else keys.add(k);
@@ -1987,16 +2018,20 @@ function keepShaders(THREE) {
   // ---- loop ----
   let last = performance.now(), time = 0, prev = { x: 0, z: 0 }, frameTime = 0.016;
   const eye = { x: 0, z: 0 };            // where the camera is looking: it follows you with a little give
-  // frames drawn each second, small in the corner
-  const fpsTag = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'fps' }));
-  let frames = 0, fpsSince = performance.now();
+  let frames = 0, fpsSince = performance.now(), due = 0;
   function frame(now) {
+    requestAnimationFrame(frame);
+    // under a frame limit, the screen's extra refreshes are let pass
+    if (settings.fpsLimit) {
+      const step = 1000 / settings.fpsLimit;
+      if (now < due - 1) return;
+      due = Math.max(due, now - step) + step;
+    }
     // never negative: after a long build the first frame is stamped earlier than the clock, and time ran backwards
     const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
     last = now;
     time += dt;
     frameTime = dt;
-    requestAnimationFrame(frame);
     syncMouse();
 
     let focus = { x: 0, z: 2 };
@@ -2006,6 +2041,7 @@ function keepShaders(THREE) {
     } else if (sim) {
       const p = sim.player;
       let dir = direction(dt);
+      nextOfPack(dt);
       if (chase) dir = approach(dir, dt);
       sim.setDir(dir);
       // turning on the spot turns you with the camera
@@ -2064,16 +2100,18 @@ function keepShaders(THREE) {
     if (sim && !art.picture()) art.snapshot(renderer);     // the minimap's view of this area, taken once
     if (sim && !watch.on) sound.frame(sim, dt, TILES.find(t => t.id === sim.area()) || {});
     else sound.place('birds');
-    const third = behind(), lens = third ? 55 : 38, quality = QUALITY[settings.quality];
-    if (camera.fov !== lens) { camera.fov = lens; camera.updateProjectionMatrix(); }
+    // a shorter view brings the haze in behind you and stops drawing what it hides
+    const third = behind(), lens = third ? 55 : 38, reach = gfx.fog[1] * gfx.view;
+    const far = third && gfx.view < 1 ? Math.ceil(reach * 1.15) + 5 : 600;
+    if (camera.fov !== lens || camera.far !== far) { camera.fov = lens; camera.far = far; camera.updateProjectionMatrix(); }
     if (third) {
       const haze = sky.show(camera, TILES.find(t => t.id === art.area()) || {}, time);
       scene.fog.color.setHex(haze); scene.background.setHex(haze);
-      scene.fog.near = quality.fog[1] * 0.14; scene.fog.far = quality.fog[1] * 1.15;
+      scene.fog.near = reach * 0.14; scene.fog.far = reach * 1.15;
     } else {
       sky.hide();
       scene.fog.color.setHex(0xbfe6e0); scene.background.setHex(0xbfe6e0);
-      [scene.fog.near, scene.fog.far] = quality.fog;
+      [scene.fog.near, scene.fog.far] = gfx.fog;
     }
     camera.updateMatrixWorld();
     // shadows are kept for the ground you are looking at
@@ -2109,7 +2147,7 @@ function keepShaders(THREE) {
         if (down) { art.dyingMonster(v, time); return; }
         v.position.set(m.x, 0, m.z);
         // only those near you throw shadows: each shadow is the creature drawn a second time
-        const distant = !m.def.boss && !m.champion && Math.hypot(m.x - focus.x, m.z - focus.z) > 22;
+        const distant = !gfx.creatureShadows || (!m.def.boss && !m.champion && Math.hypot(m.x - focus.x, m.z - focus.z) > 22);
         if (v.userData.distant !== distant) {
           v.userData.distant = distant;
           v.traverse(o => { if (o.isMesh) o.castShadow = (o.userData.casts ??= o.castShadow) && !distant; });
@@ -2184,7 +2222,7 @@ function keepShaders(THREE) {
     fadeOthers();
     if (performance.now() - shadowsDrawn > 15) { renderer.shadowMap.needsUpdate = true; shadowsDrawn = performance.now(); }
     renderer.render(scene, camera);
-    if (settings.quality !== 'low') glow();
+    if (gfx.bloom) glow();
     frames++;
     const span = performance.now() - fpsSince;
     if (span >= 500) { fpsTag.textContent = Math.round(frames * 1000 / span) + ' fps'; frames = 0; fpsSince = performance.now(); }

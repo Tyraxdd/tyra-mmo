@@ -461,7 +461,7 @@ function shareEvents(outbox) {
   }
 }
 
-const HIDDEN_MONSTER = new Set(['type', 'level', 'area', 'fullHp', 'champion', 'zone', 'pack', 'boss', 'summon', 'ranged', 'event', 'tough', 'dmg', 'elite']);
+const HIDDEN_MONSTER = new Set(['type', 'level', 'area', 'fullHp', 'champion', 'zone', 'pack', 'boss', 'summon', 'ranged', 'event', 'tough', 'dmg', 'elite', 'crew']);
 function monstersFor(client) {
   const { sim, seen } = client, p = sim.player, here = sim.area(), changed = [], gone = [];
   for (const m of sim.monsters) {

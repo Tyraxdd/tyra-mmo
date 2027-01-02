@@ -386,6 +386,29 @@ function createArt(THREE, scene, assets) {
     return g;
   }
   // `pet` is the minion in the rules. The demon walks or runs to match its pace; the imp flies, tipping forward as it goes.
+  // The big demons' tails are swung here, on top of whatever the body is doing: a slow curl standing, quicker on the
+  // move, and a lash with each blow.
+  function swayTail(view, time, me) {
+    if (!me.tail) {
+      me.tail = [];
+      view.traverse(o => { if (o.isBone && /^Tail\d/.test(o.name)) me.tail.push({ bone: o, rest: o.quaternion.clone() }); });
+    }
+    if (!me.tail.length) return;
+    const dt = Math.max(0, Math.min(0.1, time - (me.tailAt ?? time)));
+    me.tailAt = time;
+    // the beat is counted up rather than taken from the clock, so a change of pace never makes the tail jump
+    me.beat = (me.beat || 0) + dt * (me.model.moving ? 7 : 2);
+    const wide = (me.model.moving ? 0.2 : 0.16) + (me.punch || 0) * 0.3;
+    me.wide = (me.wide ?? wide) + (wide - (me.wide ?? wide)) * Math.min(1, dt * 8);
+    const turn = new THREE.Quaternion(), axis = new THREE.Vector3();
+    me.tail.forEach(({ bone, rest }, i) => {
+      bone.quaternion.copy(rest);
+      bone.parent.updateWorldMatrix(true, false);
+      bone.parent.getWorldQuaternion(turn).invert();
+      axis.set(0, 1, 0).applyQuaternion(turn);
+      bone.quaternion.premultiply(turn.setFromAxisAngle(axis, Math.sin(me.beat - i * 0.8) * me.wide * (0.6 + i * 0.25)));
+    });
+  }
   function animatePet(view, time, pet) {
     const me = view.userData, d = me.model, body = view.children[0], at = view.position;
     const dt = Math.min(0.1, Math.max(0, time - (me.at ?? time)));
@@ -419,6 +442,7 @@ function createArt(THREE, scene, assets) {
     view.rotation.order = 'YXZ';
     view.rotation.x += (Math.min(flies ? 0.32 : 0.1, me.speed * (flies ? 0.05 : 0.014)) - view.rotation.x) * Math.min(1, dt * 7);
     creatures.animate(view, time, !!pet?.fighting, pet, true);
+    swayTail(view, time, me);
   }
 
   // ---- creatures ----

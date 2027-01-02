@@ -558,6 +558,8 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       onOff('Screen shake', settings.shake !== false, on => { settings.shake = on; });
       onOff('Run into range to cast', !!settings.approach, on => { settings.approach = on; });
       element('dim', el).textContent = 'Casting at a target that is too far runs you there first. Moving yourself stops it.';
+      onOff('Target the next of the pack on a kill', !!settings.packTarget, on => { settings.packTarget = on; });
+      element('dim', el).textContent = 'When your target dies, the nearest of its group is targeted.';
       if (!ONLINE) {
         section('Testing');
         button(el, 'Gain 5 levels', () => getSim().testLevels(5));
@@ -575,9 +577,30 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       element('dim', el).textContent = 'Drag any window or part of the screen to move it (hold Alt for the cursor). Each character remembers its own.';
       button(el, 'Put everything back where it was', () => movable.reset());
     } else if (page === 'graphics') {
+      const look = graphics(settings), note = text => { element('dim', el).textContent = text; };
+      const own = key => value => { settings.gfx = { ...settings.gfx, [key]: value }; };
+      const option = (name, key, list, help) => { section(name); choices(list, look[key], own(key)); note(help); };
       section('Quality');
-      choices(['low', 'medium', 'high'].map(q => [q, q[0].toUpperCase() + q.slice(1)]), settings.quality, q => { settings.quality = q; });
-      element('dim', el).textContent = 'Low turns off shadows and small scenery and renders at a lower resolution.';
+      choices(['low', 'medium', 'high'].map(q => [q, q[0].toUpperCase() + q.slice(1)]), settings.quality, q => { settings.quality = q; delete settings.gfx; });
+      note('Sets everything below at once. If the game stutters, start with Low.');
+      option('Resolution', 'scale', [[0.5, '50%'], [0.7, '70%'], [1, '100%'], [1.4, '140%'], [2, 'Sharpest']],
+        'How finely the picture is drawn. Lower is blurrier and much faster; menus stay sharp.');
+      option('Shadows', 'shadows', [[0, 'Off'], [1024, 'Low'], [2048, 'Medium'], [4096, 'High']],
+        'Sharpness of the sun\'s shadows. Off is a big gain.');
+      onOff('Creature shadows', look.creatureShadows, own('creatureShadows'));
+      note('Off keeps the shadows of the land but not of monsters. Helps in large packs.');
+      option('Scenery detail', 'decor', [[0, 'Least'], [0.35, 'Some'], [0.75, 'Most'], [1, 'All']],
+        'Grass, flowers, small plants and drifting specks.');
+      option('View distance', 'view', [[0.6, 'Short'], [0.75, 'Medium'], [1, 'Far']],
+        'How far you see before the haze. Nearer draws less. Only for the view from behind you.');
+      option('Spell effects', 'effects', [[0.25, 'Fewest'], [0.5, 'Fewer'], [1, 'All']],
+        'Sparks, petals and flames thrown by spells. Boss warnings are never changed.');
+      onOff('Glow', look.bloom, own('bloom'));
+      note('The soft light round bright things. Off helps older graphics cards.');
+      section('Frame rate');
+      choices([[0, 'No limit'], [30, '30'], [60, '60'], [120, '120']], settings.fpsLimit || 0, n => { settings.fpsLimit = n; });
+      note('Frames a second at most. A limit keeps a laptop cooler and can make the pace steadier.');
+      onOff('FPS counter', settings.fpsShown !== false, on => { settings.fpsShown = on; });
     } else if (page === 'sound') {
       section('Volume');
       percent('Effects', 'sound', 0.6);

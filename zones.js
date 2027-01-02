@@ -83,6 +83,8 @@ ZONE_NAMES.forEach((name, n) => {
   });
   // every few of the other packs has a veteran in it (not in the very first woods)
   if (n) grouped.filter(crew => !crew[0][4]?.pack).forEach((crew, i) => { if (i % KEEN.every === 1) crew[0][4] = { ...crew[0][4], keen: true }; });
+  // which of these stand together, for moving your target along a pack (not `pack`: that one fights as one)
+  grouped.forEach((crew, i) => crew.forEach(s => { s[4] = { ...s[4], crew: tile.id + '-' + i }; }));
   // one of the last kind, well into the north, is the zone's champion
   const leaders = mine.filter(s => s[0] === types[2] && !s[4]?.pack && !s[4]?.keen), chosen = leaders[(leaders.length / 2) | 0];
   if (chosen) chosen[4] = { ...chosen[4], champion: ZONE_MOBS[n][3] };

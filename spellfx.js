@@ -363,7 +363,8 @@ function createSpellFx(THREE, scene, assets, limit) {
   const jolt = amount => { shake = Math.min(0.7, Math.max(shake, amount)); };
 
   // bits thrown out with gravity: motes of light, except crystal splinters and clods of earth
-  const room = () => !limit ? 1 : live.length < limit.busy ? 1 : live.length < limit.full ? 0.35 : 0;
+  let amount = 1;        // the graphics setting: how many of the loose bits are thrown
+  const room = () => amount * (!limit ? 1 : live.length < limit.busy ? 1 : live.length < limit.full ? 0.35 : 0);
   function burst(x, y, z, color, { count = 14, speed = 6, size = 0.14, life = 0.5, gravity = 16, up = 4, glow = false, geo = 'drop' } = {}) {
     const solidBit = EARTH.includes(color), crystal = !glow && geo === 'shard';
     count = Math.ceil(count * room());
@@ -635,6 +636,7 @@ function createSpellFx(THREE, scene, assets, limit) {
 
   // tongues of flame that leap up and gutter out
   function tongues(x, z, radius, count, size = 1) {
+    count = Math.ceil(count * amount);
     for (let i = 0; i < count; i++) {
       const a = rand(0, TAU), r = Math.sqrt(Math.random()) * radius;
       puff(x + Math.cos(a) * r, 0.5 * size, z + Math.sin(a) * r, i % 3 ? 0xff6a10 : 0xffe27a, rand(0.9, 1.5) * size, rand(0.35, 0.7),
@@ -1271,5 +1273,5 @@ function createSpellFx(THREE, scene, assets, limit) {
 
   // nothing new is started for others once their share is used up
   const spare = make => !limit ? make : (...args) => { if (!limit.off?.() && live.length < limit.full) return make(...args); };
-  return { bolt: spare(bolt), land: spare(land), tick: spare(tick), cast: spare(cast), zone, charge: spare(charge), swipe: spare(swipe), update, impact: spare(impact), halo, levelUp: spare(levelUp), textures: { soft, splat, swirl, wisps, star, shock, pick }, shapes: GEO, get shake() { return shake; } };
+  return { bolt: spare(bolt), land: spare(land), tick: spare(tick), cast: spare(cast), zone, charge: spare(charge), swipe: spare(swipe), update, impact: spare(impact), halo, levelUp: spare(levelUp), thin: k => { amount = k; }, textures: { soft, splat, swirl, wisps, star, shock, pick }, shapes: GEO, get shake() { return shake; } };
 }

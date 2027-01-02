@@ -37,6 +37,8 @@ for (let level = 50; level < MAX_LEVEL; level++) XP_TABLE.push(8000 + 785 * (lev
 // From level 30 the area spells are in and hunting goes far faster, so those levels ask for 40% more (2027-01-01).
 const SLOW_FROM = 30, SLOW_BY = 1.4;
 const XP_RATE = 0.85;     // share of all experience earned that you get
+const IGNITE_SECS = 10;   // every burn the wizard starts runs this long; a new one adds to what is left
+const FAR_GAP = 20;       // monsters this many levels above or below you are poor experience (see reward in sim.js)
 const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1));
 
 // kind: damage | aoe | heal | groupheal | taunt | shield

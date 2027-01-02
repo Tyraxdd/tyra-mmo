@@ -154,10 +154,10 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
     ],
     bolt: [
       S('breath', "Dragon's Breath", 'A line of fire to the target deals 40% of your power each second for 4s. Up to 3 lines burn at once.', { land: (x, at) => x.trail(x.p, at, 1.2, 4, x.power * 0.4, 3) }),
-      S('starter', 'Firestarter', 'Crits set enemies within 4.5m on fire for 50% damage over 4s.', { hit: (x, m, done, was) => { if (x.crit) for (const o of x.foes(m, 4.5)) x.burn(o, x.blow * 0.5, 4); } }),
+      S('starter', 'Firestarter', 'Crits set enemies within 4.5m on fire for 50% damage over 10s.', { hit: (x, m, done, was) => { if (x.crit) for (const o of x.foes(m, 4.5)) x.burn(o, x.blow * 0.5, 4); } }),
       S('molten', 'Molten Impact', '40% more damage to champions, bosses, special foes and shelled or shielded enemies.', { bonus: (x, m) => big(m) || m.shell > 0 ? 0.4 : 0 }),
-      S('ignition', 'Ignition Point', 'Burns for 40% over 4s. A target already burning also explodes: 40% within 3.5m.', { hit: (x, m, done, was) => { if (was.burnt) x.burst(m, 3.5, x.blow * 0.4); x.burn(m, x.blow * 0.4, 4); } }),
-      S('phoenix', 'Phoenix Flame', 'Killing a burning enemy restores 12% mana. Survivors burn for 15% over 4s.', { hit: (x, m, done, was) => { if (m.hp <= 0 && was.burnt) x.mana(12); else if (m.hp > 0) x.burn(m, x.blow * 0.15, 4); } }),
+      S('ignition', 'Ignition Point', 'Burns for 40% over 10s. A target already burning also explodes: 40% within 3.5m.', { hit: (x, m, done, was) => { if (was.burnt) x.burst(m, 3.5, x.blow * 0.4); x.burn(m, x.blow * 0.4, 4); } }),
+      S('phoenix', 'Phoenix Flame', 'Killing a burning enemy restores 12% mana. Survivors burn for 15% over 10s.', { hit: (x, m, done, was) => { if (m.hp <= 0 && was.burnt) x.mana(12); else if (m.hp > 0) x.burn(m, x.blow * 0.15, 4); } }),
     ],
     lance: [
       S('piercing', 'Piercing Sun', 'Passes through. 20% more damage for each enemy already passed.', { bonus: x => (x.d.passed || 0) * 0.2, hit: x => { x.d.passed = (x.d.passed || 0) + 1; } }, { pierce: true }),
@@ -171,7 +171,7 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('backdraft', 'Backdraft', 'Shoves enemies within 3m of the target back 4m.', { land: (x, at) => { for (const m of x.foes(at, 3)) x.shove(m, x.p, m, 4); } }),
       S('cauterise', 'Cauterise', 'Hitting a burning enemy heals you 8% of your health.', { hit: (x, m, done, was) => { if (was.burnt) x.heal(x.me, x.maxHp * 0.08); } }),
       S('infernal', 'Infernal Speed', 'A critical hit cuts its remaining wait by 75%.', { hit: x => { if (x.crit) x.refund(0.25); } }),
-      S('wild', 'Wild Combustion', 'Burns for 40% over 4s. 33% chance to burn others within 6m for 50%.', { hit: (x, m) => { x.burn(m, x.blow * 0.4, 4); if (x.chance(33)) for (const o of x.foes(m, 6)) if (o !== m) x.burn(o, x.blow * 0.5, 4); } }),
+      S('wild', 'Wild Combustion', 'Burns for 40% over 10s, and bursts: others within 6m burn for 50%.', { hit: (x, m) => { x.burn(m, x.blow * 0.4, 4); x.ring(m, 6); for (const o of x.foes(m, 6)) if (o !== m) x.burn(o, x.blow * 0.5, 4); } }),
     ],
     barrier: [
       S('reflection', 'Glacial Reflection', 'Throws back 40% of the damage the shield soaks.', { ally: (x, a) => x.ward(a, { reflect: 0.4 }) }),
@@ -198,7 +198,7 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('core', 'Superheated Core', 'Up to 50% more damage the farther the target is, full at 20m.', { bonus: (x, m) => Math.min(0.5, x.gap(m) / 40) }),
       S('ashen', 'Ashen Explosion', 'If it kills, the target explodes: 35% damage within 4m.', { hit: (x, m) => { if (m.hp <= 0) x.later(0.1, () => x.burst(m, 4, x.blow * 0.35)); } }),
       S('volcanic', 'Volcanic Impact', 'Leaves 3m molten ground for 5s: slows, 60% of your power each second.', { land: (x, at) => x.patch(at, 3, 5, 0.5, m => { x.slow(m, 1); x.dmg(m, x.power * 0.3); }) }),
-      S('engine', 'Combustion Engine', '25% more damage per harmful effect on the target, then burns it for 25% over 5s.', { bonus: (x, m) => x.afflictions(m) * 0.25, hit: (x, m) => x.burn(m, x.blow * 0.25, 5) }),
+      S('engine', 'Combustion Engine', '25% more damage per harmful effect on the target, then burns it for 25% over 10s.', { bonus: (x, m) => x.afflictions(m) * 0.25, hit: (x, m) => x.burn(m, x.blow * 0.25, 5) }),
       S('rebirth', 'Phoenix Rebirth', 'A kill makes your next Fire spell deal 50% more.', { hit: (x, m) => { if (m.hp <= 0) x.empower('fire', 0.5); } }),
     ],
     frostwave: [
@@ -230,7 +230,7 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('snowblind', 'Snowblind', 'Enemies hit miss a third of attacks and attack 35% slower for 6s.', { hit: (x, m) => { x.set(m, 'blindT', 6); x.set(m, 'sluggishT', 6); } }),
     ],
     orb: [
-      S('shards', 'Orbiting Shards', 'Each pulse also throws shards at 3 enemies up to 4m outside it, each for a pulse of damage.', { land: (x, at) => { for (const m of x.foes(at, x.radius + 4).filter(o => !near(o, at, x.radius)).slice(0, 3)) x.bolt(at, m, 0.2, () => x.dmg(m, x.blow * x.sk.orb.share)); } }),
+      S('shards', 'Orbiting Shards', 'Each pulse also throws shards at 3 enemies up to 4m outside it, each for a pulse of damage.', { land: (x, at) => { for (const m of x.foes(at, x.radius + 4).filter(o => !near(o, at, x.wide(x.radius))).slice(0, 3)) x.bolt(at, m, 0.2, () => x.dmg(m, x.blow * x.sk.orb.share)); } }),
       S('collapse', 'Glacial Collapse', 'Explodes when it runs out, for 20 times a pulse of damage.', { end: (x, at) => x.burst(at, x.radius, x.blow * 3.5) }),
       S('aura', 'Frostbite Aura', 'Enemies within 2m beyond the orb are slowed 45% and attack 35% slower for 2s.', { land: (x, at) => { for (const m of x.foes(at, x.radius + 2)) { x.slow(m, 2); x.set(m, 'sluggishT', 2); } } }),
       S('growth', 'Crystal Growth', '5% more damage for each hit it has made, up to 100%.', { bonus: x => Math.min(20, x.d.grown || 0) * 0.05, hit: x => { x.d.grown = (x.d.grown || 0) + 1; } }),
@@ -240,12 +240,12 @@ const ARCANE_SPELLS = ['blast', 'missiles', 'barrage', 'surge', 'explosion'];
       S('heatwave', 'Heatwave', 'The ring is 3m wider.', {}, { radiusAdd: 3 }),
       S('heart', 'Blazing Heart', '5% more power for each enemy hit, up to 40%, for 8s.', { land: (x, at, hits) => { if (hits.length) x.buff(x.me, 'blazing', 8, { power: Math.min(40, hits.length * 5) }); } }),
       S('brand', 'Firebrand', 'Your next Fire spell deals 30% more.', { land: (x, at, hits) => { if (hits.length) x.empower('fire', 0.3); } }),
-      S('molten', 'Molten Blood', 'Burns for 30% over 4s. Striking a burning enemy gives back 2% mana.', { hit: (x, m, done, was) => { if (was.burnt) x.mana(2); x.burn(m, x.blow * 0.3, 4); } }),
+      S('molten', 'Molten Blood', 'Burns for 30% over 10s. Striking a burning enemy gives back 2% mana.', { hit: (x, m, done, was) => { if (was.burnt) x.mana(2); x.burn(m, x.blow * 0.3, 4); } }),
       S('infernal', 'Infernal Ring', 'A second ring after 0.7s, 60% as wide, for 70% damage.', { cast: x => x.later(0.7, () => x.burst(x.p, x.radius * 0.6, x.blow * 0.7)) }),
     ],
     meteor: [
       S('descent', 'Meteoric Descent', 'Lands 0.9s later and deals 50% more damage.', { bonus: () => 0.5 }, { fallAdd: 0.9 }),
-      S('fragments', 'Molten Fragments', 'Throws fragments at 8 enemies up to 5m outside the crater for 50% damage.', { land: (x, at) => { for (const m of x.foes(at, x.radius + 5).filter(o => !near(o, at, x.radius)).slice(0, 8)) x.bolt(at, m, 0.3, () => x.dmg(m, x.blow * 0.5)); } }),
+      S('fragments', 'Molten Fragments', 'Throws fragments at 8 enemies up to 5m outside the crater for 50% damage.', { land: (x, at) => { for (const m of x.foes(at, x.radius + 5).filter(o => !near(o, at, x.wide(x.radius))).slice(0, 8)) x.bolt(at, m, 0.3, () => x.dmg(m, x.blow * 0.5)); } }),
       S('cataclysm', 'Cataclysm', 'The crater explodes 1.5s later for 50% damage.', { land: (x, at) => x.later(1.5, () => x.burst(at, x.radius, x.blow * 0.5)) }),
       S('gravity', 'Gravity Collapse', 'Drags enemies within 5m of the crater up to 7m towards the impact.', { cast: x => { for (const m of x.foes(x.spot, x.radius + 5)) x.drag(m, x.spot, 7); } }),
       S('extinction', 'Extinction', '60% more damage to enemies burning or hit by your fire spells in the last 8s.', { bonus: (x, m) => burning(m) ? 0.6 : 0 }),

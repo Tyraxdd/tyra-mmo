@@ -156,6 +156,12 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Each dungeon's quest is given by someone beside its door (end of `deeps.js`), drawn in the zone by `art.js`.
 - Leveling test on the server: `server/trainees.js` runs `dev/leveler.js` bots to level 50 while `data/bots.txt` says how
   many (`Start-Bots.bat` / `Stop-Bots.bat` on the host); progress in `data/bots-report.txt`. Switched on only when asked.
+- Monsters `FAR_GAP` (20) levels above you give a tenth of their XP, 20 below give 1 (`reward` in `sim.js`).
+- The big demons' clips are authored in `dev/demons.py` (`reanimate_demons`); their tails (`Tail1`-`Tail4`) are swung by `swayTail` in `art.js`.
+- Options > Game > "Target the next of the pack on a kill" (`settings.packTarget`, `nextOfPack` in `view.js`): groups are
+  marked `crew` in `zones.js` (`pack` also makes them fight as one).
+- Molten Ground (`reach`) widens every wizard area: `reach()` in `sim.js`, `x.wide` in `subkit.js`. A new area effect must
+  add it.
 - `XP_RATE` (`data.js`) scales all experience earned (0.85 for now). Zone kill quests ask for 50 monsters.
   `dev/` is not in the repo: after changing `dev/leveler.js`, copy it to `C:\Users\user\TyraServer\game\dev\`.
 - Options > Game > "Run into range to cast" (`settings.approach`, off by default): the screen walks you (`approach` in `view.js`).
@@ -171,5 +177,5 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Warlock pets: the imp casts from the air, the demon tanks (it takes what comes for you, never what is on a tank).
   Their bodies are painted by vertex colour in Blender (`dev/demons.py`) on monster-pack skeletons. The pet's health bar is `#minion`.
 - A talent proc makes its spell instant and free of cooldown (`rollProcs`); its bar button glows.
-- You walk at `CAST_WALK` (30%) while casting, facing your target; moving never cancels a cast, a dodge does until `CAST_SAFE`
+- You walk at `CAST_WALK` (30%) while casting, facing your target; moving never cancels a cast, a dodge or a jump does until `CAST_SAFE`
   (93%, marked on the cast bar). The server allows full speed for `CAST_GRACE` after a cast begins.

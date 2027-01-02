@@ -122,6 +122,9 @@ function createSim(character, world = null, group = null) {
   const talentSum = (key, id) => trees.reduce((total, tree) => total + tree.nodes.reduce((sum, n) =>
     n.fx?.[key] && (!id || (n.spells || tree.spells).includes(id)) ? sum + n.fx[key] * (c.ranks[n.id] || 0) : sum, 0), 0);
 
+  // how much further every area effect of yours goes (the wizard's Molten Ground), spells and sub-talents alike
+  const reach = () => talentSum('reach');
+
   // ---- attribute points ----
   const freePoints = () => (c.level - 1) * ATTR_PER_LEVEL - ATTRS.reduce((sum, k) => sum + (c.attrs[k] || 0), 0);
   function addAttr(stat, n = 1) {
@@ -684,9 +687,11 @@ function createSim(character, world = null, group = null) {
     if (m.summon) return;     // called helpers are worth nothing, so they cannot be farmed
     hunted(m);
     log.killed(m);
-    // Monsters far below your level give much less experience.
+    // Monsters far below your level give much less experience, and from FAR_GAP levels apart next to none either way:
+    // far below nothing worth having, far above only a tenth, so nobody is carried up by monsters they could not fight.
     const gap = c.level - m.level;
-    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : m.keen ? KEEN.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1) * (m.level >= OUTER_FROM && !DUNGEONS[m.area] ? OUTER_XP : 1))));
+    const apart = gap >= FAR_GAP ? 0 : gap <= -FAR_GAP ? 0.1 : 1;
+    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : m.keen ? KEEN.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1) * (m.level >= OUTER_FROM && !DUNGEONS[m.area] ? OUTER_XP : 1) * apart)));
     // the first time you bring a zone's champion down, its bounty is yours
     if (m.champion && !m.event && gap < 6 && !c.bounties.includes(m.area)) {
       c.bounties.push(m.area);
@@ -880,7 +885,7 @@ function createSim(character, world = null, group = null) {
       cd: (sk.cd + (mods.cdAdd || 0)) * (mods.cdMult || 1) * (1 - talentSum('cd', id) / 100) * 100 / (100 + stats().haste + bonus('haste', tree)),
       cost: Math.round((MANA_COST[id] || 0) * (1 - talentSum('mana', id) / 100)),
       castTime: (CAST_TIME[id] || 0) * (mods.castMult || 1) * (1 - talentSum('cast', id) / 100) * 100 / (100 + stats().castSpeed + stats().haste + bonus('haste', tree)),
-      radius: (sk.radius + (mods.radiusAdd || 0) + talentSum('radius', id) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0))
+      radius: (sk.radius + (mods.radiusAdd || 0) + talentSum('radius', id) + (sk.radius > 0 ? reach() : 0) + (sk.kind === 'taunt' ? 0.5 * Math.max(0, rank - 1) : 0))
         * (sk.kind === 'aoe' && MELEE_CLASSES.includes(c.classId) ? 1 + AOE_GROWTH * Math.max(0, rank - 1) : 1),
       amount: (sk.base + sk.perRank * Math.max(0, rank - 1)) * (sk.kind === 'aoe' ? 1.35 : 1) * (mods.mult || 1) * (1 + (bonus('boost', tree) + talentSum('dmg', id)) / 100),
     };
@@ -1051,7 +1056,8 @@ function createSim(character, world = null, group = null) {
     if (burn && m.deadT <= 0) {   // what is left of an older burn is carried into the new one
       const left = m.burnT > 0 ? m.burnDps * m.burnT : 0;
       if (!(m.burnT > 0)) m.burnTick = 1;
-      m.burnT = 4; m.burnBy = me; m.burnDps = (left + dmg * burn / 100) / 4;
+      const secs = c.classId === 'wizard' ? IGNITE_SECS : 4;
+      m.burnT = secs; m.burnBy = me; m.burnDps = (left + dmg * burn / 100) / secs;
     }
     if (Math.random() * 100 < talentSum('frostbite', id)) m.freezeT = Math.max(m.freezeT || 0, 3);
     return done;
@@ -1381,6 +1387,15 @@ function createSim(character, world = null, group = null) {
     }
     return dealt;
   }
+  // Your target fell while the spell was still on its way: it arrives all the same, and whatever bursts out of a hit
+  // still does. Nothing is done to the fallen itself (strikes and marks pass over the dead).
+  function fallen(m, amount, id, mods) {
+    const x = mods.ctx;
+    if (!x) return;
+    x.target = m; x.crit = false;
+    const was = { singed: m.singedT > 0, burnt: m.burnT > 0, frozen: m.freezeT > 0, slowed: m.slowT > 0, chilled: m.slowT > 0 || m.freezeT > 0, full: false, hp: 0, poisoned: m.poisonT > 0, bleeding: m.bleedT > 0, casting: false };
+    for (const h of mods.hooks || []) h.hit?.(x, m, amount, was);
+  }
   // a kill pays for itself
   function payBack(id) {
     p.mana = Math.min(manaMax(c.level), p.mana + skillInfo(id).cost);
@@ -1396,7 +1411,7 @@ function createSim(character, world = null, group = null) {
   const helped = (mods, ally, amount) => { for (const h of mods.hooks || []) h.ally?.(mods.ctx, ally, amount); };
   // what subkit.js is given of these workings
   const kit = {
-    stats: () => stats(), addPoison, name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
+    reach, stats: () => stats(), addPoison, name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
     friends: () => friends(), later: (t, fn) => incoming.push({ t, land: fn }), afflict,
     blows: m => (p.onFoe?.m === m && shared.clock - p.onFoe.t < 8 ? p.onFoe.n : 0),
     springTraps(id) {
@@ -1417,12 +1432,13 @@ function createSim(character, world = null, group = null) {
   // What follows a blow on your target, whichever way it got there.
   function followThrough(sk, id, target, dmg, mods, drain) {
     if (mods.splash) {
-      emit('land', { x: target.x, z: target.z, radius: mods.splash, id });
+      const wide = mods.splash + reach();
+      emit('land', { x: target.x, z: target.z, radius: wide, id });
       let dealt = 0;
-      for (const m of within(target, mods.splash)) if (m !== target) dealt += hitWith(m, dmg * (mods.splashShare || 0.5), id, sk, mods, target);
+      for (const m of within(target, wide)) if (m !== target) dealt += hitWith(m, dmg * (mods.splashShare || 0.5), id, sk, mods, target);
       drain(dealt);
     }
-    if (mods.linger) lingerAt(target, 2.5, dmg * mods.linger, id, drain, mods);
+    if (mods.linger) lingerAt(target, 2.5 + reach(), dmg * mods.linger, id, drain, mods);
     if (mods.bounce) {
       const struck = [target];
       // from one enemy on to the nearest the chain has not touched
@@ -1452,7 +1468,7 @@ function createSim(character, world = null, group = null) {
   // Light or frost around whoever a heal or shield reaches.
   function around(spot, mods, id, drain) {
     if (!mods.burst && !mods.frost) return;
-    const radius = 4.5;
+    const radius = 4.5 + reach();
     emit('land', { x: spot.x, z: spot.z, radius, id });
     let dealt = 0;
     for (const m of within(spot, radius)) {
@@ -1476,7 +1492,7 @@ function createSim(character, world = null, group = null) {
       return { m, along, hit: along > 0 && along <= length + m.def.size * 0.5 && sight(from, m) && Math.abs(dx * way.z - dz * way.x) <= PIERCE_WIDTH + m.def.size * 0.5 };
     }).filter(h => h.hit || h.m === target);
     for (const { m, along } of inPath) incoming.push({ t: STRIKES_AT_ONCE.has(id) ? 0 : Math.max(0.05, along / PIERCE_SPEED), land() {
-      if (m.deadT > 0) return;
+      if (m.deadT > 0) { if (m === target) { fallen(m, dmg, id, mods); follow(); } return; }
       drain(hitWith(m, dmg, id, sk, mods, p));
       if (m === target) follow();
     } });
@@ -1523,7 +1539,7 @@ function createSim(character, world = null, group = null) {
       if (p.ambushTwice) { p.ambushTwice = false; p.stealth = 6; } else p.ambush = null;
     }
     const hooks = pickedSubs(c, sk).map(s => s.hooks).filter(Boolean);
-    const cast0 = { mods, target, of: { p, me, c, id, sk }, blow: power * amount, radius, cost: info.cost, color: sk.color || cls.color,
+    const cast0 = { mods, target, of: { p, me, c, id, sk }, blow: power * amount, radius: info.sk.radius > 0 ? radius - reach() : radius, cost: info.cost, color: sk.color || cls.color,
       from: { x: p.x, z: p.z }, spot: target ? { x: target.x, z: target.z } : { x: p.x, z: p.z } };
     if (hooks.length) { mods.hooks = hooks; mods.ctx = subKit(kit, cast0); }
     if (ambush) for (const a of ambush) a.strike?.(target || p.target);
@@ -1571,8 +1587,8 @@ function createSim(character, world = null, group = null) {
       fountain(mods);
       around(p, mods, id, drain);
       if (mods.arrive) {
-        emit('land', { id: 'nova', x: p.x, z: p.z, radius: 5 });
-        for (const m of within(p, 5)) strike(m, stats().power * mods.arrive, id);
+        emit('land', { id: 'nova', x: p.x, z: p.z, radius: 5 + reach() });
+        for (const m of within(p, 5 + reach())) strike(m, stats().power * mods.arrive, id);
       }
       emit('cast', { id, x: p.x + 1.5, z: p.z + 1 });
     } else if (sk.kind === 'reset') {
@@ -1595,6 +1611,7 @@ function createSim(character, world = null, group = null) {
         emit('bolt', { by: p, single: true, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time, id, aim: target });
         incoming.push({ t: time, land() {
           if (target.deadT <= 0) drain(hitWith(target, dmg, id, sk, mods, p));
+          else if (target.deadT > 0) fallen(target, dmg, id, mods);
           followThrough(sk, id, target, dmg, mods, drain);
           if (last) landed(mods, { x: target.x, z: target.z }, [target]);
         } });
@@ -1611,6 +1628,7 @@ function createSim(character, world = null, group = null) {
         emit('bolt', { by: p, from: { x: p.x, z: p.z }, to: { x: target.x, z: target.z }, color: cls.color, time: wait, id, aim: target });
         incoming.push({ t: wait, land() {
           if (target.deadT <= 0) drain(hitWith(target, dmg, id, sk, mods, p));
+          else if (target.deadT > 0) fallen(target, dmg, id, mods);
           followThrough(sk, id, target, dmg, mods, drain);
           landed(mods, { x: target.x, z: target.z }, [target]);
         } });
@@ -1651,7 +1669,7 @@ function createSim(character, world = null, group = null) {
         const aim = sk.zone || target.spot ? null : target;
         emit('fall', { ...centre, radius, time: fall, id, color: cls.color, aim });
         incoming.push({ t: fall, land() {
-          if (aim && aim.deadT <= 0) { centre.x = aim.x; centre.z = aim.z; }
+          if (aim && aim.deadT !== Infinity) { centre.x = aim.x; centre.z = aim.z; }
           land();
         } });
       } else land();
@@ -1707,25 +1725,25 @@ function createSim(character, world = null, group = null) {
       p.dest = null;
       emit('cast', { id, x: p.x, z: p.z, from, hop: sk.rush ? sk.hop || 0.2 : undefined });
       if (mods.away) {
-        emit('land', { id, x: from.x, z: from.z, radius: 4 });
-        for (const enemy of within(from, 4)) enemy.freezeT = Math.max(enemy.freezeT || 0, mods.away);
+        emit('land', { id, x: from.x, z: from.z, radius: 4 + reach() });
+        for (const enemy of within(from, 4 + reach())) enemy.freezeT = Math.max(enemy.freezeT || 0, mods.away);
       }
-      if (mods.gather) for (const enemy of within(p, mods.gather)) drag(enemy, p, mods.gather);
+      if (mods.gather) for (const enemy of within(p, mods.gather + reach())) drag(enemy, p, mods.gather + reach());
       if (mods.sprint) p.buffs[id] = { t: 5, mods: { speed: mods.sprint } };
       if (mods.mend) me.heal(stats().healing * mods.mend * 2);
       boons(me, id, mods);
       fountain(mods);
       if (mods.arrive) {
-        emit('land', { id, x: p.x, z: p.z, radius: 4 });
+        emit('land', { id, x: p.x, z: p.z, radius: 4 + reach() });
         let dealt = 0;
-        for (const enemy of within(p, 4)) dealt += strike(enemy, stats().power * mods.arrive, id);
+        for (const enemy of within(p, 4 + reach())) dealt += strike(enemy, stats().power * mods.arrive, id);
         drain(dealt);
       }
       if (sk.hit) {             // the landing strikes everything around
         const blow = stats().power * landing(sk, info.rank, id) * weaponRoll() * swing();
-        emit('land', { id: sk.fx, x: p.x, z: p.z, radius: sk.hitRadius });
+        emit('land', { id: sk.fx, x: p.x, z: p.z, radius: sk.hitRadius + reach() });
         let dealt = 0;
-        const hits = within(p, sk.hitRadius);
+        const hits = within(p, sk.hitRadius + reach());
         for (const enemy of hits) dealt += hitWith(enemy, blow, id, sk, mods, p);
         drain(dealt);
         landed(mods, { x: p.x, z: p.z }, hits);
@@ -2085,6 +2103,7 @@ function createSim(character, world = null, group = null) {
     if (p.deadT > 0 || p.travel || p.dash || p.rooted > 0 || p.jump > 0) return;
     p.sitting = false;
     p.jump = JUMP_TIME;
+    if (p.casting && !castHeld()) { p.casting = null; p.gcd = 0; p.queued = null; }   // like a dodge, it breaks a cast
   }
   // clear of the ground: all of a jump but its very start and end
   const airborne = () => p.jump > JUMP_CLEAR && p.jump < JUMP_TIME - JUMP_CLEAR;
