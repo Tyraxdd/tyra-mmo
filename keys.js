@@ -7,7 +7,7 @@ const KEY_ACTIONS = [
   [' ', 'Jump'], ['shift', 'Dodge'], ['tab', 'Next target'],
   ...Array.from({ length: 8 }, (_, i) => [String(i + 1), `Spell ${i + 1}`]),
   ['f', 'Pick up / talk'], ['q', 'Health potion'], ['e', 'Mana potion'], ['x', 'Sit'], ['z', 'Draw / put away staff'],
-  ['t', 'Talents'], ['i', 'Bag and gear'], ['m', 'World map'], ['l', 'Quest log'], ['j', 'Bestiary'], ['k', 'Damage meter'], ['p', 'Party'],
+  ['t', 'Talents'], ['n', 'Spell book'], ['i', 'Bag and gear'], ['m', 'World map'], ['l', 'Quest log'], ['j', 'Bestiary'], ['k', 'Damage meter'], ['p', 'Party'],
 ];
 // these always mean what they mean
 const FIXED_KEYS = ['escape', 'enter', 'alt', 'control', 'meta', 'capslock', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];

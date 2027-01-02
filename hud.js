@@ -11,7 +11,7 @@ const DOLL_HANDS = ['weapon', 'belt', 'offhand'];   // under the character
 let pressSlot = null;       // set by view.js: what a click on a hotbar slot does
 function createHud({ getSim, settings, onSettings, onChangeClass, portrait, picture, shot, party }) {
   const bestiary = createBestiaryUi({ getSim, shot });
-  const PANELS = ['talents', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
+  const PANELS = ['talents', 'spells', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
   // five sizes for everything drawn over the game; the middle one is what it was designed at
   const HUD_SIZES = [['Smallest', 0.75], ['Small', 0.87], ['Normal', 1], ['Large', 1.15], ['Largest', 1.3]];
   const sizeHud = () => document.documentElement.style.setProperty('--hud', (HUD_SIZES[settings.hud ?? 2] || HUD_SIZES[2])[1]);
@@ -54,6 +54,65 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     b.draggable = true;
     b.ondragstart = e => e.dataTransfer.setData('text/plain', 'spell:' + id);
     return b;
+  }
+  // Every spell of your class: what you know, and where the rest comes from. Press or drag one to put it on the bar.
+  let bookOpen = null;      // the spell whose sub-talents are showing
+  function renderSpells() {
+    const el = $('spells'), scroll = el.scrollTop, sim = getSim(), c = sim.character;
+    panel('spells', 'Spell book');
+    const all = sim.cls.skills.concat(sim.trees.flatMap(t => t.nodes).filter(n => n.spell).map(n => sim.findSkill(n.id)))
+      .filter((sk, i, list) => sk && list.findIndex(o => o?.id === sk.id) === i);
+    const known = all.filter(sk => c.ranks[sk.id]).sort((a, b) => a.level - b.level);
+    const talentSpells = new Set(sim.trees.flatMap(t => t.nodes).filter(n => n.spell).map(n => n.id));
+    element('dim', el).textContent = 'Press a spell to put it on the bar or take it off. Or drag it to the slot you want.';
+    const row = (sk, learned) => {
+      const slot = c.bar.indexOf(sk.id);
+      const b = button(el, '', () => {
+        if (!learned) return;
+        const free = c.bar.findIndex(id => !id);
+        if (slot >= 0) sim.clearSlot(slot);
+        else if (free >= 0) sim.placeSkill(free, sk.id);
+        else return message('Your bar is full: drag the spell onto the slot you want to replace.');
+        buildHotbar();
+        renderSpells();
+      });
+      b.className = 'bookspell' + (learned ? '' : ' unknown') + (slot >= 0 ? ' onbar' : '');
+      const info = learned ? sim.skillInfo(sk.id) : null;
+      const detail = learned ? [`Rank ${c.ranks[sk.id]}`, `${info.cost} mana`, info.cd ? `${+info.cd.toFixed(1)}s cooldown` : ''].filter(Boolean).join(' · ')
+        : talentSpells.has(sk.id) ? 'Unlocked in your talents' : `Taught by your trainer at level ${sk.level}`;
+      b.innerHTML = `<span>${ICONS[sk.id]}</span><div><b>${sk.name}</b><small>${detail}</small></div><em>${slot >= 0 ? 'Slot ' + (slot + 1) : ''}</em>`;
+      tips.attach(b, () => tips.spell(sk.id));
+      if (learned) {
+        b.draggable = true;
+        b.ondragstart = e => e.dataTransfer.setData('text/plain', 'spell:' + sk.id);
+      }
+    };
+    for (const sk of known) {
+      row(sk, true);
+      if (!sk.subs?.length) continue;
+      const slots = subSlots(spellRank(c, sk.id)), taken = Math.min(chosenSubs(c, sk).length, slots), open = bookOpen === sk.id;
+      const b = button(el, `${open ? '▾' : '▸'} Sub-talents ${slots ? `(${taken}/${slots} chosen)` : '(open at spell level 2)'}`, () => { bookOpen = open ? null : sk.id; renderSpells(); });
+      b.className = 'booksubs';
+      if (open) subPicker(el, sk, renderSpells);
+    }
+    const rest = all.filter(sk => !c.ranks[sk.id]).sort((a, b) => a.level - b.level);
+    if (rest.length) element('section', el).textContent = 'Not learned yet';
+    for (const sk of rest) row(sk, false);
+    el.scrollTop = scroll;
+  }
+  function subPicker(into, sk, done = () => {}) {
+    const sim = getSim(), c = sim.character;
+    const subs = element('subs', into), picked = chosenSubs(c, sk).map(s => s.id);
+    const level = spellRank(c, sk.id), slots = subSlots(level);
+    element('dim', subs).textContent = `Spell level ${level}. ` + (slots
+      ? `Choose up to ${slots} (${Math.min(picked.length, slots)}/${slots}). Click a chosen one to drop it.` : 'Sub-talents open at spell level 2.')
+      + (slots === 1 ? ' A second opens at level 4.' : slots === 2 ? ' A third opens at level 6.' : '');
+    for (const s of sk.subs) {
+      const resting = picked.indexOf(s.id) >= slots;      // chosen, but the spell's level no longer covers it
+      const b = button(subs, `${s.name}: ${s.desc}${resting ? ' (needs a higher spell level)' : ''}`, () => { sim.chooseSub(sk.id, s.id); done(); },
+        !picked.includes(s.id) && picked.length >= slots);
+      if (picked.includes(s.id)) b.className = 'chosen';
+    }
   }
   function renderTalents() {
     // the window is drawn afresh on every click: both halves stay scrolled where they were
@@ -118,19 +177,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       button(info, why || (node.spell ? 'Unlock (1 point)' : 'Add a point'), () => { sim.learn(node.id); renderTalents(); }, !!why).className = 'spend';
       if (!sk) return;
     } else info.innerHTML = tips.spell(sk.id);
-    if (sk && c.ranks[sk.id]) {
-      const subs = element('subs', info), picked = chosenSubs(c, sk).map(s => s.id);
-      const level = spellRank(c, sk.id), slots = subSlots(level);
-      element('dim', subs).textContent = `Spell level ${level}. ` + (slots
-        ? `Choose up to ${slots} (${Math.min(picked.length, slots)}/${slots}). Click a chosen one to drop it.` : 'Sub-talents open at spell level 2.')
-        + (slots === 1 ? ' A second opens at level 4.' : slots === 2 ? ' A third opens at level 6.' : '');
-      for (const s of sk.subs) {
-        const resting = picked.indexOf(s.id) >= slots;      // chosen, but the spell's level no longer covers it
-        const b = button(subs, `${s.name}: ${s.desc}${resting ? ' (needs a higher spell level)' : ''}`, () => sim.chooseSub(sk.id, s.id),
-          !picked.includes(s.id) && picked.length >= slots);
-        if (picked.includes(s.id)) b.className = 'chosen';
-      }
-    }
+    if (sk && c.ranks[sk.id]) subPicker(info, sk);
   }
 
   // ---- town windows ----
@@ -302,7 +349,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     const range = (a, b) => a === b ? a : a + '–' + b;
     const faster = s.haste > 0 ? pct(100 - 10000 / (100 + s.haste)) : '0%';
     const perPoint = (key, base) => {
-      const does = [sim.cls.main === key ? '+' + STAT_POWER + ' damage' : '', base].filter(Boolean);
+      const does = [sim.cls.main === key ? '+' + +STAT_POWER.toFixed(2) + ' damage' : '', base].filter(Boolean);
       return does.length ? 'Each point gives ' + does.join(' and ') + ', before percentage bonuses.'
         : `Does nothing for a ${sim.cls.name}. Your damage comes from ${main}.`;
     };
@@ -338,9 +385,9 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     };
     attr('Strength', 'strength', perPoint('strength'));
     attr('Agility', 'agility', perPoint('agility'));
-    attr('Intellect', 'intellect', perPoint('intellect', '+' + STAT_POWER + ' healing'));
-    attr('Stamina', 'stamina', perPoint('stamina', '+' + STAMINA_HP + ' health'));
-    attr('Luck', 'luck', 'Each point gives +0.3% critical chance and +0.5% critical damage.');
+    attr('Intellect', 'intellect', perPoint('intellect', '+' + +STAT_POWER.toFixed(2) + ' healing'));
+    attr('Stamina', 'stamina', perPoint('stamina', '+' + +STAMINA_HP.toFixed(2) + ' health'));
+    attr('Luck', 'luck', `Each point gives +${+(0.3 * ATTR_WORTH).toFixed(2)}% critical chance and +${+(0.5 * ATTR_WORTH).toFixed(2)}% critical damage.`);
     button(sheet, 'Reset points', () => { sim.resetAttrs(); renderBag(); }, !Object.values(sim.character.attrs).some(Boolean)).className = 'resetattr';
     tips.refresh();
   }
@@ -539,7 +586,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     if (key === 'escape' || KEYS.set(rebinding.id, key)) { rebinding.id = null; renderSettings(); }
     else message('That key cannot be bound.');
   }, true);
-  const toolbarKeys = { talents: 't', bag: 'i', map: 'm', quests: 'l', bestiary: 'j', party: 'p' };
+  const toolbarKeys = { talents: 't', spells: 'n', bag: 'i', map: 'm', quests: 'l', bestiary: 'j', party: 'p' };
   function labelKeys() {
     for (const [panelId, key] of Object.entries(toolbarKeys)) $('btn-' + panelId).querySelector('small').textContent = KEYS.label(key);
     for (const { type, b } of potionSlots) b.querySelector('small').textContent = KEYS.label(POTIONS[type].key);
@@ -927,6 +974,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
   const openPanel = () => PANELS.find(id => !$(id).hidden) || null;
   function refresh() {
     if (!$('talents').hidden) renderTalents();
+    if (!$('spells').hidden) renderSpells();
     if (!$('bag').hidden) renderBag();
     if (!$('trainer').hidden) renderTrainer();
     if (!$('stash').hidden) renderStash();
@@ -944,7 +992,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     refresh();
     if (open && id === 'settings') renderSettings();
   }
-  for (const id of ['talents', 'bag', 'map', 'settings', 'quests', 'bestiary', 'party']) $('btn-' + id).onclick = () => toggle(id);
+  for (const id of ['talents', 'spells', 'bag', 'map', 'settings', 'quests', 'bestiary', 'party']) $('btn-' + id).onclick = () => toggle(id);
 
   // ---- your party: your ID, who is with you, and who you can invite ----
   let typed = '';

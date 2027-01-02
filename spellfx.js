@@ -773,6 +773,7 @@ function createSpellFx(THREE, scene, assets) {
     if (by?.style) from = muzzle(by);
     if (aim) to = homing(to, aim, Math.max(0.05, time || 0.18) + 0.7);
     let [theme, kind] = SPELL_FX[id] || ['fire', 'fireball'];
+    if (time && id === 'poisonblade') kind = 'knife';     // thrown, not stabbed
     // blows, beams and bursts do not travel by themselves: a ball of their own colour makes the leap
     if (hop && ['slash', 'bigslash', 'twin', 'execute', 'punch', 'blast', 'beam', 'spear'].includes(kind)) kind = 'hopbolt';
     const [main, light, dark] = THEMES[theme];

@@ -601,7 +601,8 @@ const store = (key, value) => {
       for (const [x, length] of sides) {
         for (let d = 0.8; d < length; d += 1.5) {
           const h = 2 + Math.random() * 2.2;
-          solid(new THREE.ConeGeometry(1, h, 5), basic((c.theme?.ice || [0x8fd0f5, 0xe8f8ff])[Math.random() < 0.3 ? 1 : 0], 0.85), x + d - c.x, h / 2, Math.random() - 0.5, ice);
+          const spike = solid(new THREE.ConeGeometry(1, h, 5), basic((c.theme?.ice || [0x8fd0f5, 0xe8f8ff])[Math.random() < 0.3 ? 1 : 0], 0.85), x + d - c.x, h / 2 * 0.5, Math.random() - 0.5, ice);
+          spike.rotation.x = (c.way || 1) * 1.1;      // they lean the way the wall is coming
         }
       }
       ice.position.set(c.x, 0, c.z);
@@ -636,6 +637,23 @@ const store = (key, value) => {
       return [telegraphs.make({ shape: 'circle', x: c.x, z: c.z, r: c.r, ...SHARE }), anvil];
     }
     return null;
+  }
+  // Online the fight is heard from in uneven bursts, so what moves is drawn from its pace instead: a steady line
+  // through where it was over the last moments, followed every frame. Offline it is news every frame, and this
+  // changes nothing. `pace` is its speed a second where that is known.
+  const glides = new WeakMap();
+  function glide(o, key, pace) {
+    let all = glides.get(o);
+    if (!all) glides.set(o, all = {});
+    const now = performance.now() / 1000, value = o[key], seen = all[key] ||= [[now, value]], last = seen[seen.length - 1];
+    if (value !== last[1]) {
+      seen.push([now, value]);
+      while (seen.length > 2 && now - seen[0][0] > 0.8) seen.shift();
+    }
+    const [from, to] = [seen[0], seen[seen.length - 1]];
+    const rate = pace ?? (to[0] > from[0] ? (to[1] - from[1]) / (to[0] - from[0]) : 0);
+    const start = seen.reduce((sum, [at, v]) => sum + v - rate * at, 0) / seen.length;
+    return start + rate * Math.min(now, to[0] + 0.15);
   }
   // Keeps the Belfry's moving warnings where the fight says they are.
   function moveBellWarning(c, parts, k) {
@@ -780,7 +798,7 @@ const store = (key, value) => {
       for (const m of parts.slice(1)) { m.position.x = s.x; m.position.z = s.z; }
       return parts;
     });
-    const d = Math.max(0.5, s.d);
+    const d = Math.max(0.5, glide(s, 'd'));
     wall.scale.set(d, 1, d);
     for (const [mesh, inner, outer] of [[edge, d - 0.45, d], [band, d - 1.8, d - 0.45], [wake, d - 6, d - 1.8]]) {
       mesh.geometry.dispose();
@@ -797,7 +815,7 @@ const store = (key, value) => {
       b.rotation.x = -Math.PI / 2;
       return [a, b];
     });
-    const d = Math.max(0.8, s.d);
+    const d = Math.max(0.8, glide(s, 'd'));
     wall.scale.set(d, 1, d);
     edge.geometry.dispose();
     edge.geometry = new THREE.RingGeometry(d - 0.7, d, 96, 1, -s.gapAt + s.gap / 2, Math.PI * 2 - s.gap);
@@ -856,7 +874,11 @@ const store = (key, value) => {
         c.theme = DUNGEONS[m.area]?.theme;
         if (c.theme) c.tint = c.theme.impact;
         c.frost = !c.theme && (m.area === 'belfry' || !!m.def.chill);
-        const parts = show(c, () => makeWarning(c, c.frost)), k = Math.max(0, Math.min(1, c.t / c.total));
+        const parts = show(c, () => makeWarning(c, c.frost)), now = glide(c, 't', 1), k = Math.max(0, Math.min(1, now / c.total));
+        const at = Object.create(c);      // the same cast, with what moves smoothed out
+        at.t = now;
+        if (c.shape === 'wall') at.z = glide(c, 'z', c.way * c.speed);
+        if (c.shape === 'beam') at.angle = glide(c, 'angle');
         if (!parts.length) continue;
         if (c.shape === 'doom') {   // throbs faster and deeper as the blast nears
           const beat = 0.5 + 0.5 * Math.sin(c.t * (4 + 8 * k));
@@ -864,7 +886,7 @@ const store = (key, value) => {
           parts[1].material.opacity = 0.55 + 0.4 * beat;
           continue;
         }
-        moveBellWarning(c, parts, k);
+        moveBellWarning(at, parts, k);
         const tele = parts[0].userData.tele;
         if (!tele) continue;
         if (c.shape === 'haven') for (const p of parts.slice(1)) p.userData.tele.set(k, time);
@@ -896,7 +918,7 @@ const store = (key, value) => {
           scene.add(mesh);
           return [mesh];
         });
-        const out = s.loose ? 0 : s.d;
+        const out = s.loose ? 0 : glide(s, 'd');
         dart.position.set(s.x + Math.cos(s.angle) * out, 1.1, s.z + Math.sin(s.angle) * out);
         dart.rotation.y = -s.angle;
       }
@@ -1455,6 +1477,7 @@ const store = (key, value) => {
     else if (k === 'shift') { if (!e.repeat && !['bag', 'stash', 'trade'].includes(hud.openPanel())) { sim.setDir(direction()); sim.dodge(); } }
     else if (k === 'e') sim.usePotion('mana');
     else if (k === 't') hud.toggle('talents');
+    else if (k === 'n') hud.toggle('spells');
     else if (k === 'i' || k === 'b') hud.toggle('bag');
     else if (k === 'm') hud.toggle('map');
     else if (k === 'l') hud.toggle('quests');
@@ -1514,6 +1537,35 @@ const store = (key, value) => {
     model.userData.kind = kind;
     return model;
   }
+  // Your pet is moved by your own screen, after where you are drawn, so it keeps up smoothly online too. Only when
+  // it is off fetching something does it go where the rules say it is.
+  function followPet(pet, owner, at, time) {
+    const me = pet.userData, now = performance.now() / 1000, dt = Math.min(0.1, now - (me.last ?? now));
+    me.last = now;
+    const goal = at.fetch ? at : { x: owner.x - 1.4, z: owner.z - 1 };
+    if (me.x === undefined || Math.hypot(owner.x - me.x, owner.z - me.z) > 30) Object.assign(me, { x: goal.x, z: goal.z, hop: 0, face: 0 });
+    const dx = goal.x - me.x, dz = goal.z - me.z, far = Math.hypot(dx, dz), moving = far > 0.15;
+    if (moving) {
+      const step = Math.min(far, (at.fetch ? 14 : Math.max(3.5, far * 3.5)) * dt);
+      me.x += dx / far * step; me.z += dz / far * step;
+      const turn = Math.atan2(dx, dz) - me.face;
+      me.face += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
+    }
+    // one hop after another while it travels, and the last one is finished before it sits still
+    if (moving || me.hop > 0) {
+      const next = me.hop + dt * 2.6;
+      me.hop = !moving && Math.floor(next) > Math.floor(me.hop) ? 0 : next % 1;
+    }
+    const up = Math.sin(me.hop * Math.PI), wisp = at.kind === 'wisp';
+    pet.position.set(me.x, wisp ? 0.5 + Math.sin(time * 3) * 0.12 : up * 0.55, me.z);
+    pet.rotation.y = me.face;
+    art.animateMonster(pet, time, moving, {});
+    if (!wisp) {       // stretched in the air, squashed as it lands
+      me.size ??= pet.scale.x;
+      const squash = moving || me.hop > 0 ? (up - 0.5) * 0.3 : 0;
+      pet.scale.set(me.size * (1 - squash * 0.6), me.size * (1 + squash), me.size * (1 - squash * 0.6));
+    }
+  }
   function syncFollowers(time) {
     const p = sim.player, owners = watch.on ? [] : [p, ...(group?.bots || []).map(b => b.sim.player)];
     for (const player of lootPets.keys()) if (!owners.includes(player) || !player.loot) dropLootPet(player);
@@ -1527,10 +1579,7 @@ const store = (key, value) => {
         (player === p ? scene : others).add(pet);
         lootPets.set(player, pet);
       }
-      const moving = Math.hypot(at.x - pet.position.x, at.z - pet.position.z) > 0.02;
-      pet.position.set(at.x, at.kind === 'wisp' ? 0.5 + Math.sin(time * 3) * 0.12 : moving ? Math.abs(Math.sin(time * 9)) * 0.25 : 0, at.z);
-      pet.rotation.y = at.face || 0;
-      art.animateMonster(pet, time, moving, {});
+      followPet(pet, player, at, time);
     }
     const name = watch.on ? '' : titleName(sim.character);
     if (name && !myTitle) { myTitle = element('plate'); myTitle.classList.add('mine'); }

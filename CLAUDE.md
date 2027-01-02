@@ -121,3 +121,9 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Damage over time can crit (`tickHit`), and stealth never clears debuffs. Melee classes' area spells grow with rank
   (`AOE_GROWTH`). A monster holds its facing while a marked attack winds up (`holdPose`).
 - A kill reward on a spell (reset, refund) uses `x.onKill`: it counts if anything finishes that enemy within `RESET_WINDOW`.
+- Spell book (N): every class spell, put on the bar by pressing or dragging, with its sub-talents (`subPicker` in `hud.js`).
+- Bounce sub-talents hit `BOUNCES` more enemies, each hop keeping `BOUNCE_KEEPS`. Poison stacks to `POISON_STACKS`.
+  Reset-on-kill sub-talents halve the wait (movement skills keep a full reset). Poisoned Blade has a sixth sub-talent
+  that makes it ranged (`reach`).
+- Online, what the screen draws must move smoothly between server news: boss warnings go through `glide`, the loot pet is
+  moved by the screen (`followPet`).

@@ -3,7 +3,7 @@
 'use strict';
 
 const MOVABLE = ['me', 'target', 'topright', 'quest', 'bottom', 'menu', 'log', 'chat', 'meter', 'allies',
-  'talents', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
+  'talents', 'spells', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
 // things that are pressed, typed in or dragged for themselves
 const NOT_A_HANDLE = 'button, input, select, textarea, a, [draggable="true"], #mapCanvas, .grid, .questrow, .code';
 

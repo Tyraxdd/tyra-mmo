@@ -43,8 +43,8 @@ const DEEPS = [
       floor: { base: '#3a2c2a', stones: ['#4a3834', '#55403a', '#443230'], line: '#1c100e', inlay: '#ff8a2a', glow: '#ff5a10' }, wall: 0x5a4642, cap: 0xb8642a, fire: 0xff7a1a, deep: 0xff4a08 },
     rooms: [['smith', 'The Hammer Floor', 'forgehand'], ['furnace', 'The Furnace Pit', 'furnaceheart'], ['magnate', "The Magnate's Vault", 'magnate']],
     monsters: {
-      forgehand: { name: 'Forgehand Brakk', boss: 'smith', body: 'golem', model: 'Big_Orc_Skull', hp: 7600, dmg: 22, xp: 900, speed: 3.2, chase: 5, aggro: 0, color: 0xa8502a, size: 3.1 },
-      furnaceheart: { name: 'The Furnace Heart', boss: 'furnace', body: 'golem', model: 'Flying_Goleling_Evolved', hp: 8800, dmg: 22, xp: 1000, speed: 3, chase: 4.8, aggro: 0, color: 0xff6a18, size: 3.4 },
+      forgehand: { name: 'Forgehand Brakk', boss: 'smith', body: 'golem', model: 'Big_Orc_Skull', hp: 11400, dmg: 33, harder: 1.5, xp: 900, speed: 3.2, chase: 5, aggro: 0, color: 0xa8502a, size: 3.1 },
+      furnaceheart: { name: 'The Furnace Heart', boss: 'furnace', body: 'golem', model: 'Flying_Goleling_Evolved', hp: 13200, dmg: 33, harder: 1.5, xp: 1000, speed: 3, chase: 4.8, aggro: 0, color: 0xff6a18, size: 3.4 },
       magnate: { name: 'Magnate Ratchet', boss: 'magnate', body: 'goblin', model: 'Big_Tribal', hp: 9200, dmg: 21, xp: 1200, speed: 3.4, chase: 5, aggro: 0, color: 0xd8a830, size: 3 },
       slagcage: { name: 'Slag Cage', body: 'golem', still: true, hp: 1100, dmg: 0, xp: 20, speed: 0, chase: 0, aggro: 0, color: 0xff9a4a, size: 1.5 },
       powderkeg: { name: 'Powder Keg', body: 'jelly', still: true, hp: 1300, dmg: 0, xp: 40, speed: 0, chase: 0, aggro: 0, color: 0x8a3018, size: 1.4 },
@@ -65,9 +65,9 @@ const DEEPS = [
       floor: { base: '#3c3450', stones: ['#4c4262', '#55496e', '#453b5a'], line: '#1c1630', inlay: '#e8c878', glow: '#9a5aff' }, wall: 0x6a607c, cap: 0xd8c080, fire: 0xffd27a, deep: 0x5a20a0 },
     rooms: [['choir', 'The Choir Loft', 'choirmother'], ['confessor', 'The Confessional', 'confessor'], ['saint', 'The Hollow Nave', 'hollowsaint']],
     monsters: {
-      choirmother: { name: 'The Choirmother', boss: 'choir', body: 'wisp', hp: 7600, dmg: 20, xp: 1400, speed: 3.2, chase: 4.8, aggro: 0, color: 0xe8c8ff, size: 3.4 },
+      choirmother: { name: 'The Choirmother', boss: 'choir', body: 'wisp', hp: 11400, dmg: 30, harder: 1.5, xp: 1400, speed: 3.2, chase: 4.8, aggro: 0, color: 0xe8c8ff, size: 3.4 },
       confessor: { name: 'The Confessor', boss: 'confessor', body: 'golem', model: 'Big_Orc_Skull', hp: 9000, dmg: 22, xp: 1500, speed: 3, chase: 4.8, aggro: 0, color: 0x5a3a8a, size: 3.3 },
-      hollowsaint: { name: 'The Hollow Saint', boss: 'saint', body: 'golem', model: 'Big_Yeti', hp: 10000, dmg: 22, xp: 1800, speed: 3.1, chase: 4.8, aggro: 0, color: 0xe8d890, size: 3.4 },
+      hollowsaint: { name: 'The Hollow Saint', boss: 'saint', body: 'golem', model: 'Big_Yeti', hp: 15000, dmg: 33, harder: 1.5, xp: 1800, speed: 3.1, chase: 4.8, aggro: 0, color: 0xe8d890, size: 3.4 },
       hymnal: { name: 'Lost Voice', body: 'wisp', ranged: true, hp: 1300, dmg: 8, xp: 40, speed: 2.4, chase: 3, aggro: 0, color: 0xff9ae0, size: 1.6 },
       penance: { name: 'Penance Cage', body: 'golem', still: true, hp: 1100, dmg: 0, xp: 20, speed: 0, chase: 0, aggro: 0, color: 0xc8a8ff, size: 1.5 },
       templar: { name: 'Hollow Templar', body: 'golem', model: 'Big_Orc_Skull', melee: true, hp: 1983, dmg: 20, xp: 200, speed: 3, chase: 5.4, aggro: 11, color: 0x8a7ab0, size: 1.7, moves: [

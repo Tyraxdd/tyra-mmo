@@ -69,8 +69,8 @@ function subKit(d, cast) {
     },
     poison(m, dps, secs = 8) {
       if (m.deadT > 0) return;
-      if (!(m.poisonT > 0)) { m.poisonTick = 1; m.poisonDps = 0; }
-      m.poisonT = Math.max(m.poisonT || 0, secs); m.poisonBy = me; m.poisonDps = Math.max(m.poisonDps, dps);
+      d.addPoison(m, dps, secs);
+      
     },
     // holds its next attack back, and stops whatever it was winding up (bosses keep their warned attacks)
     stagger(m, t) {

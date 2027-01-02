@@ -262,6 +262,9 @@ const coinsFor = level => 1 + Math.floor(level / 10);
 const TRAIN_TOTAL = 800;   // coins to buy every spell rank your class has
 const SIT_REGEN = 0.02;   // share of health and mana that sitting gives back each second
 const MELEE = 4;   // melee reach
+const POISON_STACKS = 3;
+const OUTER_FROM = 50, OUTER_XP = 0.85;   // kills out in the zones from this level up teach less
+const BOUNCES = 5, BOUNCE_KEEPS = 0.75;   // how far a bouncing spell goes, and what each hop keeps
 const RESET_WINDOW = 15;   // seconds after a hit in which that enemy dying still resets the spell
 // The fighters' area spells reach a little further with every rank.
 const MELEE_CLASSES = ['paladin', 'warrior', 'rogue', 'enchanter'], AOE_GROWTH = 0.04;
@@ -298,8 +301,9 @@ const TALENT_PLAN = 2;   // raise this to hand every character their talent poin
 const ATTRS = ['strength', 'agility', 'intellect', 'stamina', 'luck'];
 const ATTR_PER_LEVEL = 1;
 const GEAR_ATTR = 0.6;
-const STAT_POWER = 0.35;  // damage or healing from one point of strength, agility or intellect
-const STAMINA_HP = 3;     // health from one point of stamina
+const ATTR_WORTH = 0.85;   // what an attribute point gives, as a share of what it once did
+const STAT_POWER = 0.35 * ATTR_WORTH;  // damage or healing from one point of strength, agility or intellect
+const STAMINA_HP = 3 * ATTR_WORTH;    // health from one point of stamina
 const DODGE_DISTANCE = 5;   // metres covered by one dodge
 const DODGE_SAFE = 0.4;     // seconds you cannot be hit
 const DODGE_RECHARGE = 6;   // seconds to get one stamina charge back

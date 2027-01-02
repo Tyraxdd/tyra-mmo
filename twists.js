@@ -8,10 +8,10 @@ const SUB_PICKS = 3;
 // code -> [what the player reads, what sim.js reads]
 const TWISTS = {
   // where an attack goes
-  bounce: ['Bounces on to 2 more nearby enemies for 40% damage.', { bounce: 2 }],
+  bounce: ['Bounces on to up to 5 more nearby enemies, each bounce doing 25% less than the one before.', { bounce: 5 }],
   splash: ['Bursts on impact: enemies next to the target take 35% damage.', { splash: 3.5, splashShare: 0.35 }],
   cleave: ['Cleaves: enemies next to the target take half damage.', { splash: 3.5 }],           // for melee blows
-  spread: ['Spreads to 2 more nearby enemies for 40% damage.', { bounce: 2 }],                  // poisons and curses
+  spread: ['Spreads to up to 5 more nearby enemies, each bounce doing 25% less than the one before.', { bounce: 5 }],                  // poisons and curses
   pierce: ['Flies its full range and hits everything in its path.', { pierce: true }],
   echo: ['Strikes again 0.6s later for 45% damage.', { echo: 0.45 }],
   linger: ['Leaves a burning patch for 3s: 6 hits of 12% damage each.', { linger: 0.12 }],
@@ -32,7 +32,7 @@ const TWISTS = {
   yank: ['Drags what it hits towards you.', { pull: 5 }],
   // what hitting gives you
   leech: ['Heals you for 30% of the damage.', { leech: 0.3 }],
-  harvest: ['If it kills, it costs no mana and is ready at once.', { harvest: true }],
+  harvest: ['If it kills, it costs no mana and its wait is halved.', { harvest: true }],
   ward: ['Each enemy hit adds a shield of 4 plus your level, up to 30% of health, for 8s.', { ward: true }],
   siphon: ['Each enemy hit gives back 1% of your mana.', { siphon: 1 }],
   rush: ['Hitting makes you run faster for 3s.', { rush: 30 }],

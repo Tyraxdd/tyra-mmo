@@ -33,7 +33,12 @@ function createTooltips(getSim) {
     const bar = owner.closest('#bottom');
     const left = bar ? Math.min(innerWidth - own.width - 4, at.left + (at.width - own.width) / 2)
       : at.left - own.width - 8 >= 0 && at.left > innerWidth / 2 ? at.left - own.width - 8 : Math.min(innerWidth - own.width - 4, at.right + 8);
-    const top = bar ? bar.querySelector('.barrow').getBoundingClientRect().top - own.height - 8 : Math.min(innerHeight - own.height - 4, at.top);
+    let top = bar ? bar.querySelector('.barrow').getBoundingClientRect().top - own.height - 8 : Math.min(innerHeight - own.height - 4, at.top);
+    // a box from a window (spell book, talents, bag) keeps off the action bar too, wherever you have dragged it
+    const row = !bar && document.querySelector('#bottom .barrow')?.getBoundingClientRect();
+    if (row && row.height && left < row.right && left + own.width > row.left && top < row.bottom && top + own.height > row.top) {
+      top = row.top - own.height - 8 >= 4 ? row.top - own.height - 8 : row.bottom + 8 + own.height <= innerHeight ? row.bottom + 8 : 4;
+    }
     const zoom = +getComputedStyle(document.documentElement).getPropertyValue('--hud') || 1;     // the box is scaled with the HUD
     box.style.left = Math.max(4, left) / zoom + 'px';
     box.style.top = Math.max(4, top) / zoom + 'px';

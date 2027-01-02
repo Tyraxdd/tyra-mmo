@@ -148,8 +148,8 @@ function createSim(character, world = null, group = null) {
     s.power += s.damage + s[cls.main] * STAT_POWER;
     s.healing = innate + s.intellect * STAT_POWER;
     s.maxHp += s.stamina * STAMINA_HP;
-    s.crit = 5 + s.luck * 0.3;
-    s.critdmg = s.luck * 0.5;
+    s.crit = 5 + s.luck * 0.3 * ATTR_WORTH;
+    s.critdmg = s.luck * 0.5 * ATTR_WORTH;
     const buff = key => Object.values(p.buffs).reduce((sum, b) => sum + (b.mods[key] || 0), 0);
     s.maxHp = Math.round(s.maxHp * (1 + (bonus('hp') + talentSum('hp') + buff('hp')) / 100) * (1 + earned.hp / 100));
     s.power = Math.round(s.power * (1 + (bonus('power') + talentSum('power') + buff('power')) / 100) * (1 + earned.dmg / 100));
@@ -413,7 +413,9 @@ function createSim(character, world = null, group = null) {
     if (p.deadT > 0) return;
     if (low && airborne()) return emit('float', { x: p.x, z: p.z, text: 'Jumped', color: '#bff2ff' });
     if (!sure && p.safe > 0) return emit('float', { x: p.x, z: p.z, text: 'Dodged', color: '#cfe4ff' });
-    let dmg = Math.round(stats().maxHp * share);
+    // the later dungeons' bosses hit harder with their marked attacks too, while one of them is fighting you
+    const harder = monsters.find(m => m.def.harder && m.angry && m.deadT <= 0 && m.area === area())?.def.harder || 1;
+    let dmg = Math.round(stats().maxHp * share * harder);
     if (fatal) { p.shield = 0; dmg = Math.ceil(p.hp); }
     else {
       if (!sure && dodged(null)) return;
@@ -633,7 +635,7 @@ function createSim(character, world = null, group = null) {
     log.killed(m);
     // Monsters far below your level give much less experience.
     const gap = c.level - m.level;
-    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1))));
+    gainXp(Math.max(1, Math.round(xpShare(size) * m.def.xp * (m.champion ? CHAMPION.xp : m.elite ? ELITE.xp : 1) * (m.rare ? RARES[m.rare].xp : 1) * (1 + 0.2 * (m.level - 1)) * clamp(1 - 0.2 * (gap - 1), 0.1, 1) * (m.level >= OUTER_FROM && !DUNGEONS[m.area] ? OUTER_XP : 1))));
     // the first time you bring a zone's champion down, its bounty is yours
     if (m.champion && !m.event && gap < 6 && !c.bounties.includes(m.area)) {
       c.bounties.push(m.area);
@@ -709,7 +711,7 @@ function createSim(character, world = null, group = null) {
       const own = table.personal || Math.random() < OWN_TYPE_CHANCE;
       const maker = own ? cls : CLASSES[pick(Object.keys(CLASSES).filter(id => id !== c.classId))];
       const item = makeItem(piece.slot, RARITIES.find(r => r.id === table.rarity), m.level, own, null, maker);
-      Object.assign(item, { name: piece.name.replace('{weapon}', maker.weapon).replace('{offhand}', maker.offhand), skin: table.skin, from: m.def.name });
+      Object.assign(item, { name: piece.name.replace('{weapon}', maker.weapon).replace('{offhand}', maker.offhand), skin: table.skin, from: m.def.name, boss: true });
       const spot = clampToWorld(m.x + Math.random() * 1.6 - 0.8, m.z + Math.random() * 1.6 - 0.8);
       drops.push({ id: shared.nextDropId++, x: spot.x, z: spot.z, item, owner: team, only: table.personal ? c.name : undefined, t: 120 });
       if (table.personal) emit('msg', { text: item.name + ' dropped for you.', rarity: item.rarity });
@@ -779,7 +781,7 @@ function createSim(character, world = null, group = null) {
 
   // Two lists of rarities you set in your inventory: what your pet leaves lying, and what is scrapped as it is picked up.
   // A dungeon boss's own pieces are never scrapped this way.
-  const scraps = item => !item.from && !!c.autoScrap?.includes(item.rarity);
+  const scraps = item => !item.boss && !!c.autoScrap?.includes(item.rarity);
   const petTakes = item => !c.petSkip?.includes(item.rarity);
   function setFilter(which, rarity) {
     const key = which === 'pet' ? 'petSkip' : which === 'scrap' ? 'autoScrap' : null;
@@ -820,7 +822,7 @@ function createSim(character, world = null, group = null) {
     const mods = modsOf(sk);
     const tree = trees.find(t => t.spells.includes(id));
     return {
-      sk, rank, mods,
+      sk: mods.reach ? { ...sk, range: mods.reach } : sk, rank, mods,     // a sub-talent may let it reach further
       cd: (sk.cd + (mods.cdAdd || 0)) * (mods.cdMult || 1) * (1 - talentSum('cd', id) / 100) * 100 / (100 + stats().haste + bonus('haste', tree)),
       cost: Math.round((MANA_COST[id] || 0) * (1 - talentSum('mana', id) / 100)),
       castTime: (CAST_TIME[id] || 0) * (mods.castMult || 1) * (1 - talentSum('cast', id) / 100) * 100 / (100 + stats().castSpeed + stats().haste + bonus('haste', tree)),
@@ -999,6 +1001,13 @@ function createSim(character, world = null, group = null) {
     }
   }
 
+  // Each dose adds a stack, up to three; every stack bites as hard as the strongest dose on it.
+  function addPoison(m, dps, secs) {
+    if (!(m.poisonT > 0)) { m.poisonTick = 1; m.poisonDps = 0; m.poisonStacks = 0; }
+    m.poisonStacks = Math.min(POISON_STACKS, (m.poisonStacks || 0) + 1);
+    m.poisonDps = Math.max(m.poisonDps, dps);
+    m.poisonT = Math.max(m.poisonT || 0, secs); m.poisonBy = me;
+  }
   // Slows, stuns and poison that a spell leaves on whoever it hits.
   function afflict(m, sk, id) {
     if (m.deadT > 0) return;
@@ -1006,10 +1015,7 @@ function createSim(character, world = null, group = null) {
     if (sk.slow) m.slowT = Math.max(m.slowT || 0, sk.slow + longer + talentSum('slowdur', id));
     if (sk.freeze) m.freezeT = Math.max(m.freezeT || 0, sk.freeze + longer);
     if (sk.poison) {
-      const dps = stats().power * sk.poison * (1 + talentSum('poison', id) / 100), already = m.poisonT > 0;
-      if (!already) m.poisonTick = 1;
-      m.poisonDps = already ? Math.max(m.poisonDps, dps) : dps;
-      m.poisonT = 8; m.poisonBy = me;
+      addPoison(m, stats().power * sk.poison * (1 + talentSum('poison', id) / 100), 8);
     }
   }
   const within = (centre, radius) => living().filter(m => dist(m, centre) <= radius + m.def.size * 0.5 && sight(centre, m));
@@ -1121,6 +1127,7 @@ function createSim(character, world = null, group = null) {
     pet.kind = kind;
     const room = c.bag.length < BAG_SIZE;
     const want = drops.filter(d => mayTake(d) && petTakes(d.item) && (room || scraps(d.item)) && dist(p, d) < 12).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
+    pet.fetch = !!want;     // off after something: the screen follows it there
     const goal = want || { x: p.x - 1.4, z: p.z - 1 }, dx = goal.x - pet.x, dz = goal.z - pet.z, far = Math.hypot(dx, dz);
     if (dist(p, pet) > 30) Object.assign(pet, { x: p.x, z: p.z });
     else if (far > 0.1) {
@@ -1275,7 +1282,7 @@ function createSim(character, world = null, group = null) {
   // a kill pays for itself
   function payBack(id) {
     p.mana = Math.min(manaMax(c.level), p.mana + skillInfo(id).cost);
-    p.cds[id] = 0;
+    p.cds[id] = (p.cds[id] || 0) / 2;
   }
   // A patch left burning where a spell landed. One per spell: a new one replaces the old.
   function lingerAt(at, r, dmg, id, drain, mods) {
@@ -1287,7 +1294,7 @@ function createSim(character, world = null, group = null) {
   const helped = (mods, ally, amount) => { for (const h of mods.hooks || []) h.ally?.(mods.ctx, ally, amount); };
   // what subkit.js is given of these workings
   const kit = {
-    stats: () => stats(), name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
+    stats: () => stats(), addPoison, name: () => c.name, manaMax: () => manaMax(c.level), clock: () => shared.clock, within: (at, r) => within(at, r), strike, hurt: hurtMonster, drag, emit,
     friends: () => friends(), later: (t, fn) => incoming.push({ t, land: fn }), afflict,
     blows: m => (p.onFoe?.m === m && shared.clock - p.onFoe.t < 8 ? p.onFoe.n : 0),
     springTraps(id) {
@@ -1317,17 +1324,17 @@ function createSim(character, world = null, group = null) {
     if (mods.bounce) {
       const struck = [target];
       // from one enemy on to the nearest the chain has not touched
-      const hop = (from, left) => {
+      const hop = (from, left, share) => {
         const next = living().filter(m => !struck.includes(m) && dist(m, from) <= 8 && sight(from, m)).sort((a, b) => dist(from, a) - dist(from, b))[0];
         if (!next) return;
         struck.push(next);
         emit('bolt', { by: p, hop: true, from: { x: from.x, z: from.z }, to: { x: next.x, z: next.z }, color: cls.color, time: 0.2, id, aim: next });
         incoming.push({ t: 0.2, land() {
-          drain(hitWith(next, dmg * 0.4, id, sk, mods, p));
-          if (left > 1) hop(next, left - 1);
+          drain(hitWith(next, dmg * share, id, sk, mods, p));
+          if (left > 1) hop(next, left - 1, share * BOUNCE_KEEPS);
         } });
       };
-      hop(target, mods.bounce);
+      hop(target, BOUNCES, BOUNCE_KEEPS);
     }
     if (mods.echo) incoming.push({ t: 0.5, land() { if (target.deadT <= 0) drain(hitWith(target, dmg * mods.echo, id, sk, mods, p)); } });
   }
@@ -2035,9 +2042,9 @@ function createSim(character, world = null, group = null) {
         m.poisonTick += 1;
         if (Math.random() * 100 < talentSum('spread')) {
           const next = living().find(o => o !== m && !(o.poisonT > 0) && dist(o, m) < 5 && sight(m, o));
-          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, angry: true });
+          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, poisonStacks: m.poisonStacks, angry: true });
         }
-        (m.poisonBy || me).hit(m, m.poisonDps);
+        (m.poisonBy || me).hit(m, m.poisonDps * (m.poisonStacks || 1));
         if (m.deadT > 0) return true;
       }
     }
