@@ -301,6 +301,9 @@ const AUTO_BARE = 1.125, AUTO_WEAPON = 2.25;   // damage a second: with bare han
 // Talent points: two every three levels (66 at level 100). That fills one tree of 44 to its last talent and
 // half of another.
 // From here the open world hits harder: monsters outside dungeons have this much more health and damage.
+// Monsters up to LEASH_LEVEL out in the zones give up when dragged LEASH metres from their spot: they cannot be hurt
+// while they run home, and are whole again.
+const LEASH_LEVEL = 20, LEASH = 40;
 const STEEP_FROM = 100, STEEP = 1.7;
 const talentPoints = level => Math.floor(level * 2 / 3);
 const TALENT_PLAN = 2;   // raise this to hand every character their talent points back once

@@ -510,6 +510,7 @@ function snapshot(client, events) {
     ev: events,
     others: others.map(o => ({ pid: o.pid, p: placed(o, writer.fields(o.sim.player)), maxHp: o.sim.stats().maxHp, z: writer.write(o.sim.zones), o: writer.write(o.sim.orbs) })),
     // things that change rarely
+    bounty: fresh(client, 'bounty', sim.bounty()),
     events: fresh(client, 'events', sim.allEvents().map(({ kind, zone, x, z, title, boss }) => ({ kind, zone, x, z, title, boss }))),
     event: fresh(client, 'event', sim.event() ? (({ kind, zone, x, z, title, boss }) => ({ kind, zone, x, z, title, boss }))(sim.event()) : null),
     who: fresh(client, 'who', others.map(o => ({ pid: o.pid, name: o.name, classId: o.classId, mate: o.party === party, equip: o.sim.character.equip, look: o.sim.character.look }))),

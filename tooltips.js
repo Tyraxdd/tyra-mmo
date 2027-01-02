@@ -96,7 +96,7 @@ function createTooltips(getSim) {
     if (v.ambush) html += line(`From stealth: ×${+v.ambush.toFixed(2)} damage`);
     if (sk.kind === 'blink') html += line(sk.rush ? `Rushes to a target within ${sk.base}m, or ${sk.base}m ahead` : sk.behind ? `Moves you behind a target within ${sk.base}m` : `Moves you ${sk.base}m`);
     if (sk.kind === 'reset') html += line(`Resets: ${sk.reset.map(other => sim.findSkill(other).name).join(', ')}`);
-    if (v.petDamage) html += line(`Minion: ${span(v.petDamage)} damage every 2s, ${v.petHealth} health`, 'num');
+    if (v.petDamage) html += line(`Minion: ${span(v.petDamage)} damage every ${+(200 / (100 + getSim().stats().haste)).toFixed(1)}s, ${v.petHealth} health`, 'num') + line('It has your critical chance, critical damage, armor and haste.', 'num');
     for (const s of pickedSubs(sim.character, sk)) html += line(`${s.name}: ${s.desc}`, 'subline');
     if (nextRank && v.rank && v.rank < SKILL_MAX) {
       const next = headline(sim.preview(id, v.rank + 1));

@@ -6,13 +6,29 @@
 function createRig(THREE, dom) {
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rig = { yaw: Math.PI, pitch: 0.4, far: 13, dist: 13, held: 0, dragged: false, backing: false, turning: false, spin: 0, seenYaw: Math.PI, seenPitch: 0.4 };
-  let start = null, ours = false;     // ours: we let the cursor go ourselves, so we may take it back
+  let start = null, wants = false, retry = 0, fresh = false, before = 0;
   rig.locked = () => document.pointerLockElement === dom;
-  rig.lock = () => { try { dom.requestPointerLock()?.catch?.(() => {}); } catch { /* the drag still works */ } };
+  // The browser turns a request down for a moment after Esc let the mouse go. Asking once more after that saves the
+  // player a second click.
+  const ask = again => { try { dom.requestPointerLock()?.catch?.(again); } catch { /* the drag still works */ } };
+  rig.lock = () => {
+    clearTimeout(retry);
+    ask(() => { retry = setTimeout(() => { if (wants && !rig.locked()) ask(() => {}); }, 1300); });
+  };
+  document.addEventListener('pointerlockchange', () => { fresh = rig.locked(); before = 0; });
   // Called every frame with whether the game should have the mouse right now.
   rig.want = wanted => {
-    if (!wanted && rig.locked()) { ours = true; document.exitPointerLock(); }
-    else if (wanted && ours) { ours = false; if (!rig.locked()) rig.lock(); }
+    const back = wanted && !wants;      // a window was just closed or Alt let go: aim again straight away
+    wants = wanted;
+    if (!wanted && rig.locked()) document.exitPointerLock();
+    else if (back && !rig.locked()) rig.lock();
+  };
+  // Browsers now and then report one wild jump from a locked mouse, above all as they take hold of it.
+  const wild = (x, y) => {
+    const size = Math.hypot(x, y), odd = fresh && size > 40 || size > 250 && size > before * 4;
+    fresh = false;
+    before = size;
+    return odd;
   };
   const turn = (x, y, across, down) => {
     rig.yaw -= clamp(x, -300, 300) * across;
@@ -30,7 +46,7 @@ function createRig(THREE, dom) {
     rig.held = e.buttons;
     if ((e.buttons & 3) === 3) rig.combo = true;      // walking with both buttons is not a click
     if (rig.locked()) {
-      if (e.movementX || e.movementY) { turn(e.movementX, e.movementY, 0.0028, 0.0022); rig.moved = true; }
+      if ((e.movementX || e.movementY) && !wild(e.movementX, e.movementY)) { turn(e.movementX, e.movementY, 0.0028, 0.0022); rig.moved = true; }
       return;
     }
     if (!e.buttons || !start) return;

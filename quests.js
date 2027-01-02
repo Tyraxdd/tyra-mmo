@@ -12,13 +12,20 @@ const myTrainer = classId => NPCS.find(n => n.role === 'trainer' && n.cls === cl
 function questList(classId) {
   const trainer = myTrainer(classId), className = CLASSES[classId].name;
   const list = [
-    { id: 'welcome', name: 'First Steps', level: 1, from: 'guide', to: 'guide', goal: { kill: 'meadow', count: 5 }, xp: 0.35, coins: 5,
+    // The tutorial: how to play before the hunt, what to do with the spoils after it. It hands over your first pet.
+    { id: 'welcome', name: 'First Steps', level: 1, from: 'guide', to: 'guide', goal: { kill: 'meadow', count: 5 }, xp: 0.35, coins: 5, pet: true,
       offer: [`Welcome to Tyra, young ${className}. I'm Pip, and I help newcomers find their feet.`,
-        'Walk north up the road and through the gate to Dewdrop Woods. Defeat five of the creatures there, then come back to me.',
-        `Your trainer is ${trainer.name}. Look for the gold star in town and on your little map.`],
-      doing: 'North through the gate, five creatures in Dewdrop Woods. Press your number keys to cast.',
-      done: ['Back in one piece! You will do well here. Take these coins; your trainer can teach you with them.'] },
-    { id: 'mentor', name: `Your Mentor: ${trainer.name}`, level: 5, to: trainer.id, goal: { talk: true }, xp: 0.4, coins: 10,
+        'Moving: W A S D walks, the mouse looks around, and holding Alt gives you your cursor back.',
+        'Fighting: Tab or a click picks a target and the number keys cast. Space jumps and Shift dodges. When a monster marks the ground, get out of it; pale blue marks can be jumped over.',
+        'Staying alive: Q and E drink potions, and X sits you down to recover between fights.',
+        'Now walk north up the road and through the gate to Dewdrop Woods. Defeat five creatures there, then come back to me and I will have a little friend for you.'],
+      doing: 'North through the gate: defeat five creatures in Dewdrop Woods. Tab picks a target, the number keys cast.',
+      done: ['Back in one piece! Here, take this Little Slime. It hops after you and gathers your loot; you can tell it what to leave in your bag window (I).',
+        'Loot: press F to pick things up yourself. Gear helps but is never required. Every hunting ground has its own set, and what you do not need can be scrapped to upgrade what you wear.',
+        'Growing: each level gives an attribute point (in your bag window), talent points come as you go (T), and your trainer has something new every five levels. Look for the gold star in town.',
+        'Hunting is the heart of it. Every creature you hunt fills its page in the Bestiary (J) and makes you a little stronger. Watch for champions, and for packs with a leader.',
+        'M shows the world, P is your party, and Esc holds the options. Good hunting!'] },
+    { id: 'mentor', name: `Your Mentor: ${trainer.name}`, level: 4, to: trainer.id, goal: { talk: true }, xp: 0, lift: 6, coins: 10,      // lift: brings you straight to that level
       done: [`"You've grown. Good. From now on come to me every five levels: there is always something new to learn, and your old spells can be made stronger."`,
         '"Remember where I stand. You will be back."'] },
   ];
@@ -79,12 +86,24 @@ function createQuestLog(c, emit, gainXp) {
     emit('msg', { text: `New quest: ${q.name}` });
     emit('saved', {});
   }
+  // the slime comes with the tutorial; whoever passes it over still gets one, or they would never have it
+  function givePet() {
+    if (c.slime !== false) return;
+    c.slime = true;
+    if (c.companion !== 'wisp') delete c.companion;
+    emit('msg', { text: 'The Little Slime is yours. It gathers your loot.' });
+  }
   function finish(q) {
+    if (q.pet) givePet();
     c.quests[q.id].state = 'done';
     c.coins += q.coins;
     emit('msg', { text: `Quest complete: ${q.name}  (+${q.coins} coins)` });
     emit('banner', { text: 'Quest complete', detail: q.name, quest: true });
-    gainXp(Math.round(xpToNext(c.level) * q.xp));
+    if (q.lift) {      // just enough to stand at that level, and nothing for one who is there already
+      let short = -c.xp;
+      for (let level = c.level; level < q.lift; level++) short += xpToNext(level);
+      if (short > 0 && c.level < q.lift) gainXp(short, true);
+    } else gainXp(Math.round(xpToNext(c.level) * q.xp));
     emit('saved', {});
   }
   function progress(q) {
@@ -111,7 +130,7 @@ function createQuestLog(c, emit, gainXp) {
   }
 
   return {
-    // zone quests begin when you set foot there; the trainer calls for you at level 5
+    // zone quests begin when you set foot there; the trainer calls for you at level 4
     check(area) {
       for (const q of list) if (!q.from && offered(q) && (!q.zone || q.zone === area)) start(q);
     },
@@ -148,6 +167,7 @@ function createQuestLog(c, emit, gainXp) {
       const q = byId(id);
       if (!q || !skippable(q) || state(q) === 'done' || state(q) === 'skipped' || (!state(q) && !offered(q))) return;
       c.quests[q.id] = { state: 'skipped', n: 0 };
+      if (q.pet) givePet();
       emit('msg', { text: `Quest skipped: ${q.name}` });
       emit('saved', {});
     },
@@ -171,7 +191,7 @@ function createQuestLog(c, emit, gainXp) {
             : q.goal.kill ? `Defeat creatures in ${TILES.find(t => t.id === q.goal.kill).name}: ${got.n}/${need(q)}`
               : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : noted(q).length ? `Down: ${noted(q).map(bossName).join(', ')}. Now defeat ${standing(q)}` : q.doing;
         const target = !got ? q.from : got.state === 'ready' ? q.to : null;
-        rows.push({ id: q.id, name: q.name, task, skip: skippable(q), level: q.level, coins: q.coins, xp: q.xp, npc: target,
+        rows.push({ id: q.id, name: q.name, task, pet: !!q.pet, lift: q.lift, skip: skippable(q), level: q.level, coins: q.coins, xp: q.xp, npc: target,
           area: target ? npc(target).area || 'town' : q.zone || q.goal.kill || q.goal.dungeon || null, champion: q.goal.champion ? q.goal.name : null,
           rank: (q.id === 'welcome' ? 0 : got?.state === 'ready' ? 1 : q.id === 'mentor' || q.goal.boss ? 2 : 3) });
       }

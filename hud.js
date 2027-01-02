@@ -11,7 +11,7 @@ const DOLL_HANDS = ['weapon', 'necklace', 'offhand'];   // under the character
 let pressSlot = null;       // set by view.js: what a click on a hotbar slot does
 function createHud({ getSim, settings, onSettings, onChangeClass, portrait, picture, shot, party }) {
   const bestiary = createBestiaryUi({ getSim, shot });
-  const PANELS = ['talents', 'spells', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
+  const PANELS = ['talents', 'spells', 'bag', 'map', 'gamemenu', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
   // five sizes for everything drawn over the game; the middle one is what it was designed at
   const HUD_SIZES = [['Smallest', 0.75], ['Small', 0.87], ['Normal', 1], ['Large', 1.15], ['Largest', 1.3]];
   const sizeHud = () => document.documentElement.style.setProperty('--hud', (HUD_SIZES[settings.hud ?? 2] || HUD_SIZES[2])[1]);
@@ -232,7 +232,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     grid('Stash', c.stash, STASH_SIZE, id => sim.withdraw(id), 'stash', d => { if (d.from === 'bag') sim.deposit(d.id); });
   }
   // the quest log, and a conversation with someone who has a quest for you
-  const rewardText = q => !q.xp && !q.coins ? '' : `Reward: ${Math.round(q.xp * XP_RATE * 100)}% of a level and ${q.coins} coins`;
+  const rewardText = q => !q.xp && !q.coins ? '' : q.lift ? `Reward: ${getSim().character.level < q.lift ? `straight to level ${q.lift} and ` : ''}${q.coins} coins` : `Reward: ${Math.round(q.xp * XP_RATE * 100)}% of a level${q.pet ? ',' : ' and'} ${q.coins} coins${q.pet ? ' and the Little Slime pet' : ''}`;
   function renderQuests() {
     const sim = getSim(), el = panel('quests', 'Quest Log'), rows = sim.log.entries(), tracked = trackedQuest();
     if (!rows.length) element('dim', el).textContent = 'Nothing on your list. Explore further, or level up.';
@@ -360,6 +360,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     const sim = getSim(), c = sim.character, s = sim.stats(), auto = AUTO[c.classId];
     const main = STAT_NAMES[sim.cls.main], pct = n => +n.toFixed(1) + '%';
     const range = (a, b) => a === b ? a : a + '–' + b;
+    const minion = sim.cls.skills.some(sk => sk.pet) ? ' Your minion has this too.' : '';
     const faster = s.haste > 0 ? pct(100 - 10000 / (100 + s.haste)) : '0%';
     const perPoint = (key, base) => {
       const does = [sim.cls.main === key ? '+' + +STAT_POWER.toFixed(2) + ' damage' : '', base].filter(Boolean);
@@ -377,12 +378,12 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     row('Damage', range(s.powerMin, s.powerMax), `Your spells hit for a share of this number: the higher it is, the harder every damage spell hits. It comes from your level, your weapon, ${main} and percentage bonuses.`);
     row('Healing', s.healing, 'Your heals and shields grow with this. It comes from your level, Intellect and percentage bonuses.');
     if (s.autoMax) row('Auto attack', range(s.autoMin, s.autoMax), `One swing or shot every ${auto.every}s once a fight has started. It grows only with your weapon's damage.`);
-    row('Critical chance', pct(s.crit), `The chance that a hit is a critical one. You always have 5%, and each point of Luck adds ${+(0.3 * LUCK_WORTH).toFixed(2)}%. Talents can add more to single spells.`);
-    row('Critical damage', pct(150 * (1 + s.critdmg / 100)), 'What a critical hit does, compared with a normal one. It starts at 150%, and Luck raises it.');
-    row('Haste', pct(s.haste), `Shortens spell cooldowns and cast times. Right now they are ${faster} shorter.`);
+    row('Critical chance', pct(s.crit), `The chance that a hit is a critical one. You always have 5%, and each point of Luck adds ${+(0.3 * LUCK_WORTH).toFixed(2)}%. Talents can add more to single spells.` + minion);
+    row('Critical damage', pct(150 * (1 + s.critdmg / 100)), 'What a critical hit does, compared with a normal one. It starts at 150%, and Luck raises it.' + minion);
+    row('Haste', pct(s.haste), `Shortens spell cooldowns and cast times. Right now they are ${faster} shorter.` + (minion && ' Your minion attacks faster too.'));
     title('Defence');
     row('Health', s.maxHp, 'How much damage you can take. It comes from your level, Stamina (3 health a point) and percentage bonuses.');
-    row('Armor', s.armor, `Takes ${pct(100 * armorCut(s.armor, c.level))} off ordinary hits. Each point counts for a little less than the one before. Marked attacks from elites and bosses take a share of your health and ignore armor: step out of them.`);
+    row('Armor', s.armor, `Takes ${pct(100 * armorCut(s.armor, c.level))} off ordinary hits. Each point counts for a little less than the one before. Marked attacks from elites and bosses take a share of your health and ignore armor: step out of them.` + minion);
     if (sim.cls.block) row('Block', pct(sim.cls.block), 'The chance to block an ordinary hit, which cuts it by 65%. Talents can add to it.');
     row('Dodge charges', 1 + s.dodge, `How many dodges you can store. A dodge keeps you from being hit for ${DODGE_SAFE}s, and one charge comes back every ${DODGE_RECHARGE}s.`);
     title('Other');
@@ -450,11 +451,12 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
 
     // the pet slot: press it to change who follows you and gathers your loot
     const petRow = element('petslot', el), kind = sim.companion(), pet = COMPANIONS[kind];
-    const choices = ['slime', ...(sim.petUnlocked() ? ['wisp'] : []), 'none'];
+    const owned = sim.character.slime !== false;
+    const choices = [...(owned ? ['slime'] : []), ...(sim.petUnlocked() ? ['wisp'] : []), 'none'];
     const slot = button(petRow, '', () => sim.setCompanion(choices[(choices.indexOf(kind) + 1) % choices.length]));
     slot.className = 'cell' + (pet ? ' has common' : ' empty');
     slot.innerHTML = `<i class="pet ${kind}"></i>`;
-    tips.attach(slot, () => `<b>${pet ? pet.name : 'No pet'}</b><div class="dim">${pet ? pet.about : 'Nobody gathers your loot.'} Press to change.</div>`);
+    tips.attach(slot, () => `<b>${pet ? pet.name : 'No pet'}</b><div class="dim">${pet ? pet.about : 'Nobody gathers your loot.'} ${owned || sim.petUnlocked() ? 'Press to change.' : 'Pip gives you one for First Steps.'}</div>`);
     element('dim', petRow).textContent = 'Pet: ' + (pet ? pet.name : 'none');
     // the two rarity filters, each opening its row of four
     for (const [which, label] of [['pet', 'Pet picks up'], ['scrap', 'Auto scrap']]) {
@@ -512,59 +514,74 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     element('dim', row).textContent = `Next: ${gains.join(', ')}`;
     button(row, `Upgrade to +${step + 1}  (${cost.scrap} scrap, ${cost.coins} coins)`, () => sim.upgrade(item.id), !!sim.upgradeBlocked(item));
   }
+  // Esc opens the menu; Options holds every setting, a page at a time.
+  const OPTION_PAGES = [['game', 'Game'], ['interface', 'Interface'], ['graphics', 'Graphics'], ['sound', 'Sound'], ['controls', 'Controls'], ['about', 'About']];
+  let page = 'game';
+  function renderMenu() {
+    const el = panel('gamemenu', 'Menu');
+    button(el, 'Back to the game', closeAll);
+    button(el, 'Options', () => toggle('settings'));
+    button(el, 'Character select', () => { closeAll(); onChangeClass(); });
+  }
   function renderSettings() {
-    const el = panel('settings', 'Settings');
-    element('section', el).textContent = 'Graphics';
-    const row = element('row', el);
-    for (const q of ['low', 'medium', 'high']) {
-      const b = button(row, q[0].toUpperCase() + q.slice(1), () => { settings.quality = q; onSettings(); renderSettings(); });
-      if (settings.quality === q) b.className = 'chosen';
+    const el = panel('settings', 'Options');
+    const tabs = element('row tabs', el);
+    for (const [id, name] of OPTION_PAGES) {
+      const b = button(tabs, name, () => { page = id; rebinding.id = null; renderSettings(); });
+      if (page === id) b.className = 'chosen';
     }
-    element('dim', el).textContent = 'Low turns off shadows and small scenery and renders at a lower resolution.';
-    element('section', el).textContent = 'Interface size';
-    const sizes = element('row sizes', el);
-    HUD_SIZES.forEach(([name], i) => {
-      const b = button(sizes, name, () => { settings.hud = i; sizeHud(); onSettings(); renderSettings(); });
-      if ((settings.hud ?? 2) === i) b.className = 'chosen';
-    });
-    element('section', el).textContent = 'Sound';
-    for (const [key, name, usual] of [['sound', 'Effects', 0.6], ['ambience', 'Background', 0.4]]) {
+    const section = name => { element('section', el).textContent = name; };
+    const choices = (list, current, pick, kind = 'row') => {
+      const row = element(kind, el);
+      for (const [id, name] of list) {
+        const b = button(row, name, () => { pick(id); onSettings(); renderSettings(); });
+        if (current === id) b.className = 'chosen';
+      }
+    };
+    const onOff = (name, on, set) => {
+      const b = button(element('row', el), `${name}: ${on ? 'on' : 'off'}`, () => { set(!on); onSettings(); renderSettings(); });
+      if (on) b.className = 'chosen';
+    };
+    const percent = (name, key, usual) => {
       const line = element('row', el), text = element('', line), bar = document.createElement('input');
       const write = () => { text.textContent = `${name}: ${Math.round((settings[key] ?? usual) * 100)}%`; };
       Object.assign(bar, { type: 'range', min: 0, max: 100, step: 5, value: Math.round((settings[key] ?? usual) * 100) });
       bar.oninput = () => { settings[key] = bar.value / 100; write(); onSettings(); };
       write();
       line.appendChild(bar);
-    }
-    element('section', el).textContent = 'Camera';
-    const views = element('row', el);
-    for (const [id, name] of [['third', 'Behind you'], ['top', 'Top down']]) {
-      const b = button(views, name, () => { settings.camera = id; onSettings(); renderSettings(); });
-      if ((settings.camera || 'third') === id) b.className = 'chosen';
-    }
-    element('section', el).textContent = 'Combat';
-    const fade = element('row', el), label = element('', fade), slider = document.createElement('input');
-    const say = () => { label.textContent = `Other players' spells: ${Math.round((settings.others ?? 0.4) * 100)}%`; };
-    Object.assign(slider, { type: 'range', min: 0, max: 100, step: 5, value: Math.round((settings.others ?? 0.4) * 100) });
-    slider.oninput = () => { settings.others = slider.value / 100; say(); onSettings(); };
-    say();
-    fade.appendChild(slider);
-    const dps = element('row', el);
-    const show = button(dps, `Damage meter: ${settings.meter === false ? 'off' : 'on'} (${KEYS.label('k')})`, toggleMeter);
-    if (settings.meter !== false) show.className = 'chosen';
-    element('section', el).textContent = 'Screen';
-    element('dim', el).textContent = 'Drag any window or part of the screen to move it (hold Alt for the cursor). Each character remembers its own.';
-    button(el, 'Put everything back', movable.reset);
-    const shaking = button(element('row', el), `Screen shake: ${settings.shake === false ? 'off' : 'on'}`, () => { settings.shake = settings.shake === false; onSettings(); renderSettings(); });
-    if (settings.shake !== false) shaking.className = 'chosen';
-    element('section', el).textContent = 'Character';
-    button(el, 'Character select', onChangeClass);
-    if (!ONLINE) element('section', el).textContent = 'Testing';
-    if (!ONLINE) button(el, 'Gain 5 levels', () => getSim().testLevels(5));
-    if (!ONLINE) button(el, 'Put a gear set in my bag', () => { getSim().testGear(); message('A set of gear is in your bag (I).'); });
-    element('section', el).textContent = 'Controls';
-    button(el, rebinding.open ? 'Hide key bindings' : 'Key bindings', () => { rebinding.open = !rebinding.open; rebinding.id = null; renderSettings(); });
-    if (rebinding.open) {
+    };
+    if (page === 'game') {
+      section('Camera');
+      choices([['third', 'Behind you'], ['top', 'Top down']], settings.camera || 'third', id => { settings.camera = id; });
+      section('Combat');
+      percent("Other players' spells", 'others', 0.4);
+      onOff('Screen shake', settings.shake !== false, on => { settings.shake = on; });
+      if (!ONLINE) {
+        section('Testing');
+        button(el, 'Gain 5 levels', () => getSim().testLevels(5));
+        button(el, 'Put a gear set in my bag', () => { getSim().testGear(); message('A set of gear is in your bag (I).'); });
+      }
+    } else if (page === 'interface') {
+      section('Interface size');
+      choices(HUD_SIZES.map(([name], i) => [i, name]), settings.hud ?? 2, i => { settings.hud = i; sizeHud(); }, 'row sizes');
+      section('Your character');
+      onOff('Health, mana and stamina above your head', !!settings.overhead, on => { settings.overhead = on; });
+      element('dim', el).textContent = 'The top down view always shows them.';
+      section('Screen');
+      const b = button(element('row', el), `Damage meter: ${settings.meter === false ? 'off' : 'on'} (${KEYS.label('k')})`, toggleMeter);
+      if (settings.meter !== false) b.className = 'chosen';
+      element('dim', el).textContent = 'Drag any window or part of the screen to move it (hold Alt for the cursor). Each character remembers its own.';
+      button(el, 'Put everything back where it was', () => movable.reset());
+    } else if (page === 'graphics') {
+      section('Quality');
+      choices(['low', 'medium', 'high'].map(q => [q, q[0].toUpperCase() + q.slice(1)]), settings.quality, q => { settings.quality = q; });
+      element('dim', el).textContent = 'Low turns off shadows and small scenery and renders at a lower resolution.';
+    } else if (page === 'sound') {
+      section('Volume');
+      percent('Effects', 'sound', 0.6);
+      percent('Background', 'ambience', 0.4);
+    } else if (page === 'controls') {
+      section('Key bindings');
       element('dim', el).textContent = 'Click a key, then press the new one (Esc cancels). A key already in use swaps places. Esc, Alt, Enter, Shift, Ctrl and the arrows stay as they are.';
       const list = element('binds', el);
       for (const [id, name] of KEY_ACTIONS) {
@@ -574,7 +591,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
         if (rebinding.id === id) b.className = 'chosen';
       }
       button(el, 'Back to the usual keys', () => { rebinding.id = null; KEYS.reset(); renderSettings(); });
-    }
+      section('How to play');
     const K = id => KEYS.label(id);
     element('dim', el).innerHTML = [
       'Click the game to lock the mouse to it', `Move: ${K('w')} and ${K('s')} walk, ${K('a')} and ${K('d')} step sideways`,
@@ -585,8 +602,11 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       `Pick up loot / talk: ${K('f')}`, `Draw / put away staff: ${K('z')}`, `Sit to recover health and mana: ${K('x')}`,
       `Health potion ${K('q')} · Mana potion ${K('e')}`, `Talents ${K('t')} · Bag ${K('i')} · Map ${K('m')} · Close Esc`,
       'Zoom: mouse wheel', 'Top-down view: the walking keys move across the screen'].join('<br>');
-    element('section', el).textContent = 'Credits';
+    } else {
+      section('Credits');
     element('dim', el).innerHTML = 'Icons from game-icons.net (CC BY 3.0) by Lorc, Delapouite, Skoll, sbed, Carl Olsen, Lucas, John Redman, Willdabeast, IronGamer, Felbrigg and DarkZaitzev, recoloured.<br>Models and sounds: Quaternius, Kay Lousberg, Kenney, Tennessippi, rubberduck, isaiah658 and others on opengameart.org.';
+    }
+    button(el, '\u2190 Back to the menu', () => toggle('gamemenu')).className = 'back';
   }
 
   // ---- re-binding keys ----
@@ -1034,8 +1054,8 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       g.font = `bold ${here ? 13 : 11}px sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(e.boss ? '★' : '⚔', ex, ez + 4.5);
     }
     // the champion your quest here asks for is always marked, followed or not: on the rim, with an arrow, when off the map
-    if (sim.character.quests['champ-' + sim.area()]?.state === 'active') for (const m of sim.monsters) {
-      if (!m.champion || m.event || m.deadT > 0 || m.area !== sim.area()) continue;
+    const bounty = sim.bounty();
+    for (const m of bounty ? [bounty] : []) {
       const dx = sx(m.x) - w / 2, dz = sz(m.z) - h / 2, d = Math.max(Math.abs(dx), Math.abs(dz)), rim = w / 2 - 16, off = d > rim;
       const ex = off ? w / 2 + dx / d * rim : sx(m.x), ez = off ? h / 2 + dz / d * rim : sz(m.z);
       if (off) {
@@ -1047,7 +1067,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       g.beginPath(); g.arc(ex, ez, 8, 0, Math.PI * 2); g.fillStyle = '#ff6a2a'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#ffd34a'; g.stroke();
       g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText('!', ex, ez + 4);
     }
-    if (goal && !(goal.champion && sim.character.quests['champ-' + sim.area()]?.state === 'active')) {       // held on the rim of the map when it is further off than the map shows
+    if (goal && !(goal.champion && bounty)) {       // held on the rim of the map when it is further off than the map shows
       const dx = sx(goal.x) - w / 2, dz = sz(goal.z) - h / 2, far = Math.max(Math.abs(dx) / (w / 2 - 12), Math.abs(dz) / (h / 2 - 12), 1);
       const gx = w / 2 + dx / far, gz = h / 2 + dz / far;
       dot(view.cx + (gx - w / 2) / view.scale, view.cz + (gz - h / 2) / view.scale, 7, '#1b1530');
@@ -1087,8 +1107,12 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     $(id).hidden = !open;
     refresh();
     if (open && id === 'settings') renderSettings();
+    if (open && id === 'gamemenu') renderMenu();
   }
-  for (const id of ['talents', 'spells', 'bag', 'map', 'settings', 'quests', 'bestiary', 'party']) $('btn-' + id).onclick = () => toggle(id);
+  for (const id of ['talents', 'spells', 'bag', 'map', 'quests', 'bestiary', 'party']) $('btn-' + id).onclick = () => toggle(id);
+  $('btn-settings').onclick = () => toggle('gamemenu');
+  // a pressed button gives up the keyboard, or a later Enter would press it again out of nowhere
+  addEventListener('click', e => e.target.closest?.('button')?.blur());
 
   // ---- your party: your ID, who is with you, and who you can invite ----
   let typed = '';

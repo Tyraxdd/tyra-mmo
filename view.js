@@ -987,8 +987,7 @@ function keepShaders(THREE) {
     if (petView && petView.userData.type !== pet?.type) { scene.remove(petView); petView = null; }
     if (pet) {
       if (!petView) { petView = art.makePet(pet.type); petView.userData.type = pet.type; }
-      petView.position.set(pet.x, Math.abs(Math.sin(time * 5)) * 0.08, pet.z);
-      petView.rotation.y = pet.face;
+      walkPet(petView, pet, sim.player, time);
       art.animatePet(petView, time);
     }
     if (!hero) return;
@@ -1591,7 +1590,7 @@ function keepShaders(THREE) {
       if (aiming !== null) stopAiming();
       else if (hud.openPanel()) hud.closeAll();
       else if (sim.player.target) sim.setTarget(null);
-      else hud.toggle('settings');
+      else if (!e.repeat && !sim.player.travel && $('loading').hidden) hud.toggle('gamemenu');      // never on the way between zones
     } else if (k === 'tab') { e.preventDefault(); sim.nextTarget(); }
     else keys.add(k);
   });
@@ -1639,6 +1638,40 @@ function keepShaders(THREE) {
     model.traverse(o => { o.raycast = () => {}; });
     model.userData.kind = kind;
     return model;
+  }
+  // Your summoned pet. Beside you it is walked by your own screen, after where you are drawn; in a fight it glides from
+  // one word of the rules to the next, so online it never moves in jerks.
+  function walkPet(view, pet, owner, time) {
+    const me = view.userData, now = performance.now() / 1000, dt = Math.min(0.1, now - (me.last ?? now));
+    me.last = now;
+    if (me.x === undefined || Math.hypot(pet.x - me.x, pet.z - me.z) > 12 && pet.fighting || Math.hypot(owner.x - me.x, owner.z - me.z) > 30) {
+      Object.assign(me, { x: pet.x, z: pet.z, face: pet.face, toX: undefined });
+    }
+    const was = { x: me.x, z: me.z };
+    if (pet.fighting) {
+      if (pet.x !== me.toX || pet.z !== me.toZ) {
+        const span = Math.max(0.03, Math.min(0.25, now - (me.heard ?? now)));
+        Object.assign(me, { fromX: me.x, fromZ: me.z, toX: pet.x, toZ: pet.z, span, since: 0, heard: now });
+      }
+      me.since += dt;
+      const k = Math.min(1, me.since / me.span);
+      me.x = me.fromX + (me.toX - me.fromX) * k;
+      me.z = me.fromZ + (me.toZ - me.fromZ) * k;
+    } else {
+      me.toX = undefined;
+      const dx = owner.x - me.x, dz = owner.z - me.z, far = Math.hypot(dx, dz);
+      // it sets off when you are a few steps away and comes right up before it stops, so it never stutters after you
+      me.following = far > 2.5 || me.following && far > 1.8;
+      if (me.following) {
+        const step = Math.min(far - 1.8, Math.max(3, (far - 1.8) * 3) * dt);
+        me.x += dx / far * step; me.z += dz / far * step;
+      }
+    }
+    const mx = me.x - was.x, mz = me.z - was.z;
+    const turn = (Math.hypot(mx, mz) > 0.005 ? Math.atan2(mx, mz) : pet.face) - me.face;
+    me.face += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
+    view.position.set(me.x, Math.abs(Math.sin(time * 5)) * 0.08, me.z);
+    view.rotation.y = me.face;
   }
   // Your pet is moved by your own screen, after where you are drawn, so it keeps up smoothly online too. Only when
   // it is off fetching something does it go where the rules say it is.
@@ -1700,10 +1733,10 @@ function keepShaders(THREE) {
     place(myTitle, s);
   }
 
-  // Top down: your health, mana and stamina just over your head, where your eyes are.
+  // Your health, mana and stamina just over your head, where your eyes are: always top down, and from behind if asked.
   let selfBars = null;
   function drawSelfBars() {
-    const show = !watch.on && settings.camera === 'top' && sim.player.deadT <= 0 && $('picker').hidden;
+    const show = !watch.on && (settings.camera === 'top' || settings.overhead) && sim.player.deadT <= 0 && $('picker').hidden;
     if (!selfBars) {
       if (!show) return;
       selfBars = element('selfbars');

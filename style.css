@@ -663,3 +663,9 @@ button.slot.isready { animation: slotready .7s ease-out; }
 .trees > .tree { min-width: 0; padding-inline: 3px; }
 .tier.deep .tierneed { width: 28px; }
 #castfill { transition: none; }
+#gamemenu { width: 250px; text-align: center; }
+#gamemenu > button:not(.close) { display: block; width: 100%; margin: 8px 0; padding: 10px; font-size: 15px; }
+#settings { width: min(460px, calc(100vw / var(--hud, 1) - 24px)); }
+#settings .tabs { gap: 4px; margin-bottom: 4px; }
+#settings .tabs button { flex: 1; min-width: 0; padding-left: 2px; padding-right: 2px; }
+#settings .back { margin-top: 12px; }

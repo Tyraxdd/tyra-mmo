@@ -27,7 +27,7 @@ function newCharacter(classId) {
   const weapon = AUTO[classId] ? startingWeapon(cls) : null;     // those who auto attack need something to do it with
   if (weapon) weapon.forClass = classId;
   return {
-    classId, level: 1, xp: 0, points: 0,
+    classId, level: 1, xp: 0, points: 0, slime: false,      // the first pet is earned in the tutorial; older saves have no such mark and keep theirs
     ranks: Object.fromEntries(startingSkills(cls).map(sk => [sk.id, 1])), subs: {},
     bag: [], equip: weapon ? { weapon } : {}, nextItemId: weapon ? 2 : 1,
   };
@@ -78,7 +78,7 @@ function createSim(character, world = null, group = null) {
   c.scrap = c.scrap || 0;
   bestiaryOf(c);
   let earned = bestiaryBonus(c);     // what the bestiary has given so far
-  const log = createQuestLog(c, (type, data) => emit(type, data), xp => gainXp(xp));
+  const log = createQuestLog(c, (type, data) => emit(type, data), (xp, exact) => gainXp(xp, exact));
   const zones = [];   // ground effects and traps
   const incoming = [];   // spells still in the air
   const orbs = [];   // orbs that fly out, then hang there firing
@@ -297,7 +297,7 @@ function createSim(character, world = null, group = null) {
     if (DUNGEONS[p.travel.to] && !present.some(a => a !== me && a.area() === p.travel.to)) for (const m of monsters) if (m.area === p.travel.to) resetBoss(m);
     if (DUNGEONS[p.travel.to]) p.checkpoint = null;
     p.x = p.travel.x; p.z = p.travel.z; p.travel = null; p.combatT = 0; p.dir = null; p.drive = null; p.queued = null; p.mired = 0;
-    if (present.length === 1) for (const m of monsters) if (m.deadT <= 0) Object.assign(m, { x: m.homeX, z: m.homeZ, hp: m.maxHp, angry: false, taunt: false, poisonT: 0, burnT: 0 });
+    if (present.length === 1) for (const m of monsters) if (m.deadT <= 0) Object.assign(m, { x: m.homeX, z: m.homeZ, hp: m.maxHp, angry: false, taunt: false }), cleanse(m);
     zones.length = 0;
     incoming.length = 0;
     orbs.length = 0;
@@ -544,7 +544,8 @@ function createSim(character, world = null, group = null) {
     for (const m of monsters) {
       m.threat?.delete(me);
       if (!m.angry || present.some(a => a !== me && a.p.deadT <= 0 && (m.threat?.has(a) || dist(a.p, m) < 25))) continue;
-      Object.assign(m, { angry: false, taunt: false, tauntT: 0, poisonT: 0, burnT: 0, bleedT: 0 });
+      Object.assign(m, { angry: false, taunt: false, tauntT: 0 });
+      cleanse(m);
     }
   }
   // You slipped out of sight: whatever was going for you loses you and stands right there, as hurt as it was, for as
@@ -569,6 +570,10 @@ function createSim(character, world = null, group = null) {
   let warnedStone = -9, sharing = false;
   // `by` is the spell or effect it came from, for the damage meter's breakdown
   function hurtMonster(m, amount, crit, by = 'other') {
+    if (m.returning) {
+      if (!(shared.clock - m.immuneAt < 1)) { m.immuneAt = shared.clock; emit('float', { x: m.x, z: m.z, text: 'Immune', color: '#b9c4d0' }); }
+      return 0;
+    }
     if (m.deadT > 0) return 0;
     // a stoneskin leader hides behind its pack
     const guarded = m.rare === 'stoneskin' && monsters.some(o => o.lead === m.id && o.deadT <= 0);
@@ -657,7 +662,8 @@ function createSim(character, world = null, group = null) {
   // Back to full health, at its own spot, with nothing left on the floor.
   function resetBoss(m) {
     if (m.def.boss) for (const o of helpers(m)) resetBoss(o);
-    Object.assign(m, { x: m.homeX, z: m.homeZ, maxHp: m.fullHp, hp: m.fullHp, deadT: m.summon ? Infinity : 0, angry: false, fight: null, tauntT: 0, poisonT: 0, burnT: 0 });
+    Object.assign(m, { x: m.homeX, z: m.homeZ, maxHp: m.fullHp, hp: m.fullHp, deadT: m.summon ? Infinity : 0, angry: false, fight: null, tauntT: 0 });
+    cleanse(m);
     m.threat?.clear();
   }
   function hunted(m) {
@@ -693,9 +699,9 @@ function createSim(character, world = null, group = null) {
     }
     emit('saved', {});
   }
-  function gainXp(xp) {
+  function gainXp(xp, exact) {
     if (c.level >= MAX_LEVEL) return;
-    xp = Math.max(1, Math.round(xp * XP_RATE));
+    xp = Math.max(1, Math.round(exact ? xp : xp * XP_RATE));
     c.xp += xp;
     emit('float', { x: p.x, z: p.z, text: '+' + xp + ' xp', color: '#b9a4ff' });
     while (c.level < MAX_LEVEL && c.xp >= xpToNext(c.level)) {
@@ -1156,12 +1162,16 @@ function createSim(character, world = null, group = null) {
   const petHit = type => stats().power * (type === 'demon' ? 0.4 : 0.65) * (1 + talentSum('petdmg') / 100);
   const petHealth = type => Math.round(stats().maxHp * (type === 'demon' ? 1 : 0.5) * (1 + talentSum('pethp') / 100));
 
-  // Your companion fetches the loot lying near you. Everyone has the little slime; the wisp is earned in the bestiary.
+  // Your companion fetches the loot lying near you. The little slime is given in the tutorial; the wisp is earned in the bestiary.
   // Hired bots have none: the finds are the players'.
   const petUnlocked = () => petProgress(c) >= LOOT_PET_NEED;
-  const companion = () => (c.bot ? 'none' : c.companion === 'wisp' && !petUnlocked() ? 'slime' : c.companion || 'slime');
+  const companion = () => {
+    if (c.bot) return 'none';
+    const want = c.companion === 'wisp' && !petUnlocked() ? 'slime' : c.companion || 'slime';
+    return want === 'slime' && c.slime === false ? 'none' : want;
+  };
   function setCompanion(kind) {
-    if (kind !== 'none' && !(COMPANIONS[kind] && (kind !== 'wisp' || petUnlocked()))) return;
+    if (kind !== 'none' && !(COMPANIONS[kind] && (kind !== 'wisp' || petUnlocked()) && (kind !== 'slime' || c.slime !== false))) return;
     c.companion = kind;
     emit('saved', {});
   }
@@ -1252,19 +1262,21 @@ function createSim(character, world = null, group = null) {
     const foe = p.target?.angry && p.target.deadT <= 0 ? p.target
       : living().filter(m => m.angry && dist(p, m) < RANGED_RANGE + 2 && sight(pet, m)).sort((a, b) => dist(pet, a) - dist(pet, b))[0];
     const range = demon ? 2.2 : RANGED_RANGE;
+    pet.fighting = !!foe;       // the screen walks it after its owner itself when there is nothing to fight
     pet.attackT -= dt;
     const goal = foe && dist(pet, foe) > range ? foe : !foe && dist(pet, p) > 2.5 ? p : null;
     if (goal) move(pet, goal.x, goal.z, runSpeed() * 1.1 * dt);
+    if (foe) pet.face = Math.atan2(foe.x - pet.x, foe.z - pet.z);     // it follows its mark round, also between casts
     if (dist(pet, p) > 30) Object.assign(pet, { x: p.x + 1.5, z: p.z });
     if (foe && dist(pet, foe) <= range + 0.3 && pet.attackT <= 0 && sight(pet, foe)) {
       pet.attackT = 2;
       const traits = petTraits();
       for (const t of traits) if (t.speed) pet.attackT *= t.speed;
-      pet.face = Math.atan2(foe.x - pet.x, foe.z - pet.z);
+      pet.attackT /= 1 + stats().haste / 100;      // your haste, crit and armor are its own too
       if (!demon) emit('bolt', { from: { x: pet.x, z: pet.z }, to: { x: foe.x, z: foe.z }, color: 0xff7a2a, aim: foe });
       pet.hits = (pet.hits || 0) + 1;
       const blow = petHit(pet.type) * (MIGHT[c.classId] || 1) * weaponRoll() * swing();
-      hurtMonster(foe, blow, false, 'pet');
+      tickHit(foe, blow, 'pet');
       for (const t of traits) t.hit?.(foe, blow, pet);
     }
   }
@@ -2155,13 +2167,32 @@ function createSim(character, world = null, group = null) {
         m.poisonTick += 1;
         if (Math.random() * 100 < talentSum('spread')) {
           const next = living().find(o => o !== m && !(o.poisonT > 0) && dist(o, m) < 5 && sight(m, o));
-          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, poisonStacks: m.poisonStacks, angry: true });
+          if (next) Object.assign(next, { poisonT: 8, poisonTick: 1, poisonBy: m.poisonBy, poisonDps: m.poisonDps, poisonStacks: m.poisonStacks });
         }
         (m.poisonBy || me).hit(m, m.poisonDps * (m.poisonStacks || 1), 'poison');
         if (m.deadT > 0) return true;
       }
     }
     return false;
+  }
+  const AFFLICTIONS = ['burnT', 'poisonT', 'bleedT', 'slowT', 'freezeT', 'weakT', 'markT', ...MARK_TIMERS];
+  // what a monster is left with when it is put back: nothing on it, or it would come looking for a fight again
+  function cleanse(m) {
+    for (const key of AFFLICTIONS) m[key] = 0;
+    m.prison = false; m.deaths = null;
+  }
+  // Dragged too far: it and its pack break off, and nothing touches them until they are home again.
+  const leashes = m => m.level <= LEASH_LEVEL && !DUNGEONS[m.area] && !m.def.boss && !m.summon && !m.event;
+  function sendHome(m) {
+    const all = m.pack === undefined ? [m] : monsters.filter(o => o.pack === m.pack && o.deadT <= 0 && leashes(o));
+    for (const o of all) {
+      cleanse(o);
+      Object.assign(o, { returning: true, angry: false, taunt: false, tauntT: 0, after: null, dash: null, stroll: null, hidBy: null, hp: o.maxHp });
+      o.threat?.clear();
+      if (o.fight || o.shell) settle(o);
+      if (o.champion) dismiss(o);
+    }
+    emit('float', { x: m.x, z: m.z, text: 'Too far from home', color: '#b9c4d0' });
   }
   function updateMonster(m, dt) {
     const home = { x: m.homeX, z: m.homeZ };
@@ -2175,11 +2206,26 @@ function createSim(character, world = null, group = null) {
         // sometimes what comes back is something special
         if (!m.champion && !m.elite && !m.keen && !m.def.boss && !m.summon && !DUNGEONS[m.area] && rollRare(m)) announce(m);
       }
+      m.returning = false;
+      return;
+    }
+    if (!m.returning && m.angry && leashes(m) && dist(m, home) > LEASH) sendHome(m);
+    if (m.returning) {
+      cleanse(m);
+      m.angry = false; m.taunt = false; m.tauntT = 0;
+      travel(m, home, m.def.speed * 2.5 * dt);
+      if (dist(m, home) < 0.3) { m.returning = false; m.hp = m.maxHp; m.threat?.clear(); }
       return;
     }
     if (m.hidBy) {      // waiting where a hidden rogue left it
       if (m.angry || !(m.hidBy.p.stealth > 0) || !present.includes(m.hidBy)) m.hidBy = null;
       else if (!standing().some(a => !a.p.stealth && dist(a.p, m) < m.def.aggro)) { tickDebuffs(m, dt); return; }
+    }
+    // Whatever a spell spreads, bounces or leaves on a monster wakes it, whether or not it was hit itself.
+    if (!m.angry && !m.hidBy && !m.def.boss && AFFLICTIONS.some(key => m[key] > 0)) {
+      m.angry = true;
+      const by = m.burnT > 0 ? m.burnBy : m.poisonT > 0 ? m.poisonBy : m.bleedT > 0 ? m.bleeds.at(-1)?.by : null;
+      if (by && present.includes(by) && !m.threat?.has(by)) (m.threat ||= new Map()).set(by, 1);
     }
     if (m.def.boss) {
       inside = standing().filter(a => a.area() === m.area && inRoom(m.def.boss, a.p));
@@ -2268,7 +2314,7 @@ function createSim(character, world = null, group = null) {
       const strength = (m.weakT > 0 ? 0.75 : 1) * (m.cowedT > 0 && who !== m.cowedBy ? 0.7 : 1);
       const wild = DUNGEONS[m.area] ? 1 : MOB_RATE.dmg;
     if (foe === who.p) return who.hurt(m.dmg * wild * (m.ranged ? 0.8 : 1) * strength, m);
-      foe.hp -= m.dmg * wild * 0.6 * strength;
+      foe.hp -= m.dmg * wild * 0.6 * strength * (1 - armorCut(who.stats().armor, who.c.level));
       if (foe.hp <= 0) { for (const o of monsters) o.taunt = false; }
     }
   }
@@ -2354,7 +2400,13 @@ function createSim(character, world = null, group = null) {
     // for a player's copy of the world: take in what the bestiary has earned
     refresh() { earned = bestiaryBonus(c); },
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
-    sees: m => sight(p, m), inherit, exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
+    sees: m => sight(p, m), inherit, exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean),
+    // where the champion your bounty here asks for stands, however far off
+    bounty: () => {
+      if (c.quests['champ-' + area()]?.state !== 'active') return null;
+      const m = monsters.find(m => m.champion && !m.event && m.deadT <= 0 && m.area === area());
+      return m ? { x: Math.round(m.x), z: Math.round(m.z) } : null;
+    }, forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
     area, arrive, enterDungeon, leave, spot, resume, interact, nearestInteract, deposit, withdraw, resetTalents, unlearn, unlearnBlocked, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },

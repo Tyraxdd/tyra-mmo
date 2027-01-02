@@ -274,7 +274,7 @@ function createMirror({ pid, character }, send) {
     if (target.fresh) { target.x = fields.x; target.z = fields.z; target.fresh = false; }
   }
 
-  let events = [], event = null, trade = null, asked = null, party = { leader: true, members: [], online: [], invite: null };
+  let events = [], bounty = null, event = null, trade = null, asked = null, party = { leader: true, members: [], online: [], invite: null };
   let holdFace = 0, shownFace = p.face, before = performance.now();
   p.fresh = true;
 
@@ -392,6 +392,7 @@ function createMirror({ pid, character }, send) {
     replace(sim.hazards, s.h);
     if (s.event !== undefined) event = s.event;
     if (s.events !== undefined) events = s.events;
+    if (s.bounty !== undefined) bounty = s.bounty;
     for (const e of s.ev) if (!e.now) show(e);
   }
 
@@ -433,6 +434,7 @@ function createMirror({ pid, character }, send) {
   sim.testLevels = sim.testGear = sim.forceEvent = () => {};
   sim.event = () => event;
   sim.allEvents = () => events;
+  sim.bounty = () => bounty;
   const walk = sim.walk;
   let last = performance.now();
   sim.update = () => {

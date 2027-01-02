@@ -116,7 +116,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
   weapon or off-hand, and it drops on every kill.
 - Every world drop rolls the same odds (`RARITIES`): 80% common (grey), 15% rare, 4.5% epic, 0.5% legendary, and belongs
   to one player (`only`). In a party the players roll for it in the open (`rollFor` in `sim.js`).
-- Loot pets (`COMPANIONS`, pet slot in the inventory): everyone has the little slime, the wisp is earned. `c.petSkip` and
+- Loot pets (`COMPANIONS`, pet slot in the inventory): the little slime is given by the tutorial (`welcome` in `quests.js`; older saves, with no `slime` mark, keep theirs), the wisp is earned. Update Pip's lines when a mechanic changes. `c.petSkip` and
   `c.autoScrap` are rarity filters; dungeon boss pieces are never auto-scrapped. Hired bots have no pet.
 - The server saves where you stand (`sim.spot`, `sim.resume`); a spot inside a dungeon puts you at its door.
 - Damage over time can crit (`tickHit`), and stealth never clears debuffs. Melee classes' area spells grow with rank
@@ -157,3 +157,7 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - `XP_RATE` (`data.js`) scales all experience earned (0.85 for now). Zone kill quests ask for 50 monsters.
   `dev/` is not in the repo: after changing `dev/leveler.js`, copy it to `C:\Users\user\TyraServer\game\dev\`.
 - Spells with nothing flying (bursts, beams, curses) go in `STRIKES_AT_ONCE` (`data.js`) so their damage lands as they are cast.
+- Esc opens the menu (`gamemenu`); every setting goes on a page of Options (`renderSettings` in `hud.js`).
+- A monster carrying any debuff wakes up (`AFFLICTIONS` in `sim.js`); a reset must `cleanse` it.
+- Out in the zones, monsters up to `LEASH_LEVEL` (20) give up `LEASH` (40 m) from their spot: they run home immune (`returning`) and are whole again. Higher ones never give up.
+- A summoned pet has its owner's crit, armor and haste, and a share of health and power (`updatePet`). Its screen movement is `walkPet` (`view.js`).
