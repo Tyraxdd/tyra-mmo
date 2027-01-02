@@ -119,7 +119,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     const was = ['.talentmain', '.details'].map(q => $('talents').querySelector(q)?.scrollTop || 0);
     const sim = getSim(), c = sim.character, el = panel('talents', 'Talents');
     const bar = element('talentbar', el);
-    element('dim', bar).textContent = `${c.points} point(s) to spend (two every three levels). Click a talent to read it.`;
+    element('dim', bar).textContent = `${c.points} point(s) to spend (two every three levels). Click a talent to read it, right-click to take a point back.`;
     button(bar, 'Reset talents', () => sim.resetTalents(), !sim.trees.some(t => sim.treePoints(t)));
 
     const main = element('talentmain', el);
@@ -153,6 +153,8 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
             b.style.setProperty('--up', `${(tier - tree.nodes.find(n => n.id === node.req).tier) * 54 - 46}px`);
           }
           tips.attach(b, () => tips.talent(node.id));
+          // right-click takes one point back
+          b.oncontextmenu = e => { e.preventDefault(); talent = node.id; sim.unlearn(node.id); renderTalents(); };
         }
       }
     }
@@ -175,6 +177,10 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
       info.innerHTML = tips.talent(node.id);
       const why = sim.blocked(node.id);
       button(info, why || (node.spell ? 'Unlock (1 point)' : 'Add a point'), () => { sim.learn(node.id); renderTalents(); }, !!why).className = 'spend';
+      if (c.ranks[node.id]) {
+        const stuck = sim.unlearnBlocked(node.id);
+        button(info, stuck || 'Take a point back', () => { sim.unlearn(node.id); renderTalents(); }, !!stuck).className = 'spend';
+      }
       if (!sk) return;
     } else info.innerHTML = tips.spell(sk.id);
     if (sk && c.ranks[sk.id]) subPicker(info, sk);
@@ -226,7 +232,7 @@ function createHud({ getSim, settings, onSettings, onChangeClass, portrait, pict
     grid('Stash', c.stash, STASH_SIZE, id => sim.withdraw(id), 'stash', d => { if (d.from === 'bag') sim.deposit(d.id); });
   }
   // the quest log, and a conversation with someone who has a quest for you
-  const rewardText = q => !q.xp && !q.coins ? '' : `Reward: ${Math.round(q.xp * 100)}% of a level and ${q.coins} coins`;
+  const rewardText = q => !q.xp && !q.coins ? '' : `Reward: ${Math.round(q.xp * XP_RATE * 100)}% of a level and ${q.coins} coins`;
   function renderQuests() {
     const sim = getSim(), el = panel('quests', 'Quest Log'), rows = sim.log.entries(), tracked = trackedQuest();
     if (!rows.length) element('dim', el).textContent = 'Nothing on your list. Explore further, or level up.';
@@ -899,6 +905,66 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     const forward = order(quest.area) > order(here);
     return EXITS.find(e => e.from === here && (order(e.to) > order(here)) === forward);
   }
+  // ---- the minimap's zoom and look-around ----
+  const STARRED = { epic: '#c86bff', legendary: '#ff9a2e' };
+  const ZOOMS = [0.75, 1.05, 1.45, 2, 2.8, 4, 5.6];
+  const mini = { zoom: ZOOMS.includes(settings.mapZoom) ? settings.mapZoom : 2, x: 0, z: 0, drag: null };
+  function lootStar(g, x, y, r, color) {
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5 - Math.PI / 2, k = i % 2 ? r * 0.45 : r;
+      g.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
+    }
+    g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = '#120c1e'; g.stroke();
+    g.fillStyle = color; g.fill();
+    g.lineWidth = 1; g.strokeStyle = '#ffffffc0'; g.stroke();
+  }
+  const zoomBy = step => {
+    mini.zoom = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(mini.zoom) + step))];
+    settings.mapZoom = mini.zoom;
+    onSettings();
+  };
+  const recentre = () => { mini.x = mini.z = 0; $('mapHome').hidden = true; };
+  {
+    const map = $('minimap');
+    // where on the canvas the pointer is, and what place in the world that is
+    const spot = e => { const r = map.getBoundingClientRect(); return { x: (e.clientX - r.left) * map.width / r.width, y: (e.clientY - r.top) * map.height / r.height }; };
+    $('mapIn').onclick = () => zoomBy(1);
+    $('mapOut').onclick = () => zoomBy(-1);
+    $('mapHome').onclick = recentre;
+    map.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); zoomBy(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+    map.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      mini.drag = spot(e);
+      map.setPointerCapture(e.pointerId);
+    });
+    map.addEventListener('pointermove', e => {
+      const at = spot(e);
+      if (mini.drag) {
+        mini.x -= (at.x - mini.drag.x) / mini.zoom;
+        mini.z -= (at.y - mini.drag.y) / mini.zoom;
+        mini.drag = at;
+        if (Math.hypot(mini.x, mini.z) > 2) $('mapHome').hidden = false;
+        return;
+      }
+      // name what is under the pointer
+      const sim = getSim(), p = sim.player;
+      const x = p.x + mini.x + (at.x - map.width / 2) / mini.zoom, z = p.z + mini.z + (at.y - map.height / 2) / mini.zoom;
+      const near = list => list.find(o => Math.hypot(o.x - x, o.z - z) < 9 / mini.zoom);
+      const drop = near(sim.drops), who = near(NPCS) || near(sim.monsters.filter(m => m.deadT <= 0 && (m.champion || m.elite || m.rare)));
+      map.title = drop?.item ? drop.item.name : who ? who.name || who.champion || who.def.name : '';
+    });
+    map.addEventListener('pointerup', () => { mini.drag = null; });
+    map.addEventListener('dblclick', recentre);
+    addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea')) return;
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1);
+      else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(-1);
+    });
+  }
+
   // The minimap: the area you are in, centred on you.
   function drawMap(canvas, view) {
     const sim = getSim(), g = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
@@ -936,18 +1002,26 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       for (const [x1, z1, x2, z2] of WALLS) { g.beginPath(); g.moveTo(sx(x1), sz(z1)); g.lineTo(sx(x2), sz(z2)); g.stroke(); }
     }
     for (const m of sim.monsters) if (m.deadT <= 0) dot(m.x, m.z, 2.5, m.angry ? '#ff3b30' : '#8c2f4d');
-    for (const d of sim.drops) dot(d.x, d.z, 2.5, '#ffe14d');
+    const home = d => tileAt(d.x, d.z)?.id === sim.area();
+    for (const d of sim.drops) if (home(d) && !STARRED[d.item?.rarity]) dot(d.x, d.z, 2.5, '#ffe14d');
     for (const m of sim.monsters) if (m.elite && m.deadT <= 0) dot(m.x, m.z, 4.5, '#ff6a2a');
     for (const m of sim.monsters) if (m.rare && m.deadT <= 0) { dot(m.x, m.z, 6, '#1b1530'); dot(m.x, m.z, 4.5, m.rare === 'golden' ? '#ffd34a' : '#ff8a3a'); }
     for (const n of NPCS) dot(n.x, n.z, 3, '#4aa8ff');
     for (const e of EXITS) dot(e.x, e.z, 4, '#9ff4ff');
     for (const k of CRYSTALS) dot(k.x, k.z, 4.5, '#d58cff');
+    // epic and legendary drops: held on the edge of the map when they lie beyond it
+    for (const d of sim.drops) {
+      const color = STARRED[d.item?.rarity];
+      if (!color || !home(d)) continue;
+      const dx = sx(d.x) - w / 2, dz = sz(d.z) - h / 2, far = Math.max(Math.abs(dx) / (w / 2 - 14), Math.abs(dz) / (h / 2 - 14), 1);
+      lootStar(g, w / 2 + dx / far, h / 2 + dz / far, d.item.rarity === 'legendary' ? 11 : 9.5, color);
+    }
     const p = sim.player, goal = goalSpot(), event = sim.event();
     // invasions and world bosses, wherever they are: one that is off the map is held on its round rim, with an
     // arrow pointing the way (other grounds' ones are drawn smaller). Dungeons lie apart from the open world.
     const outdoors = !DUNGEONS[sim.area()];
     for (const e of outdoors ? sim.allEvents() : event ? [event] : []) {
-      const dx = sx(e.x) - w / 2, dz = sz(e.z) - h / 2, d = Math.hypot(dx, dz), rim = w / 2 - 18, off = d > rim;
+      const dx = sx(e.x) - w / 2, dz = sz(e.z) - h / 2, d = Math.max(Math.abs(dx), Math.abs(dz)), rim = w / 2 - 18, off = d > rim;
       const here = e.zone === sim.area(), r = here ? 10 : 8;
       const ex = off ? w / 2 + dx / d * rim : sx(e.x), ez = off ? h / 2 + dz / d * rim : sz(e.z);
       if (off) {
@@ -962,7 +1036,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
     // the champion your quest here asks for is always marked, followed or not: on the rim, with an arrow, when off the map
     if (sim.character.quests['champ-' + sim.area()]?.state === 'active') for (const m of sim.monsters) {
       if (!m.champion || m.event || m.deadT > 0 || m.area !== sim.area()) continue;
-      const dx = sx(m.x) - w / 2, dz = sz(m.z) - h / 2, d = Math.hypot(dx, dz), rim = w / 2 - 16, off = d > rim;
+      const dx = sx(m.x) - w / 2, dz = sz(m.z) - h / 2, d = Math.max(Math.abs(dx), Math.abs(dz)), rim = w / 2 - 16, off = d > rim;
       const ex = off ? w / 2 + dx / d * rim : sx(m.x), ez = off ? h / 2 + dz / d * rim : sz(m.z);
       if (off) {
         g.save(); g.translate(ex, ez); g.rotate(Math.atan2(dz, dx));
@@ -1438,7 +1512,7 @@ let marked = null, sure = false;    // bag items ticked for breaking down togeth
       : goal ? `<b>Travel</b>Head to ${goal.name}<small>Levels ${goal.levels}</small>` : '';
     if (tracker.dataset.text !== text) tracker.innerHTML = tracker.dataset.text = text;
     tips.refresh();
-    drawMap($('minimap'), { cx: p.x, cz: p.z, scale: 1.8 });
+    drawMap($('minimap'), { cx: p.x + mini.x, cz: p.z + mini.z, scale: mini.zoom });
     if (!$('map').hidden) drawWorldMap();
     else { mapTip.hidden = true; mapRegion = null; }
   }

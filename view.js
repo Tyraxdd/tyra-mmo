@@ -142,7 +142,7 @@ function keepShaders(THREE) {
   // ---- other players' spells live on a layer of their own, so they can be faded ----
   const others = new THREE.Group();
   scene.add(others);
-  const otherFx = createSpellFx(THREE, others, assets);
+  const otherFx = createSpellFx(THREE, others, assets, { busy: 90, full: 220, off: () => !others.visible });
   let stage = scene;                     // where the effect being built right now goes
   const staged = (on, run) => { const was = stage; stage = on; try { return run(); } finally { stage = was; } };
   const faded = who => !watch.on && who !== sim;
@@ -842,14 +842,16 @@ function keepShaders(THREE) {
   function drawIceDoors(gates, colors = [0x74bdee, 0xdff4ff]) {
     const wanted = new Map(gates.map(g => [g.join(), g]));
     for (const [key, group] of iceDoors) if (!wanted.has(key)) { scene.remove(group); iceDoors.delete(key); }
-    for (const [key, [x1, z, x2]] of wanted) {
+    for (const [key, [x1, z, x2, z2]] of wanted) {
       if (iceDoors.has(key)) continue;
       const group = new THREE.Group();
       scene.add(group);
       iceDoors.set(key, group);
-      for (let x = x1 + 0.7; x < x2; x += 1.4) {
-        const h = 1.6 + Math.random() * 1.4;
-        solid(new THREE.ConeGeometry(1.1, h, 5), basic(colors[Math.random() < 0.3 ? 1 : 0], 0.8), x, h / 2, z, group);
+      // doors stand whichever way their bridge runs
+      const length = Math.hypot(x2 - x1, z2 - z);
+      for (let d = 0.7; d < length; d += 1.4) {
+        const h = 1.6 + Math.random() * 1.4, x = x1 + (x2 - x1) * d / length, dz = z + (z2 - z) * d / length;
+        solid(new THREE.ConeGeometry(1.1, h, 5), basic(colors[Math.random() < 0.3 ? 1 : 0], 0.8), x, h / 2, dz, group);
       }
     }
   }
@@ -857,14 +859,14 @@ function keepShaders(THREE) {
   function drawDoors() {
     const shut = sealedBy(sim.monsters), sealed = art.area() === 'hive' ? shut.hive : 0;
     const here = art.area(), hall = here === 'belfry' ? BELFRY.x : DUNGEONS[here]?.halls ? DUNGEONS[here].start.x : null;
-    drawIceDoors(hall === null ? [] : shut.gates.filter(g => Math.abs(g[0] - hall) < 100), DUNGEONS[here]?.theme?.door);
+    drawIceDoors(hall === null ? [] : shut.gates.filter(g => Math.abs(g[0] - hall) < 300), DUNGEONS[here]?.theme?.door);
     if (hall !== null) {
       const fights = {};
       for (const m of sim.monsters) if (m.area === here && m.fight && m.deadT <= 0) fights[m.def.boss] = m.fight;
-      const last = DUNGEONS[here].order[2];
       art.setBelfry({ lamp: fights.keeper ? (fights.keeper.casts.some(c => c.shape === 'haven') ? -1 : fights.keeper.lamp) : undefined,
         tolling: !!(fights.wraith?.tolls.length || fights.wraith?.casts.some(c => c.shape === 'knell')),
-        collapsed: !!fights[last] && fights[last].edge < BELL_ROOMS[last].r });
+        // which halls have lost their outer floor
+        collapsed: Object.fromEntries(DUNGEONS[here].order.map(k => [k, !!fights[k] && fights[k].edge < BELL_ROOMS[k].far])) });
     }
     [GATE, ENTRY_GATE].forEach(([x1, z1, x2], i) => {
       if (i >= sealed) { if (doors[i]) { doors[i].forEach(g => scene.remove(g)); doors[i] = null; } return; }
@@ -973,9 +975,12 @@ function keepShaders(THREE) {
         zoneViews.set(zone, disc);
       });
     }
+    // ground that moves with its caster is drawn where they are drawn, not where the rules last put it
+    const owners = new Map(casters().flatMap(s => s.zones.map(zone => [zone, s.player])));
     for (const [zone, disc] of zoneViews) {
       if (!zones.includes(zone)) { dispose(disc); zoneViews.delete(zone); continue; }
-      if (!zone.trap) { disc.userData.tele.set(0, time); disc.userData.tele.move(zone.x, zone.z); }
+      const at = zone.follow ? owners.get(zone) : zone;
+      if (!zone.trap) { disc.userData.tele.set(0, time); disc.userData.tele.move(at.x, at.z); }
       else { disc.position.x = zone.x; disc.position.z = zone.z; }
     }
     const pet = sim.player.pet;
@@ -1212,7 +1217,8 @@ function keepShaders(THREE) {
     } else if (ev.type === 'wave') {
       // one tick of a ground spell: whatever falls, lands as the damage does
       if (ev.time) SPELL_LOOKS[ev.id]?.({ ...ev, lingering: true });
-      after(ev.time, () => fx.tick(ev));
+      const who = (ally?.bot.sim || sim).player;
+      after(ev.time, () => fx.tick({ ...ev, who }));
     } else if (ev.type === 'chunks') {
       chunks(ev);
     } else if (ev.type === 'open') {
@@ -1403,12 +1409,13 @@ function keepShaders(THREE) {
     }
     for (const entry of townPlates) {
       const { npc, plate } = entry;
-      const mark = inTown ? sim.log.mark(npc.id) : null, own = npc === mine;
-      const text = !inTown ? '' : (mark ? `<em>${mark}</em>` : '') + (own ? `<span class="own">\u2605 ${npc.name}<small>Your trainer</small></span>`
+      const here = !!sim && !watch.on && sim.area() === (npc.area || 'town');
+      const mark = here ? sim.log.mark(npc.id) : null, own = npc === mine;
+      const text = !here ? '' : (mark ? `<em>${mark}</em>` : '') + (own ? `<span class="own">\u2605 ${npc.name}<small>Your trainer</small></span>`
         : `<span>${npc.name}<small>${npc.title}</small></span>`);
       if (text !== entry.text) plate.innerHTML = entry.text = text;
-      const s = inTown && project(npc.x, 2.7, npc.z);
-      const near = inTown && (mark || own || dist(sim.player, npc) < 14);
+      const s = here && project(npc.x, 2.7, npc.z);
+      const near = here && (mark || own || dist(sim.player, npc) < 14);
       plate.style.display = s && s.visible && near ? '' : 'none';
       if (s && s.visible && near) place(plate, s);
     }
@@ -2001,7 +2008,9 @@ function keepShaders(THREE) {
       let toMake = 3;       // new creatures a frame: a whole pack at once would stutter
       const labels = [];
       sim.monsters.forEach((m, i) => {
-        const close = m.area === art.area() && Math.abs(m.x - focus.x) < 70 && Math.abs(m.z - focus.z) < 70;
+        // ordinary creatures appear a little nearer than the great ones, which matters where packs are thick
+        const reach = m.def.boss || m.champion || m.event ? 70 : 52;
+        const close = m.area === art.area() && Math.abs(m.x - focus.x) < reach && Math.abs(m.z - focus.z) < reach;
         // it came back as something rarer (or stopped being it): made anew
         if (views[i] && m.deadT <= 0 && views[i].userData.rare !== (m.rare || null)) { scene.remove(views[i]); views[i].userData.plate.remove(); delete views[i]; }
         if (!views[i]) {
@@ -2023,6 +2032,12 @@ function keepShaders(THREE) {
         if (!v.visible) return;
         if (down) { art.dyingMonster(v, time); return; }
         v.position.set(m.x, 0, m.z);
+        // only those near you throw shadows: each shadow is the creature drawn a second time
+        const distant = !m.def.boss && !m.champion && Math.hypot(m.x - focus.x, m.z - focus.z) > 22;
+        if (v.userData.distant !== distant) {
+          v.userData.distant = distant;
+          v.traverse(o => { if (o.isMesh) o.castShadow = (o.userData.casts ??= o.castShadow) && !distant; });
+        }
         art.animateMonster(v, time, m.angry, m);
         art.posture(v, m, time);
         v.rotation.y = art.turn(v, m.face);

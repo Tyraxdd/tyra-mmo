@@ -6,59 +6,43 @@ const BELFRY = { id: 'belfry', name: 'The Frozen Belfry', x: 6000, z: 0, size: 1
 TILES.push(BELFRY);
 const BELFRY_LEVEL = 40;
 
-// ---- the halls: three round arenas in a line going north, joined by broad bridges ----
-const DOOR_HALF = 10;
-const BELL_ROOMS = {
-  keeper: { x: BELFRY.x, z: 62, r: 32, name: 'The Lantern Court' },
-  warden: { x: BELFRY.x, z: -18, r: 32, name: 'The Chain Gaol' },
-  wraith: { x: BELFRY.x, z: -102, r: 36, name: 'The Bell Vault' },
-};
-// what the bots use to stay inside: a square well within the round floor
-for (const room of Object.values(BELL_ROOMS)) Object.assign(room, { half: room.r * 0.75, north: room.z - room.r * 0.75, south: room.z + room.r * 0.75 });
-const doorZ = (room, side) => room.z + side * Math.sqrt(room.r * room.r - DOOR_HALF * DOOR_HALF);
-const BELFRY_START = { x: BELFRY.x, z: 132 };
-const LANDING_END = 142;
+// ---- the halls: three of their own shapes, joined by bridges (halls.js) ----
+const DUNGEON_HALLS = { belfry: makeHalls(BELFRY.x, HALL_PLANS.belfry) };
+const hallsAt = x => Object.values(DUNGEON_HALLS).find(h => h.X === Math.round(x / 3000) * 3000);
+const BELL_ROOMS = {};
+['keeper', 'warden', 'wraith'].forEach((id, n) => {
+  BELL_ROOMS[id] = Object.assign(DUNGEON_HALLS.belfry.rooms[n], { name: ['The Lantern Court', 'The Chain Gaol', 'The Bell Vault'][n] });
+});
+const BELFRY_START = DUNGEON_HALLS.belfry.start;
+const BELFRY_WALLS = [...DUNGEON_HALLS.belfry.walls];      // deeps.js adds the later dungeons' to it
 
-const BELFRY_WALLS = [];
-const arc = (room, from, to) => {
-  const steps = Math.ceil((to - from) / 0.22);
-  const at = i => ({ x: room.x + Math.cos(from + (to - from) * i / steps) * room.r, z: room.z + Math.sin(from + (to - from) * i / steps) * room.r });
-  for (let i = 0; i < steps; i++) BELFRY_WALLS.push([at(i).x, at(i).z, at(i + 1).x, at(i + 1).z]);
-};
-for (const [id, room] of Object.entries(BELL_ROOMS)) {
-  const half = Math.asin(DOOR_HALF / room.r), south = Math.PI / 2, north = Math.PI * 1.5;
-  if (id === 'wraith') arc(room, south + half, south - half + Math.PI * 2);
-  else { arc(room, south + half, north - half); arc(room, north + half, south - half + Math.PI * 2); }
-}
-const BRIDGES = [
-  [doorZ(BELL_ROOMS.keeper, 1), LANDING_END],
-  [doorZ(BELL_ROOMS.warden, 1), doorZ(BELL_ROOMS.keeper, -1)],
-  [doorZ(BELL_ROOMS.wraith, 1), doorZ(BELL_ROOMS.warden, -1)],
-];
-for (const [a, b] of BRIDGES) for (const side of [-DOOR_HALF, DOOR_HALF]) BELFRY_WALLS.push([BELFRY.x + side, a, BELFRY.x + side, b]);
-BELFRY_WALLS.push([BELFRY.x - DOOR_HALF, LANDING_END, BELFRY.x + DOOR_HALF, LANDING_END]);
-
-const doorAt = (room, side) => [room.x - DOOR_HALF, doorZ(room, side), room.x + DOOR_HALF, doorZ(room, side)];
 // The way on is sealed while a hall's boss lives, and the way in shuts once its fight is on.
 function belfryGates(monsters) {
   const walls = [];
   for (const m of monsters) {
     const room = BELL_ROOMS[m.def.boss];
     if (!room || m.deadT > 0) continue;
-    if (!room.last && m.def.boss !== 'wraith') walls.push(doorAt(room, -1));
-    if (m.fight?.shut) walls.push(doorAt(room, 1));
+    if (room.doorOut) walls.push(room.doorOut.line);
+    if (m.fight?.shut) walls.push(room.doorIn.line);
   }
   return walls;
 }
 
-// Everything is strung along one line, so the way anywhere is up or down that line.
-const BELFRY_WAY = [134, 112, 96, 88, 62, 36, 27, 22, 17, 8, -18, -44, -52, -58, -64, -72, -102].map(z => ({ x: BELFRY.x, z }));
+// Where to walk in the halls: straight there, or the furthest point of the way through that can be reached in a line.
 function belfryRoute(from, to, sealed) {
   if (clearWay(from, to, sealed)) return to;
-  const x = Math.round(from.x / 3000) * 3000, way = BELFRY_WAY.map(w => ({ x, z: w.z }));     // the later dungeons are laid out the same
-  const between = way.filter(w => (w.z - from.z) * (to.z - from.z) >= -30).sort((a, b) => Math.abs(a.z - to.z) - Math.abs(b.z - to.z));
-  return between.find(w => Math.hypot(w.x - from.x, w.z - from.z) > 1.5 && clearWay(from, w, sealed))
-    || way.reduce((a, b) => Math.abs(b.z - from.z) < Math.abs(a.z - from.z) ? b : a);
+  const way = hallsAt(from.x).way, off = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const nearest = p => {
+    let best = -1, any = 0;
+    for (let i = 0; i < way.length; i++) {
+      if (off(way[i], p) < off(way[any], p)) any = i;
+      if ((best < 0 || off(way[i], p) < off(way[best], p)) && !crossesWall(p, way[i], sealed)) best = i;
+    }
+    return best < 0 ? any : best;
+  };
+  const i = nearest(from), j = nearest(to), step = Math.sign(j - i);
+  for (let k = j; k !== i; k -= step) if (off(from, way[k]) > 1.5 && clearWay(from, way[k], sealed)) return way[k];
+  return off(from, way[i]) > 1.5 ? way[i] : way[i + step] || way[i];
 }
 
 // ---- who lives here ----
@@ -77,15 +61,16 @@ for (const [type, boss] of [['frostkeeper', 'keeper'], ['chainwarden', 'warden']
 for (const [type, boss, count] of [['icetomb', 'warden', 1], ['echo', 'wraith', 3]]) {
   for (let i = 0; i < count; i++) SPAWNS.push([type, BELFRY_LEVEL, BELL_ROOMS[boss].x + i * 4 - 4, BELL_ROOMS[boss].z, { summon: boss, deadT: Infinity }]);
 }
-[[112, 'keeper', 'sentry'], [22, 'warden', 'sentry'], [-58, 'wraith', 'sentry']].forEach(([z, before, lead], n) => {
-  const pack = { id: 500 + n, x: BELFRY.x, z, path: true, before, from: { x: BELFRY.x, z: z + 12 } };
+['keeper', 'warden', 'wraith'].forEach((before, n) => {
+  const road = DUNGEON_HALLS.belfry.approaches[n], spot = road.spot(0.5);
+  const pack = { id: 500 + n, x: spot.x, z: spot.z, path: true, before, from: road.spot(Math.max(0, 0.5 - 12 / road.length)) };
   PACKS.push(pack);
-  [[lead, -3.5, 0], ['chime', 3.5, -1], ['chime', 0, -3]].forEach(([type, dx, dz]) =>
-    SPAWNS.push([type, BELFRY_LEVEL, pack.x + dx, z + dz, { pack: pack.id }]));
+  [['sentry', -3.5, 0], ['chime', 3.5, -1], ['chime', 0, -3]].forEach(([type, dx, dz]) =>
+    SPAWNS.push([type, BELFRY_LEVEL, pack.x + dx, pack.z + dz, { pack: pack.id }]));
 });
 
 // Reaching one moves your revival point there.
-CHECKPOINTS.push({ id: 11, x: BELFRY.x, z: 27 }, { id: 12, x: BELFRY.x, z: -52 });
+[1, 2].forEach(n => { const road = DUNGEON_HALLS.belfry.approaches[n]; CHECKPOINTS.push({ id: 10 + n, ...road.spot(5 / road.length) }); });
 
 const belfryZone = TILES.find(t => t.name === 'Glacier Foot') || gateZone;
 const BELL_GATE_AT = { x: -22, z: belfryZone.z + 8 };
@@ -137,7 +122,7 @@ const DEEP_WAVES = {
   pulse: { waves: 4, apart: 2.3, warn: 1.9, damage: 0.45 },
 };
 
-const inBell = (boss, e) => Math.hypot(e.x - BELL_ROOMS[boss].x, e.z - BELL_ROOMS[boss].z) < BELL_ROOMS[boss].r - 0.5;
+const inBell = (boss, e) => inHall(BELL_ROOMS[boss], e);
 const turnGap = (a, b) => Math.abs(((a - b) % TAU + TAU * 1.5) % TAU - Math.PI);
 // Is a point within `width` of the line from (x, z) heading `angle`?
 const onRay = (p, x, z, angle, length, width) => {
@@ -153,7 +138,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
     m.maxHp = Math.round(m.fullHp * (0.4 + 0.2 * (size - 1)));
     m.hp = Math.round(m.maxHp * ratio);
     m.fight = { casts: [], rocks: [], pools: [], stings: [], tolls: [], turns: 0, phase: 0, next: 4, volley: 0, volleyT: 0, shield: false,
-      lamp: 0, lampT: COLD.lamp, cold: new Map(), edge: room.r, big: null };
+      lamp: 0, lampT: COLD.lamp, cold: new Map(), edge: room.far, big: null };
   }
   const f = m.fight, say = text => { for (const a of inside) a.say(text); };
   m.freezeT = 0; m.slowT = 0;
@@ -178,11 +163,11 @@ function belfryTick(m, inside, dt, group, adds = []) {
     if (big === 'whiteout') {
       const first = (Math.random() * 3) | 0, turn = Math.random() * TAU;
       const spots = room.theme ? [turn, turn + 2.3].map(a => ({ x: room.x + Math.cos(a) * 17, z: room.z + Math.sin(a) * 17 })) : [LAMPS[first], LAMPS[(first + 1) % 3]];
-      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.r, safe: spots.map(l => ({ x: l.x, z: l.z, r: WHITEOUT.safe })) });
+      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.far, safe: spots.map(l => ({ x: l.x, z: l.z, r: WHITEOUT.safe })) });
       shout('WHITEOUT! The Frostkeeper snuffs the lamps. Reach one that still burns!');
     } else if (big === 'haven') {
       const turn = Math.random() * TAU;
-      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.r, safe: [turn, turn + 2.3].map(a => ({ x: room.x + Math.cos(a) * 17, z: room.z + Math.sin(a) * 17, r: WHITEOUT.safe })) });
+      cast('haven', WHITEOUT.warn, { x: room.x, z: room.z, r: room.far, safe: [turn, turn + 2.3].map(a => ({ x: room.x + Math.cos(a) * 17, z: room.z + Math.sin(a) * 17, r: WHITEOUT.safe })) });
       shout('Get somewhere safe!');
     } else if (big === 'lanes' || big === 'quarters' || big === 'pulse') {
       centre();
@@ -227,7 +212,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
       cast('knell', ECHOES.time, { x: room.x, z: room.z });
       shout('ECHOES! Silence them all before the great knell.');
     } else if (big === 'collapse') {
-      cast('crack', COLLAPSE.warn, { x: room.x, z: room.z, inner: COLLAPSE.edge, r: room.r });
+      cast('crack', COLLAPSE.warn, { x: room.x, z: room.z, inner: COLLAPSE.edge, r: room.far });
       shout('THE VAULT IS BREAKING! Get away from the edge.');
     }
   }
@@ -239,7 +224,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
       b.waves--; b.wait = AVALANCHE.apart;
       // all from the far side, each gap within a short run of the last
       b.gapX = clamp((b.gapX ?? room.x) + (Math.random() - 0.5) * 24, room.x - 13, room.x + 13);
-      cast('wall', room.r * 2 / AVALANCHE.speed + 0.01, { x: room.x, z: room.z - room.r, way: 1, speed: AVALANCHE.speed, gapX: b.gapX, gap: AVALANCHE.gap, half: room.r, passed: new Set() });
+      cast('wall', room.far * 2 / AVALANCHE.speed + 0.01, { x: room.x, z: room.z - room.far, way: 1, speed: AVALANCHE.speed, gapX: b.gapX, gap: AVALANCHE.gap, half: room.far, passed: new Set() });
     }
     if (b.name === 'tolls' && (b.wait -= dt) <= 0 && b.rings > 0) {
       b.rings--; b.wait = TOLLS.apart;
@@ -252,13 +237,14 @@ function belfryTick(m, inside, dt, group, adds = []) {
       const rule = DEEP_WAVES[b.name], n = b.n++;
       b.waves--; b.wait = rule.apart;
       if (b.name === 'lanes') {
-        for (let i = -2; i <= 2; i++) {
+        const rows = Math.ceil((room.far - 7) / 14);
+        for (let i = -rows; i <= rows; i++) {
           const x = room.x + i * 14 + (n % 2 ? 7 : 0);
-          cast('line', rule.warn, { x, z: room.z - room.r, angle: Math.PI / 2, length: room.r * 2, width: 6, damage: rule.damage, lanes: true });
+          cast('line', rule.warn, { x, z: room.z - room.far, angle: Math.PI / 2, length: room.far * 2, width: 6, damage: rule.damage, lanes: true });
         }
       } else if (b.name === 'quarters') {
-        for (const side of [0, Math.PI]) cast('cone', rule.warn, { angle: b.turn + (n % 2) * Math.PI / 2 + side, r: room.r, half: 0.7, damage: rule.damage });
-      } else if (n % 2) cast('donut', rule.warn, { inner: 9, r: room.r, damage: rule.damage });
+        for (const side of [0, Math.PI]) cast('cone', rule.warn, { angle: b.turn + (n % 2) * Math.PI / 2 + side, r: room.far, half: 0.7, damage: rule.damage });
+      } else if (n % 2) cast('donut', rule.warn, { inner: 9, r: room.far, damage: rule.damage });
       else cast('slam', rule.warn, { r: 10, damage: rule.damage });
     }
     // it is over once nothing of it is left on the floor
@@ -285,7 +271,7 @@ function belfryTick(m, inside, dt, group, adds = []) {
     }
   }
   // the floor that has fallen away
-  if (f.edge < room.r && (f.edgeT = (f.edgeT || 0) - dt) <= 0) {
+  if (f.edge < room.far && (f.edgeT = (f.edgeT || 0) - dt) <= 0) {
     f.edgeT = COLLAPSE.tick;
     hit(p => Math.hypot(p.x - room.x, p.z - room.z) > f.edge, COLLAPSE.damage, { sure: true });
   }
@@ -467,6 +453,6 @@ function belfryTick(m, inside, dt, group, adds = []) {
 const DUNGEONS = {
   hive: { id: 'hive', name: 'The Hive', level: HIVE_LEVEL, start: HIVE_START, order: ['charger', 'queen'], gather: { charger: CHECKPOINTS[1], queen: CHECKPOINTS[3] } },
   belfry: { id: 'belfry', name: 'The Frozen Belfry', level: BELFRY_LEVEL, start: BELFRY_START, order: ['keeper', 'warden', 'wraith'],
-    gather: { keeper: { x: BELFRY.x, z: 100 }, warden: { x: BELFRY.x, z: 26 }, wraith: { x: BELFRY.x, z: -53 } } },
+    gather: Object.fromEntries(['keeper', 'warden', 'wraith'].map(id => [id, BELL_ROOMS[id].gather])) },
 };
 Object.assign(BOSS_ROOMS, BELL_ROOMS);

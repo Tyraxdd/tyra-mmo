@@ -408,7 +408,7 @@ function createArt(THREE, scene, assets) {
   // Both are given points of the ball of size one, so they read the same whatever the part's size.
   let hideMaterial = null;
   const sculpt = (parent, radii, at, shape, tone) => {
-    const geo = new THREE.SphereGeometry(1, 40, 28), pos = geo.attributes.position;
+    const geo = new THREE.SphereGeometry(1, 24, 18), pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3), p = new THREE.Vector3();
     for (let i = 0; i < pos.count; i++) {
       p.fromBufferAttribute(pos, i);
@@ -423,16 +423,16 @@ function createArt(THREE, scene, assets) {
   // A curved, narrowing rod through `points`: horns, tusks, legs and tails.
   const taper = (parent, points, from, to, color) => {
     const curve = new THREE.CatmullRomCurve3(points.map(q => new THREE.Vector3(...q)));
-    const geo = new THREE.TubeGeometry(curve, 16, 1, 10), pos = geo.attributes.position, p = new THREE.Vector3();
+    const geo = new THREE.TubeGeometry(curve, 10, 1, 7), pos = geo.attributes.position, p = new THREE.Vector3();
     for (let i = 0; i <= 16; i++) {
       const middle = curve.getPointAt(i / 16), r = from + (to - from) * i / 16;
       for (let j = 0; j <= 10; j++) {
-        const k = i * 11 + j;
+        const k = i * 8 + j;
         p.fromBufferAttribute(pos, k).sub(middle).multiplyScalar(r).add(middle);
         pos.setXYZ(k, p.x, p.y, p.z);
       }
     }
-    for (const [t, r] of [[0, from], [1, to]]) add(parent, ball(r, 10, 8), color, ...curve.getPointAt(t).toArray());
+    for (const [t, r] of [[0, from], [1, to]]) add(parent, ball(r, 7, 5), color, ...curve.getPointAt(t).toArray());
     return add(parent, geo, color);
   };
   const CREATURES = {
@@ -533,6 +533,65 @@ function createArt(THREE, scene, assets) {
     add(body, cyl(0.24, 0.19, 0.14, 14), 0xffd23f, 0, y + 0.08, z, 0.1);
     for (let i = 0; i < 5; i++) add(body, cone(0.06, 0.22, 6), 0xffd23f, Math.cos(i * 1.257) * 0.2, y + 0.24, z + Math.sin(i * 1.257) * 0.2, 0.12);
   };
+  // A creature made of dozens of little shapes costs the graphics card one call for each, and a pack of them brought
+  // the frame rate down. So the still shapes are welded into one (per moving part, coloured point by point), and every
+  // creature of the same look shares the result.
+  const templates = new Map();
+  let welded = null, weldedFlat = null;
+  function weld(part, skip = []) {
+    part.updateMatrixWorld(true);
+    const inverse = new THREE.Matrix4().copy(part.matrixWorld).invert(), groups = new Map(), done = [];
+    const walk = o => {
+      if (skip.includes(o)) return;
+      if (o.isMesh && o.material.visible !== false && !o.material.transparent && !o.material.map) done.push(o);
+      o.children.forEach(walk);
+    };
+    walk(part);
+    for (const mesh of done) {
+      const flatOne = !!mesh.material.isMeshBasicMaterial;
+      if (!groups.has(flatOne)) groups.set(flatOne, { position: [], normal: [], color: [] });
+      const into = groups.get(flatOne), geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
+      const position = geo.attributes.position, normal = geo.attributes.normal, own = mesh.material.vertexColors && geo.attributes.color, c = mesh.material.color;
+      for (let i = 0; i < position.count; i++) {
+        into.position.push(position.getX(i), position.getY(i), position.getZ(i));
+        into.normal.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+        into.color.push(c.r * (own ? own.getX(i) : 1), c.g * (own ? own.getY(i) : 1), c.b * (own ? own.getZ(i) : 1));
+      }
+    }
+    for (const mesh of done) {      // anything hung on a welded shape stays with the part
+      for (const child of [...mesh.children]) if (!done.includes(child)) part.attach(child);
+    }
+    for (const mesh of done) mesh.removeFromParent();
+    for (const [flatOne, data] of groups) {
+      const geo = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) geo.setAttribute(name, new THREE.Float32BufferAttribute(data[name], 3));
+      const material = flatOne ? (weldedFlat ||= new THREE.MeshBasicMaterial({ vertexColors: true })) : (welded ||= toonMaterial({ vertexColors: true }));
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.receiveShadow = true;
+      mesh.castShadow = !flatOne;
+      part.add(mesh);
+    }
+  }
+  // The body and legs of one of the creatures built here, into `body`. Returns the height of its head.
+  function shaped(body, m, legs) {
+    const key = [m.def.body, m.def.color, !!m.champion].join('/');
+    let made = templates.get(key);
+    if (!made) {
+      made = { body: new THREE.Group(), legs: [] };
+      made.top = CREATURES[m.def.body](made.body, m.def, made.legs);
+      if (m.champion) crown(made.body, made.top, 0.1);
+      made.legs.forEach((leg, i) => { weld(leg); leg.userData.leg = i; for (const o of leg.children) o.castShadow = false; });
+      weld(made.body, made.legs);
+      templates.set(key, made);
+    }
+    for (const child of made.body.children) {
+      const copy = child.clone();
+      body.add(copy);
+      if (copy.userData.leg !== undefined) legs[copy.userData.leg] = copy;
+    }
+    return made.top;
+  }
   function makeMonster(m) {
     const g = new THREE.Group(), body = new THREE.Group();
     g.add(body);
@@ -572,8 +631,13 @@ function createArt(THREE, scene, assets) {
       scene.add(g);
       return g;
     }
-    const legs = [], top = CREATURES[m.def.body](body, m.def, legs);
-    if (m.champion) crown(body, top, 0.1);
+    const legs = [];
+    let top;
+    // a rare one is recoloured piece by piece, so it is built on its own
+    if (m.rare) {
+      top = CREATURES[m.def.body](body, m.def, legs);
+      if (m.champion) crown(body, top, 0.1);
+    } else top = shaped(body, m, legs);
     g.scale.setScalar(size);
     Object.assign(g.userData, { body, legs });
     blob(g, 1.15);
@@ -1316,6 +1380,15 @@ function createArt(THREE, scene, assets) {
       const moving = [];
       for (const k of CRYSTALS.filter(k => k.area === area.id)) buildCrystal(kit, k, moving);
       for (const zone of wild) { landmarks(zone, bendIn); moving.push(wildlife(zone)); }
+      // the people who wait by the dungeon doors
+      npcs = NPCS.filter(n => wild.some(zone => zone.id === n.area)).map(n => {
+        const g = makeHero(n.kind);
+        g.position.set(n.x, 0, n.z);
+        g.traverse(o => { o.userData.npcId = n.id; });
+        scene.add(g);
+        moving.push(time => animateHero(g, time, false, false));
+        return g;
+      });
       townLife = time => moving.forEach(move => move(time));
     }
 

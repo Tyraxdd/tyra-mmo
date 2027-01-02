@@ -101,7 +101,9 @@ function upright(THREE, model, length) {
   return holder;
 }
 
-function createSpellFx(THREE, scene, assets) {
+// `limit` is for other players' effects: a crowd must not slow your game. Past `busy` moving pieces theirs are
+// thinned out, past `full` new ones are left out, and with them switched off none are made.
+function createSpellFx(THREE, scene, assets, limit) {
   const TAU = Math.PI * 2, rand = (a, b) => a + Math.random() * (b - a);
 
   // ---- textures ----
@@ -346,6 +348,7 @@ function createSpellFx(THREE, scene, assets) {
   const later = (delay, run) => add(0.001, () => {}, run, delay);
   const drop = (p, c) => { for (const m of c.parts) { scene.remove(m); m.material.dispose(); } charges.delete(p); };
   function update(dt) {
+    turnFans(dt);
     // a caster who is gone takes their circle with them
     for (const [p, c] of charges) if ((c.idle += dt) > 0.25) drop(p, c);
     shake = Math.max(0, shake - dt * 1.6);
@@ -360,8 +363,10 @@ function createSpellFx(THREE, scene, assets) {
   const jolt = amount => { shake = Math.min(0.7, Math.max(shake, amount)); };
 
   // bits thrown out with gravity: motes of light, except crystal splinters and clods of earth
+  const room = () => !limit ? 1 : live.length < limit.busy ? 1 : live.length < limit.full ? 0.35 : 0;
   function burst(x, y, z, color, { count = 14, speed = 6, size = 0.14, life = 0.5, gravity = 16, up = 4, glow = false, geo = 'drop' } = {}) {
     const solidBit = EARTH.includes(color), crystal = !glow && geo === 'shard';
+    count = Math.ceil(count * room());
     for (let i = 0; i < count; i++) {
       const a = rand(0, TAU), v = rand(0.3, 1) * speed, vy = rand(0.2, 1.2) * up, s = size * rand(0.6, 1.4);
       const mote = !solidBit && !crystal;
@@ -377,6 +382,7 @@ function createSpellFx(THREE, scene, assets) {
   }
   // leaves and petals that flutter up and drift down
   function petals(x, y, z, color, count, reach) {
+    count = Math.ceil(count * room());
     for (let i = 0; i < count; i++) {
       const s = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: petal, color, transparent: true, depthWrite: false })));
       s.raycast = () => {};
@@ -1015,7 +1021,50 @@ function createSpellFx(THREE, scene, assets) {
   }
 
   // ---- one tick of a spell that keeps hitting: much lighter than a single big blow ----
-  function tick({ id, x, z, radius, first }) {
+  // Blade Fan's knives wheel round whoever threw them and go where they go, for as long as the spell ticks.
+  const fans = new Map();
+  function fan(who, radius) {
+    let ring = fans.get(who);
+    if (!ring) {
+      const group = new THREE.Group(), rings = [[8, 0.75, 9], [5, 0.4, -12]].map(([count, reach, speed]) => {
+        const spin = new THREE.Group();
+        for (let i = 0; i < count; i++) {
+          const a = i / count * TAU, holder = new THREE.Group(), blade = weapon('dagger', 0.85, holder);
+          if (blade) blade.rotation.x = Math.PI / 2;
+          holder.position.set(Math.cos(a) * radius * reach, 0, Math.sin(a) * radius * reach);
+          holder.rotation.y = -a;
+          spin.add(holder);
+        }
+        group.add(spin);
+        return { spin, speed, band: ribbon(0xaab4c4, 0.07, 10), far: radius * reach };
+      });
+      scene.add(group);
+      fans.set(who, ring = { group, rings, age: 0 });
+    }
+    ring.left = 0.4;
+  }
+  function turnFans(dt) {
+    for (const [who, ring] of fans) {
+      ring.age += dt;
+      if ((ring.left -= dt) <= 0 || who.deadT > 0) {
+        scene.remove(ring.group);
+        ring.group.traverse(o => { if (o.material?.userData.own) o.material.dispose(); });
+        for (const r of ring.rings) r.band.end();
+        fans.delete(who);
+        continue;
+      }
+      ring.group.position.set(who.x, 1.1 + (who.y || 0), who.z);
+      const out = Math.min(1, 0.35 + ring.age * 5);      // they burst out from the hand
+      ring.group.scale.set(out, 1, out);
+      for (const r of ring.rings) {
+        r.spin.rotation.y -= r.speed * dt;
+        const a = -r.spin.rotation.y;
+        r.band.push(new THREE.Vector3(who.x + Math.cos(a) * r.far * out, ring.group.position.y, who.z + Math.sin(a) * r.far * out));
+      }
+    }
+  }
+
+  function tick({ id, x, z, radius, first, who }) {
     const [theme] = SPELL_FX[id] || ['arcane'];
     const [main, light, dark] = THEMES[theme];
     const spot = () => { const a = rand(0, TAU), r = Math.sqrt(Math.random()) * radius; return [x + Math.cos(a) * r, z + Math.sin(a) * r]; };
@@ -1026,11 +1075,7 @@ function createSpellFx(THREE, scene, assets) {
       for (let i = 0; i < 5; i++) { const [sx, sz] = spot(); burst(sx, 1, sz, theme === 'blood' ? main : light, { count: 3, speed: 4, geo: 'dot', size: 0.12 }); }
       if (theme === 'blood') { const [sx, sz] = spot(); stain(sx, sz, 0x8a0812, 0.9, splat, 3); }
     } else if (id === 'fan') {
-      const turn = rand(0, 1);
-      for (let i = 0; i < 10; i++) {
-        const a = i / 10 * TAU + turn;
-        fly({ x, z }, { x: x + Math.cos(a) * radius, z: z + Math.sin(a) * radius }, 0.2, g => { const d = weapon('dagger', 0.75, g); d.rotation.x = Math.PI / 2; }, { trail: [0xaab4c4], trailSize: 0.3, every: 0.03 });
-      }
+      if (who) fan(who, radius);
     } else if (id === 'holynova' || id === 'consecrate') {
       ring(x, z, light, 0.3, radius, 0.3);
       if (first) flash(x, 0.8, z, main, radius * 1.6);
@@ -1224,5 +1269,7 @@ function createSpellFx(THREE, scene, assets) {
     }
   }
 
-  return { bolt, land, tick, cast, zone, charge, swipe, update, impact, halo, levelUp, textures: { soft, splat, swirl, wisps, star, shock, pick }, shapes: GEO, get shake() { return shake; } };
+  // nothing new is started for others once their share is used up
+  const spare = make => !limit ? make : (...args) => { if (!limit.off?.() && live.length < limit.full) return make(...args); };
+  return { bolt: spare(bolt), land: spare(land), tick: spare(tick), cast: spare(cast), zone, charge: spare(charge), swipe: spare(swipe), update, impact: spare(impact), halo, levelUp: spare(levelUp), textures: { soft, splat, swirl, wisps, star, shock, pick }, shapes: GEO, get shake() { return shake; } };
 }

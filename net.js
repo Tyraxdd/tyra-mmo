@@ -402,7 +402,7 @@ function createMirror({ pid, character }, send) {
   }
   // ---- what you press goes to the server ----
   const cmd = (n, ...a) => { sendPos(true); send({ t: 'cmd', n, a }); };     // the server should know where you stand first
-  for (const name of ['cast', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'train', 'chooseSub',
+  for (const name of ['cast', 'nextTarget', 'interact', 'enterDungeon', 'usePotion', 'upgradePotion', 'learn', 'unlearn', 'train', 'chooseSub',
     'resetTalents', 'addAttr', 'resetAttrs', 'swapSlots', 'placeSkill', 'clearSlot', 'equip', 'arrange', 'unequip', 'discard', 'salvage', 'upgrade', 'pickup', 'deposit', 'withdraw',
     'togglePet', 'setCompanion', 'setFilter', 'setTitle', 'teleport', 'exitDungeon']) sim[name] = (...a) => cmd(name, ...a.filter((v, i) => i < (name === 'cast' ? 4 : 2)));
   sim.interact = () => cmd('interact');

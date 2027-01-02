@@ -222,8 +222,10 @@ function createSim(character, world = null, group = null) {
   }
   // in a shared world, only the fights around you count as yours
   const chasing = () => {
-    const here = area();
-    return monsters.filter(m => m.angry && m.deadT <= 0 && (present.length === 1 || (m.area === here && dist(m, p) < 40))).length;
+    const here = area(), alone = present.length === 1;
+    let count = 0;
+    for (const m of monsters) if (m.angry && m.deadT <= 0 && (alone || (m.area === here && dist(m, p) < 40))) count++;
+    return count;
   };
   // Which ways into Broodguard's room are shut.
   const sealed = () => sealedBy(monsters);
@@ -247,9 +249,23 @@ function createSim(character, world = null, group = null) {
   const obstacles = [...BUILDINGS, FOUNTAIN, ...CRYSTALS.map(k => ({ x: k.x, z: k.z, r: 1.4 })),
     ...FOREST_TREES.map(t => ({ x: t.x, z: t.z, r: 0.9 })),
     ...LANDMARKS.flatMap(l => l.solid)];
+  // Filed by the squares of ground they reach into, so a step only looks at what stands nearby.
+  const cells = new Map(), CELL = 16, cellOf = (i, j) => i * 100000 + j;
+  for (const b of obstacles) {
+    for (let i = Math.floor((b.x - b.r) / CELL); i <= Math.floor((b.x + b.r) / CELL); i++) {
+      for (let j = Math.floor((b.z - b.r) / CELL); j <= Math.floor((b.z + b.r) / CELL); j++) {
+        const key = cellOf(i, j);
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(b);
+      }
+    }
+  }
+  const NOTHING = [];
   // Push the player out of anything solid and carry them around it, so nothing blocks a straight walk.
   function slideAroundBuildings(hx, hz, step) {
-    for (const b of [...obstacles, ...monsters.flatMap(m => m.fight?.rocks || [])]) {
+    let near = cells.get(cellOf(Math.floor(p.x / CELL), Math.floor(p.z / CELL))) || NOTHING;
+    for (const m of monsters) if (m.fight?.rocks?.length) near = near.concat(m.fight.rocks);
+    for (const b of near) {
       const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz);
       if (d >= b.r || d < 1e-6) continue;
       const nx = dx / d, nz = dz / d, side = hz * nx - hx * nz >= 0 ? 1 : -1;
@@ -316,9 +332,9 @@ function createSim(character, world = null, group = null) {
   function nearestInteract() {
     const crystal = CRYSTALS.find(k => dist(p, k) <= INTERACT_RANGE) || PORTALS.find(k => dist(p, k) <= INTERACT_RANGE && portalOpen(k, monsters));
     if (crystal) return crystal;
-    if (area() !== 'town') return null;
-    const npc = NPCS.filter(n => dist(p, n) <= INTERACT_RANGE).sort((a, b) => dist(p, a) - dist(p, b))[0];   // whoever is closest
+    const npc = NPCS.filter(n => (n.area || 'town') === area() && dist(p, n) <= INTERACT_RANGE).sort((a, b) => dist(p, a) - dist(p, b))[0];   // whoever is closest
     if (npc) return npc;
+    if (area() !== 'town') return null;
     return dist(p, FOUNTAIN) <= FOUNTAIN.r + 2.5 ? { id: 'fountain', name: 'Crystal Fountain', title: 'Healing water', role: 'heal', ...FOUNTAIN } : null;
   }
   function interact(npc = nearestInteract()) {
@@ -679,6 +695,7 @@ function createSim(character, world = null, group = null) {
   }
   function gainXp(xp) {
     if (c.level >= MAX_LEVEL) return;
+    xp = Math.max(1, Math.round(xp * XP_RATE));
     c.xp += xp;
     emit('float', { x: p.x, z: p.z, text: '+' + xp + ' xp', color: '#b9a4ff' });
     while (c.level < MAX_LEVEL && c.xp >= xpToNext(c.level)) {
@@ -1752,6 +1769,31 @@ function createSim(character, world = null, group = null) {
     emit('saved', {});
   }
 
+  // Why a point can't be taken back out of a talent, or null if it can: whatever you still have must stay earned.
+  function unlearnBlocked(id) {
+    const { node, tree } = findNode(id);
+    if (!c.ranks[id]) return 'Nothing to take back';
+    const points = n => (n.spell ? Math.min(1, c.ranks[n.id] || 0) : c.ranks[n.id] || 0) - (n.id === id ? 1 : 0);
+    for (const n of tree.nodes) {
+      if (points(n) <= 0) continue;
+      if (n.req === id) return `${n.name || findSkill(n.id)?.name} builds on this one`;
+      const below = tree.nodes.filter(m => m.tier < n.tier).reduce((sum, m) => sum + points(m), 0);
+      if (below < rowNeed(tree, n.tier)) return `A later row of ${tree.name} still needs this point`;
+    }
+    return null;
+  }
+  function unlearn(id) {
+    if (unlearnBlocked(id)) return;
+    const { node } = findNode(id);
+    if (node.spell) {      // the spell goes, but what the trainer taught you is remembered
+      if (c.ranks[id] > 1) (c.trained ||= {})[id] = c.ranks[id];
+      delete c.ranks[id];
+      c.bar = c.bar.map(k => (k === id ? null : k));
+    } else if (!--c.ranks[id]) delete c.ranks[id];
+    c.points++;
+    emit('saved', {});
+  }
+
   // Spells that come from a talent tree rather than straight from the trainer.
   const isTalentSpell = id => !!findNode(id)?.node.spell;
   const rankLevel = (sk, rank) => sk.level + RANK_GAP * (rank - 1);
@@ -2090,8 +2132,14 @@ function createSim(character, world = null, group = null) {
   function tickDebuffs(m, dt) {
     for (const key of MARK_TIMERS) if (m[key] > 0) m[key] = Math.max(0, m[key] - dt);
     if (m.bleedT > 0) {
-      m.bleedT -= dt; m.bleedTick -= dt;
-      if (m.bleedTick <= 1e-6) { m.bleedTick += 1; (m.bleedBy || me).hit(m, m.bleedDps, 'bleed'); if (m.deadT > 0) return true; }
+      m.bleedT -= dt;
+      // those of one player that are due together bite as one number
+      const due = new Map();
+      for (const b of m.bleeds) if ((b.beat -= dt) <= 1e-6) { b.beat += 1; b.left--; due.set(b.by, (due.get(b.by) || 0) + b.each); }
+      m.bleeds = m.bleeds.filter(b => b.left > 0);
+      m.bleedStacks = m.bleeds.length;
+      if (!m.bleeds.length) m.bleedT = 0;
+      for (const [by, amount] of due) { by.hit(m, amount, 'bleed'); if (m.deadT > 0) return true; }
     }
     m.slowT = Math.max(0, (m.slowT || 0) - dt);
     m.markT = Math.max(0, (m.markT || 0) - dt);
@@ -2307,7 +2355,7 @@ function createSim(character, world = null, group = null) {
     refresh() { earned = bestiaryBonus(c); },
     player: p, monsters, hazards: shared.hazards, bonus: () => earned, drops, orbs, character: c, cls, stats, quest, log, preview, skillInfo, findSkill, events,
     sees: m => sight(p, m), inherit, exitDungeon, cast, trees, zones, salvage, scrapValue, upgrade, upgradeCost, upgradeBlocked, upgraded, petUnlocked, togglePet, companion, setCompanion, setFilter, setTitle, event: () => shared.events[area()]?.active || null, allEvents: () => Object.values(shared.events).map(s => s.active).filter(Boolean), forceEvent, trainCost, testLevels, teleport, testGear, canWear, usePotion, upgradePotion, potionBlocked, potionPct, potionCds, treePoints, blocked, learn, train, trainBlocked, isTalentSpell, chooseSub,
-    area, arrive, enterDungeon, leave, spot, resume, interact, nearestInteract, deposit, withdraw, resetTalents, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
+    area, arrive, enterDungeon, leave, spot, resume, interact, nearestInteract, deposit, withdraw, resetTalents, unlearn, unlearnBlocked, swapSlots, placeSkill, clearSlot, equip, arrange, unequip, discard, pickup, nearestDrop, chasing,
     moveTo(x, z) { if (!p.travel) { p.dest = reachable(x, z); p.target = null; } },
     setDir(dir) { p.dir = dir; },
     // ---- online ----

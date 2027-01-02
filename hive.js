@@ -145,7 +145,10 @@ for (const boss of ['charger', 'queen']) {
 }
 const inRoom = (boss, e) => { const room = BOSS_ROOMS[boss]; if (room.r) return inBell(boss, e); return Math.abs(e.x - room.x) < room.half && e.z < room.south && e.z > room.north; };
 // Well clear of the way in: the doors only shut once everyone is this far.
-const pastDoor = (boss, e) => { const room = BOSS_ROOMS[boss]; return inRoom(boss, e) && e.z < (room.r ? doorZ(room, 1) : room.south) - 1.5; };
+const pastDoor = (boss, e) => {
+  const room = BOSS_ROOMS[boss], door = room.doorIn;
+  return inRoom(boss, e) && (door ? (e.x - door.x) * door.dx + (e.z - door.z) * door.dz > 1.5 : e.z < room.south - 1.5);
+};
 
 // The swarms. Those with `path` stand on the way to a boss, in order; the others guard side passages.
 // `from` is where a group waits before taking them on.

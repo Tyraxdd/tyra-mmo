@@ -147,7 +147,7 @@ const CLASS_SPECS = {
     ['Venom', '#7fc84a', ['poisonblade', 'fan', 'knife'], [
       ['🧪', 'Potent Toxins', 5, { poison: 8 }], ['💧', 'Thrifty', 5, { mana: 6 }], ['🐍', 'Contagion', 3, { spread: 8 }], ['⏩', 'Quick Hands', 3, { cd: 8 }], ['⭕', 'Wide Fan', 3, { radius: 0.6 }], 'plague',
       ['💉', 'Virulence', 3, { poison: 10 }], ['🎯', 'Weak Points', 2, { crit: 6 }], ['🐍', 'Epidemic', 2, { spread: 10 }], ['☠️', 'Lingering', 3, { poison: 8 }], ['👑', 'Plague Lord', 1, { poison: 25, spread: 20 }]]],
-    ['Blades', '#c9a24a', ['knife', 'stab', 'gut', 'cheapshot', 'deathmark'], [
+    ['Blades', '#c9a24a', ['knife', 'fan', 'stab', 'gut', 'cheapshot', 'deathmark'], [
       ['🗡️', 'Sharp Blades', 5, { dmg: 4 }], ['🎯', 'Lethality', 5, { crit: 2 }], ['💥', 'Vicious', 3, { critdmg: 12 }], ['😡', 'Cold Blood', 3, { exec: 7 }], ['⏱️', 'Tempo', 3, { cd: 8 }], 'flurry',
       ['💪', 'Deadly Focus', 3, { power: 3 }], ['🩸', 'Blood Price', 2, { leech: 1 }], ['✂️', 'Assassin', 2, { dmg: 8 }], ['🎯', 'Mortal Aim', 3, { crit: 3 }], ['👑', 'Executioner', 1, { exec: 25, crit: 10 }]]],
   ],

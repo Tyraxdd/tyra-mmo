@@ -54,7 +54,7 @@
     x.bolt(from, past, 0.18, () => x.bolt(past, { x: from.x, z: from.z, past: true }, 0.14, () => fly(from, from.def ? from : null)));
   }) });
   const passes = (id, name, desc, fade = 0) => S(id, name, desc, fade ? { bonus: x => -Math.min(0.5, (x.d.passed || 0) * fade), hit: x => { x.d.passed = (x.d.passed || 0) + 1; } } : {}, { pierce: true });
-  const bleed = (id, name, desc, share = 0.5, secs = 6) => S(id, name, desc, { hit: (x, m) => x.bleedFoe(m, x.blow * share, secs) });
+  const bleed = (id, name, desc, share = 0.5) => S(id, name, desc, { hit: (x, m) => x.bleedFoe(m, x.blow * share) });
   const venom = (id, name, desc, share = 0.18) => S(id, name, desc, { hit: (x, m) => x.poison(m, x.power * share) });
   const slowed = (id, name, desc, secs = 4) => S(id, name, desc, { hit: (x, m) => x.slow(m, secs) });
   const pinned = (id, name, desc, secs = 2) => S(id, name, desc, { hit: (x, m) => x.root(m, secs) });
@@ -93,7 +93,7 @@
       bounce('chain', 'Chain Light', 'Bounces to up to 5 more enemies within 8m. Each bounce does 25% less than the one before.'),
       interrupt('rebuke', 'Divine Rebuke', "Delays the target's next attack by 2.5s."),
       mendWeak('atonement', 'Atonement', 'Heals your most hurt ally for 50% of the damage.', 0.5),
-      S('wound', 'Consecrated Wound', 'Bleeds holy damage: 50% over 6s, stacking 5 times.', { hit: (x, m) => x.bleedFoe(m, x.blow * 0.5, 6) }),
+      S('wound', 'Consecrated Wound', 'Bleeds holy damage: 50% over 3s, stacking without limit.', { hit: (x, m) => x.bleedFoe(m, x.blow * 0.5) }),
       S('reach', "Judgement's Reach", '40% more damage to enemies that are attacking.', { bonus: (x, m) => m.angry ? 0.4 : 0 }),
     ],
     holyfire: [
@@ -210,7 +210,7 @@
     ],
     // ------------------------------------------------------------------ warrior
     cleave: [
-      bleed('rupture', 'Rupture', 'Bleeds for 50% over 6s, stacking 5 times.'),
+      bleed('rupture', 'Rupture', 'Bleeds for 50% over 3s, stacking without limit.'),
       slowed('heavy', 'Heavy Swing', 'Slows the target by 45% for 4s.'),
       executes('arc', "Executioner's Arc", '50% more damage to enemies below 50% health.', 0.5, 0.5),
       S('sweeping', 'Sweeping Momentum', 'Each hit gives 7% haste and attack speed, up to 35%, for 5s.', { hit: x => { x.p.sweep = Math.min(5, (x.p.buffs[x.id + ':sweep'] ? x.p.sweep || 0 : 0) + 1); x.buff(x.me, 'sweep', 5, { haste: x.p.sweep * 7, swing: x.p.sweep * 7 }); } }),
@@ -219,7 +219,7 @@
     throwaxe: [
       bounce('boomerang', 'Boomerang', 'Bounces to up to 5 more enemies within 8m. Each bounce does 25% less than the one before.'),
       back('returning', 'Returning Steel', 'Flies back 0.15s later, after any bounces, dealing 60% damage to enemies in its path.'),
-      bleed('serrated', 'Serrated Edge', 'Bleeds for 60% over 6s, stacking 5 times.', 0.6),
+      bleed('serrated', 'Serrated Edge', 'Bleeds for 60% over 3s, stacking without limit.', 0.6),
       mark('disarm', 'Disarming Throw', 'weakT', 6, 'The target deals 25% less damage for 6s.'),
       pinned('impaling', 'Impaling Blade', 'Pins the target in place for 2.5s.', 2.5),
     ],
@@ -239,7 +239,7 @@
     ],
     twinstrike: [
       second('cross', 'Cross Cut', 0.45, 'A second strike follows for 45% damage.'),
-      bleed('deep', 'Deep Wound', 'Bleeds for 50% over 6s, stacking 5 times.'),
+      bleed('deep', 'Deep Wound', 'Bleeds for 50% over 3s, stacking without limit.'),
       mark('disarm', 'Disarm', 'weakT', 5, 'The target deals 25% less damage for 5s.'),
       S('rhythm', "Predator's Rhythm", 'Hitting the same target again within 10s gives 20% crit chance for 6s.', { hit: (x, m) => { if (x.stack(m, 'rhythm', 10) > 1) x.buff(x.me, 'rhythm', 6, { crit: 20 }); } }),
       S('crushing', 'Crushing Pair', 'A critical hit is followed by a blow of 60% damage.', { hit: (x, m) => { if (x.crit) x.later(0.2, () => x.dmg(m, x.blow * 0.6)); } }),
@@ -267,7 +267,7 @@
     ],
     leapquake: [
       inward('vortex', 'Red Vortex', 'Pulls enemies up to 2m towards you.', 2),
-      S('trail', 'Blood Trail', 'Leaves a 2m pool for 3s: every 0.5s adds a bleed of 40% of your power, 5 at most.', { land: (x, at) => x.patch(x.p, 2, 3, 0.5, m => x.bleedFoe(m, x.power * 0.4, 3)) }),
+      S('trail', 'Blood Trail', 'Leaves a 2m pool for 3s: every 0.5s adds a 3s bleed of 40% of your power.', { land: (x, at) => x.patch(x.p, 2, 3, 0.5, m => x.bleedFoe(m, x.power * 0.4)) }),
       S('frenzy', 'Frenzied Rotation', '6% haste and 4% speed per enemy hit, up to 30% and 20%, for 5s.', { land: (x, at, hits) => { if (hits.length) x.buff(x.me, 'frenzy', 5, { haste: Math.min(30, hits.length * 6), speed: Math.min(20, hits.length * 4) }); } }),
       shieldFor('shield', 'Crimson Shield', 'Shield of 2% of your health per enemy hit, up to 35%, for 8s.', 0.02),
       S('feast', 'Feast of Blades', 'Each kill spins once more for 50% damage, up to 6 times.', { hit: (x, m) => { if (m.hp <= 0) x.extend(); } }),
@@ -298,7 +298,7 @@
       mark('splitter', 'Armour Splitter', 'sunderT', 8, 'The target takes 15% more damage for 8s.'),
       mark('crippling', 'Crippling Blow', 'mireT', 5, 'The target moves 75% slower for 5s.'),
       S('earthbreaker', 'Earthbreaker', 'A shockwave behind the target deals 50% damage within 3m.', { land: (x, at) => x.later(0.25, () => x.burst(x.beyond(at, 2.5), 3, x.blow * 0.5)) }),
-      S('deepener', 'Wound Deepener', '60% more damage to bleeding enemies. Bleeds for 25% over 10s.', { bonus: (x, m) => m.bleedT > 0 ? 0.6 : 0, hit: (x, m) => x.bleedFoe(m, x.blow * 0.25, 10) }),
+      S('deepener', 'Wound Deepener', '60% more damage to bleeding enemies. Bleeds for 25% over 3s.', { bonus: (x, m) => m.bleedT > 0 ? 0.6 : 0, hit: (x, m) => x.bleedFoe(m, x.blow * 0.25) }),
     ],
     quake: [
       inward('sinkhole', 'Sinkhole', 'Pulls enemies up to 4m towards the centre.', 4),
@@ -318,7 +318,7 @@
     stab: [
       second('double', 'Double Tap', 0.45, 'A second strike follows for 45% damage.'),
       S('vital', 'Vital Point', 'Critical hits deal an extra 50% damage.', { hit: (x, m) => { if (x.crit) x.dmg(m, x.blow * 0.5); } }),
-      bleed('artery', 'Open Artery', 'Bleeds for 50% over 6s, stacking 5 times.'),
+      bleed('artery', 'Open Artery', 'Bleeds for 50% over 3s, stacking without limit.'),
       S('backhand', 'Backhand', 'From behind, holds the target in place for 1.5s.', { hit: (x, m) => { if (behind(x, m)) x.freeze(m, 1.5); } }),
       S('rhythm', 'Predatory Rhythm', 'Each hit gives 8% haste and attack speed, up to 40%, for 4s.', { hit: x => { x.p.combo = Math.min(5, (x.p.buffs[x.id + ':tempo'] ? x.p.combo || 0 : 0) + 1); x.buff(x.me, 'tempo', 4, { haste: x.p.combo * 8, swing: x.p.combo * 8 }); } }),
     ],
@@ -362,7 +362,7 @@
     fan: [
       inward('hooked', 'Hooked Blades', 'Each of 4 pulses pulls enemies up to 3m.', 3),
       second('returning', 'Returning Blades', 0.45, 'The blades cut again 0.35s later, for 45% of the full spell.'),
-      bleed('serrated', 'Serrated Fan', 'Every hit bleeds for 50% of the full spell over 6s, stacking 5 times.'),
+      bleed('serrated', 'Serrated Fan', 'Every hit bleeds for 50% of the full spell over 3s, stacking without limit.'),
       mark('blindside', 'Blindside', 'blindT', 5, 'Enemies hit miss a third of their attacks for 5s.'),
       S('spread', 'Perfect Spread', '8% more damage per enemy in reach, up to 48%.', { bonus: x => Math.min(6, x.foes(x.p, x.radius).length) * 0.08 }),
     ],
@@ -376,7 +376,7 @@
     flurry: [
       inward('vortex', 'Blade Vortex', 'Pulls enemies up to 3m inward.', 3),
       second('again', 'Dance Again', 0.45, 'A second wave follows for 45% damage.'),
-      bleed('bleeding', 'Bleeding Dance', 'Each hit bleeds for 50% over 6s, stacking 5 times.'),
+      bleed('bleeding', 'Bleeding Dance', 'Each hit bleeds for 50% over 3s, stacking without limit.'),
       onSelf('evasive', 'Evasive Spin', 'Evade the next 2 blows within 4s.', 'evasive', 4, { nullify: 2 }),
       S('rhythm', 'Killing Rhythm', 'Each kill brings another wave for 30% damage.', { hit: (x, m) => { if (m.hp <= 0) x.later(0.4, () => x.burst(x.p, x.radius, x.blow * 0.3)); } }),
     ],
@@ -384,7 +384,7 @@
       inward('maw', 'Drawing Dark', 'Pulls enemies up to 3m inward.', 3),
       second('encore', 'Second Nightfall', 0.45, 'The dark bursts again for 45% damage.'),
       mark('blind', 'Blinding Dark', 'blindT', 5, 'Enemies hit miss a third of their attacks for 5s.'),
-      bleed('dusk', 'Dusk Wounds', 'Each hit bleeds for 50% over 6s, stacking 5 times.'),
+      bleed('dusk', 'Dusk Wounds', 'Each hit bleeds for 50% over 3s, stacking without limit.'),
       S('return', 'Back to the Shadows', 'With 3 or more enemies in reach, you slip into stealth for 3s.', { cast: x => { if (x.foes(x.p, x.radius).length >= 3) x.later(0.2, () => { x.p.stealth = 3; }); } }),
     ],
     refresh: [
@@ -398,7 +398,7 @@
       killsReady('clean', 'Clean Kill', 'A kill cuts its remaining wait by 50%.', 0.5),
       second('twist', 'Twist the Knife', 0.45, 'A second strike follows for 45% damage.'),
       mark('exposed', 'Exposed', 'sunderT', 6, 'The target takes 15% more damage for 6s.'),
-      S('deep', 'Deep Cut', 'Bleeds 20% to 120% over 6s, more the lower its health.', { hit: (x, m) => x.bleedFoe(m, x.blow * (1.2 - m.hp / m.maxHp), 6) }),
+      S('deep', 'Deep Cut', 'Bleeds 20% to 120% over 3s, more the lower its health.', { hit: (x, m) => x.bleedFoe(m, x.blow * (1.2 - m.hp / m.maxHp)) }),
       S('window', 'Execution Window', '60% more damage to stunned or rooted enemies.', { bonus: (x, m) => held(m) ? 0.6 : 0 }),
     ],
     cheapshot: [
@@ -639,7 +639,7 @@
     snare: [
       twin('twin', 'Twin Snares', 'Places two traps at once.'),
       inward('reeling', 'Reeling Snare', 'Reels enemies up to 4m to the middle.', 4),
-      bleed('barbed', 'Barbed Snare', "Caught enemies bleed for 150% of the trap's damage over 6s.", 1.5),
+      bleed('barbed', 'Barbed Snare', "Caught enemies bleed for 150% of the trap's damage over 3s.", 1.5),
       pinned('tight', 'Tight Snare', 'Roots them for 4s.', 4),
       S('preparation', "Predator's Preparation", 'Your next attack after it springs deals 60% more.', { land: x => x.empower('any', 0.6) }),
     ],
@@ -666,7 +666,7 @@
     ],
     volley: [
       inward('herding', 'Herding Arrows', 'Each pulse pulls enemies 2m to the middle.', 2),
-      bleed('barbed', 'Barbed Rain', 'Bleeds of twice a pulse over 6s, stacking 5 times.', 1),
+      bleed('barbed', 'Barbed Rain', 'Bleeds of twice a pulse over 3s, stacking without limit.', 1),
       S('salvo', 'Opening Salvo', 'The first wave deals double damage.', {}, { first: 2 }),
       S('quiver', 'Endless Quiver', 'Lasts 50% longer.', {}, { long: 1.5 }),
       S('pinning', 'Pinning Rain', 'Every third wave on an enemy roots it for 2s.', { hit: (x, m) => { if (x.stack(m, 'press', 2) % 3 === 0) x.root(m, 2); } }),
@@ -681,7 +681,7 @@
     thornburst: [
       S('wall', 'Thorn Wall', 'Enemies are rooted for 2.5s at the first touch.', { hit: (x, m) => { if (!x.stacked(m, 'wall')) x.root(m, 2.5); x.stack(m, 'wall', 10); } }),
       mark('roots', 'Entangling Roots', 'rootT', 1.4, 'Enemies inside stay rooted.'),
-      bleed('bloodthorn', 'Bloodthorn', "Bleeds of one pulse's damage over 6s, stacking 5 times.", 1),
+      bleed('bloodthorn', 'Bloodthorn', "Bleeds of one pulse's damage over 3s, stacking without limit.", 1),
       S('growth', 'Overgrowth', 'Grows 0.35m per pulse, up to 3m wider.', {}, { grow: 0.35 }),
       mark('predator', "Predator's Ground", 'sunderT', 1.5, 'Enemies inside take 15% more damage.'),
     ],

@@ -21,6 +21,7 @@ try { config = JSON.parse(fs.readFileSync(configFile, 'utf8').replace(/^\uFEFF/,
 }
 if (typeof config.password !== 'string' || config.password.length < 6) throw new Error(`Set a password (the invite code) of six letters or more in ${configFile}`);
 
+const openTrainees = require('./trainees');
 const game = loadGame(), BUILD = buildNumber();
 const { createSim, newCharacter, createDungeonParty, createWriter, CLASSES, DUNGEONS, PARTY_SIZE, BAR_SLOTS } = game;
 const PORT = config.port || game.NET_PORT;
@@ -281,7 +282,7 @@ const KINDS = {
 };
 const COMMANDS = {
   cast: ['slot', 'early', 'spot', 'spot'], moveTo: ['number', 'number'], dodge: [], nextTarget: [], interact: [], enterDungeon: ['flag'],
-  sit: [], jump: [], usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'], addAttr: ['word', 'number'], resetAttrs: [],
+  sit: [], jump: [], usePotion: ['word'], upgradePotion: ['word'], learn: ['word'], unlearn: ['word'], train: ['word'], chooseSub: ['word', 'word'], resetTalents: ['maybe'], addAttr: ['word', 'number'], resetAttrs: [],
   swapSlots: ['slot', 'slot'], placeSkill: ['slot', 'word'], clearSlot: ['slot'], equip: ['id', 'maybe'], arrange: ['id', 'number'], unequip: ['word'], discard: ['id'],
   salvage: ['id'], upgrade: ['id'], pickup: ['maybe'], deposit: ['id'], withdraw: ['id'], togglePet: [], setCompanion: ['word'], setFilter: ['word', 'word'], setTitle: ['maybe'], teleport: ['word'], exitDungeon: [],
 };
@@ -378,7 +379,7 @@ function receive(client, text) {
   const slot = int(m.slot, 0, SLOTS - 1) ? m.slot : null;
   if (m.t === 'create') {
     const name = String(m.name || '').trim();
-    const ok = slot !== null && !client.account.slots[slot] && Object.prototype.hasOwnProperty.call(CLASSES, m.classId) && !game.nameProblem(name, everyCharacter().map(c => c.name));
+    const ok = slot !== null && !client.account.slots[slot] && Object.prototype.hasOwnProperty.call(CLASSES, m.classId) && !game.nameProblem(name, [...everyCharacter().map(c => c.name), ...trainees.list.map(b => b.name)]);
     if (ok) {
       client.account.slots[slot] = Object.assign(newCharacter(m.classId), { name, look: cleanLook(m.look), bestiary: { kills: {}, trophies: {} } });
       save();
@@ -425,6 +426,9 @@ const server = createSocketServer(conn => {
 
 // ---- the heartbeat ----
 const PRIVATE = new Set(['msg', 'saved', 'open', 'travel', 'banner', 'queue', 'unparty', 'steep']);
+// TESTING ONLY: bots that level new characters beside the players, while data/bots.txt asks for them.
+const trainees = openTrainees({ game, world, dataDir, newParty, join: bot => { bot.pid = nextPid++; writer.players.set(bot.sim.player, bot.pid); },
+  names: () => everyCharacter().map(c => c.name) });
 const areaOfPoint = at => (game.tileAt(at.x, at.z) || game.nearestTile(at.x, at.z)).id;
 
 // Who hears of what happened: your own things go to you, what can be seen goes to everyone near.
@@ -432,6 +436,7 @@ function shareEvents(outbox) {
   const fighters = [];
   for (const client of playing()) fighters.push({ sim: client.sim, client, pid: client.pid });
   for (const client of playing()) if (client.party.leader === client) for (const bot of client.party.crew?.bots || []) fighters.push({ sim: bot.sim, pid: bot.pid });
+  for (const bot of trainees.list) fighters.push({ sim: bot.sim, pid: bot.pid });
   for (const from of fighters) {
     for (const ev of from.sim.events.splice(0)) {
       if (PRIVATE.has(ev.type)) {
@@ -493,13 +498,14 @@ function snapshot(client, events) {
   const { sim, party } = client, area = sim.area(), p = sim.player;
   const [m, gone] = monstersFor(client);
   const bots = playing().flatMap(c => (c.party.leader === c ? (c.party.crew?.bots || []).map(b => ({ bot: b, party: c.party })) : []));
+  bots.push(...trainees.list.map(bot => ({ bot, party: bot.party })));
   const others = [
     ...playing().filter(o => o !== client).map(o => ({ pid: o.pid, sim: o.sim, client: o, name: o.sim.character.name, classId: o.sim.character.classId, party: o.party })),
     ...bots.map(({ bot, party }) => ({ pid: bot.pid, sim: bot.sim, name: bot.name, classId: bot.classId, party })),
   ].filter(o => o.party === party || o.sim.area() === area);
   const data = {
     t: 's', at: stamp, wait: shared(), mv: client.epoch, p: writer.fields(p), cds: sim.potionCds, m, gone,
-    d: writer.write(sim.drops.filter(d => (d.owner === undefined || d.owner === party) && (d.only === undefined || d.only === sim.character.name) && Math.abs(d.x - p.x) < SIGHT && Math.abs(d.z - p.z) < SIGHT).map(d => ({ id: d.id, x: d.x, z: d.z, item: d.item }))),
+    d: writer.write(sim.drops.filter(d => (d.owner === undefined || d.owner === party) && (d.only === undefined || d.only === sim.character.name) && (Math.abs(d.x - p.x) < SIGHT && Math.abs(d.z - p.z) < SIGHT || (d.item?.rarity === 'epic' || d.item?.rarity === 'legendary') && Math.abs(d.x - p.x) < 340 && Math.abs(d.z - p.z) < 340)).map(d => ({ id: d.id, x: d.x, z: d.z, item: d.item }))),
     z: writer.write(sim.zones), o: writer.write(sim.orbs), h: writer.write(sim.hazards),
     ev: events,
     others: others.map(o => ({ pid: o.pid, p: placed(o, writer.fields(o.sim.player)), maxHp: o.sim.stats().maxHp, z: writer.write(o.sim.zones), o: writer.write(o.sim.orbs) })),
@@ -530,6 +536,7 @@ function step(dt) {
   watchTrades();
   for (const client of playing()) client.sim.update(dt);
   for (const client of playing()) if (client.party.leader === client) client.party.crew?.update(dt);
+  trainees.update(dt);
   for (const client of playing()) {
     if (client.travelT <= 0 || (client.travelT -= dt) > 0) continue;
     client.sim.arrive();

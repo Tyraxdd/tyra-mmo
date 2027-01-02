@@ -5,7 +5,7 @@
 const MOVABLE = ['me', 'target', 'topright', 'quest', 'bottom', 'menu', 'log', 'chat', 'meter', 'allies',
   'talents', 'spells', 'bag', 'map', 'settings', 'trainer', 'stash', 'talk', 'quests', 'bestiary', 'party', 'trade'];
 // things that are pressed, typed in or dragged for themselves
-const NOT_A_HANDLE = 'button, input, select, textarea, a, [draggable="true"], #mapCanvas, .grid, .questrow, .code';
+const NOT_A_HANDLE = 'button, input, select, textarea, a, [draggable="true"], #mapCanvas, #minimap, .grid, .questrow, .code';
 
 function createMovable(settings, save) {
   const sheet = document.head.appendChild(document.createElement('style'));

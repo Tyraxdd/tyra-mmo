@@ -36,6 +36,7 @@ const XP_TABLE = [160, 290, 420, 545, 675, 850, 955, 1075, 1095, 1190, 1435, 159
 for (let level = 50; level < MAX_LEVEL; level++) XP_TABLE.push(8000 + 785 * (level - 50));   // about two hours of hunting for each fifty levels past 50
 // From level 30 the area spells are in and hunting goes far faster, so those levels ask for 40% more (2027-01-01).
 const SLOW_FROM = 30, SLOW_BY = 1.4;
+const XP_RATE = 0.85;     // share of all experience earned that you get
 const xpToNext = level => Math.round(XP_TABLE[Math.min(level, XP_TABLE.length) - 1] * (level >= SLOW_FROM ? SLOW_BY : 1));
 
 // kind: damage | aoe | heal | groupheal | taunt | shield
@@ -284,6 +285,7 @@ const BIG_SPELLS = {
   ascend: 'slam', spiritstrike: 'pounce', tempest: 'spin', skyfall: 'rise',
 };
 // Arrows loosed from a full draw fly this much faster than other shots.
+const BLEED_TICKS = 3;     // a bleed bites once a second, this many times
 const HARD_SHOTS = { shot: 2.2, killshot: 2.2, piercer: 2.2, knife: 0.75 };     // a knife is slower, so you can follow it
 const RANGED_RANGE = 20;   // how far everything that is shot, thrown or cast at something reaches
 // Auto attack: fighters and the hunter keep hitting their target on their own once the fight is on. Bare hands do next

@@ -62,11 +62,13 @@ function subKit(d, cast) {
       if (!(m.burnT > 0)) m.burnTick = 1;
       m.burnT = secs; m.burnBy = me; m.burnDps = (left + total) / secs;
     },
-    bleedFoe(m, total, secs) {   // stacks up to five deep
+    // Every bleed is its own: it runs three seconds, any number of them overlap, and none renews another.
+    bleedFoe(m, total) {
       if (m.deadT > 0) return;
-      if (!(m.bleedT > 0)) { m.bleedTick = 1; m.bleedDps = 0; m.bleedStacks = 0; }
-      m.bleedStacks = Math.min(5, (m.bleedStacks || 0) + 1);     // it adds up to five bleeds' worth
-      m.bleedT = secs; m.bleedBy = me; m.bleedDps = Math.min(5 * total / secs, m.bleedDps + total / secs);
+      if (!(m.bleedT > 0)) m.bleeds = [];
+      m.bleeds.push({ left: BLEED_TICKS, beat: 1, each: total / BLEED_TICKS, by: me });
+      m.bleedStacks = m.bleeds.length;
+      m.bleedT = BLEED_TICKS;       // the newest is the last to run out
     },
     poison(m, dps, secs = 8) {
       if (m.deadT > 0) return;

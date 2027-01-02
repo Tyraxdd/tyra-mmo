@@ -24,35 +24,35 @@ function questList(classId) {
   ];
   TILES.filter(t => t.levels).forEach((t, n) => {
     const lo = Number(t.levels.split('-')[0]);
-    list.push({ id: 'hunt-' + t.id, name: `Clearing ${t.name}`, level: lo, zone: t.id, goal: { kill: t.id, count: 12 }, xp: 0.3, coins: 8 });
+    list.push({ id: 'hunt-' + t.id, name: `Clearing ${t.name}`, level: lo, zone: t.id, goal: { kill: t.id, count: 50 }, xp: 0.3, coins: 8 });
     list.push({ id: 'champ-' + t.id, name: `Bounty: ${ZONE_MOBS[n][3]}`, level: lo, zone: t.id, goal: { champion: t.id, name: ZONE_MOBS[n][3] }, xp: 0.2, coins: 12 });
   });
   // One quest a dungeon, finished by one clear: the last boss completes it, and the two before are noted as they fall.
-  const dive = (id, name, dungeon, level, bosses, offer, doing, done) => list.push({ id, name, level, from: 'guide', to: 'guide',
+  const dive = (id, name, dungeon, level, bosses, offer, doing, done) => list.push({ id, name, level, from: 'keeper-' + dungeon, to: 'keeper-' + dungeon,
     goal: { boss: bosses.at(-1), first: bosses.slice(0, -1), dungeon }, xp: 0.5, coins: 50, offer, doing, done: [done] });
   dive('queen', 'The Heart of the Hive', 'hive', HIVE_LEVEL, ['charger', 'queen'],
     ['The hive beneath the woods is stirring. Its guard, the Broodguard, and then its Queen must fall.', 'Do not go alone: the door will gather a group for you.'],
-    'Find the hive door and, with a group of four, defeat the Broodguard and then the Queen Bee in one visit.',
+    'Go in by the hive door and, with a group of four, defeat the Broodguard and then the Queen Bee in one visit.',
     'The Queen is beaten! Songs will be sung. Well, hummed.');
   dive('bell', 'The Bell Beneath the Ice', 'belfry', BELFRY_LEVEL, ['keeper', 'warden', 'wraith'],
     ['A bell has begun to toll under Glacier Foot. Nobody alive is ringing it.', 'Take a group down into the Frozen Belfry. The Frostkeeper and the Chain Warden stand between you and the Bell Wraith.'],
-    'Find the door at Glacier Foot and, with a group of four, defeat the Frostkeeper, the Chain Warden and the Bell Wraith in one visit.',
+    'Go in by the door beside me and, with a group of four, defeat the Frostkeeper, the Chain Warden and the Bell Wraith in one visit.',
     'Silence at last. I can hear myself think again, which is a mixed blessing.');
   dive('foundry', 'Fires on the Ironworks Road', 'foundry', DUNGEONS.foundry.level, ['smith', 'furnace', 'magnate'],
     ['Smoke by day and hammering by night. The goblins have lit something under the Ironworks Road.', 'Take a group into the Ember Foundry: break Forgehand Brakk, quench the Furnace Heart and put Magnate Ratchet out of business.'],
-    'Find the door on the Ironworks Road and, with a group of four, defeat Forgehand Brakk, the Furnace Heart and Magnate Ratchet in one visit.',
+    'Go in by the door beside me and, with a group of four, defeat Forgehand Brakk, the Furnace Heart and Magnate Ratchet in one visit.',
     'The fires are out. The air smells almost of nothing. Marvellous.');
   dive('cathedral', 'The Hollow Hymn', 'cathedral', DUNGEONS.cathedral.level, ['choir', 'confessor', 'saint'],
     ['There is singing under Chapelyard Hill, and no one has held a service there in three hundred years.', 'Take a group down into the Hollow Cathedral: still the Choirmother, answer the Confessor and end the Saint they sing for.'],
-    'Find the door on Chapelyard Hill and, with a group of four, defeat the Choirmother, the Confessor and the Hollow Saint in one visit.',
+    'Go in by the door beside me and, with a group of four, defeat the Choirmother, the Confessor and the Hollow Saint in one visit.',
     'Quiet under the hill. I shall sleep with the window open again.');
   dive('vault', 'No Stars Below', 'vault', DUNGEONS.vault.level, ['maw', 'seer', 'tyrant'],
     ['Something under the Hollow Throne has been putting out the stars, one at a time, in a sky nobody can see.', 'Take a group into the Starless Vault: silence the Voidmaw, blind Seer Ilvane and unseat the Null Tyrant.'],
-    'Find the door at the Hollow Throne and, with a group of four, defeat the Voidmaw, Seer Ilvane and the Null Tyrant in one visit.',
+    'Go in by the door beside me and, with a group of four, defeat the Voidmaw, Seer Ilvane and the Null Tyrant in one visit.',
     'There, a star. Small, but it is ours.');
   dive('suntomb', 'The Sun That Never Set', 'suntomb', DUNGEONS.suntomb.level, ['scarab', 'vizier', 'pharaoh'],
     ['A king in the Tomb of Sands has refused to finish dying for four thousand years, and lately he has been getting up.', 'Take a group into his tomb: past Khepra and the Vizier to the Sun King himself.'],
-    'Find the door in the Tomb of Sands and, with a group of four, defeat Khepra, Vizier Ammun and the Sun King in one visit.',
+    'Go in by the door beside me and, with a group of four, defeat Khepra, Vizier Ammun and the Sun King in one visit.',
     'He has finally set. I expect tomorrow to be pleasantly dim.');
   for (const q of list) q.coins *= coinsFor(q.level || 1);
   return list;
@@ -92,7 +92,7 @@ function createQuestLog(c, emit, gainXp) {
     if (++got.n < need(q)) { emit('msg', { text: `: ${got.n}/${need(q)}` }); return; }
     if (!q.to) return finish(q);
     got.state = 'ready';
-    emit('msg', { text: `${q.name}: done. Return to ${NPCS.find(n => n.id === q.to).name}.` });
+    emit('msg', { text: `${q.name}: done. Return to ${NPCS.find(n => n.id === q.to).name}${NPCS.find(n => n.id === q.to).area ? ' at the dungeon door' : ''}.` });
   }
 
   // Nothing under way: say what comes next. Either a zone with quests you have not set foot in, or the level you need.
@@ -164,14 +164,15 @@ function createQuestLog(c, emit, gainXp) {
         const npc = id => NPCS.find(n => n.id === id);
         if (got?.state === 'done' || got?.state === 'skipped') continue;
         if (!got && !(q.from && offered(q))) continue;
+        const place = n => (n.area ? `at ${TILES.find(t => t.id === n.area).name}` : 'in town');
         const where = q.zone ? TILES.find(t => t.id === q.zone).name : null;
-        const task = !got ? `Talk to ${npc(q.from).name}, ${npc(q.from).title}, in town`
-          : got.state === 'ready' ? `Return to ${npc(q.to).name}, ${npc(q.to).title}`
+        const task = !got ? `Talk to ${npc(q.from).name}, ${npc(q.from).title}, ${place(npc(q.from))}`
+          : got.state === 'ready' ? `Return to ${npc(q.to).name}, ${npc(q.to).title}, ${place(npc(q.to))}`
             : q.goal.kill ? `Defeat creatures in ${TILES.find(t => t.id === q.goal.kill).name}: ${got.n}/${need(q)}`
               : q.goal.champion ? `Defeat ${q.goal.name} in ${where}` : noted(q).length ? `Down: ${noted(q).map(bossName).join(', ')}. Now defeat ${standing(q)}` : q.doing;
         const target = !got ? q.from : got.state === 'ready' ? q.to : null;
         rows.push({ id: q.id, name: q.name, task, skip: skippable(q), level: q.level, coins: q.coins, xp: q.xp, npc: target,
-          area: target ? 'town' : q.zone || q.goal.kill || q.goal.dungeon || null, champion: q.goal.champion ? q.goal.name : null,
+          area: target ? npc(target).area || 'town' : q.zone || q.goal.kill || q.goal.dungeon || null, champion: q.goal.champion ? q.goal.name : null,
           rank: (q.id === 'welcome' ? 0 : got?.state === 'ready' ? 1 : q.id === 'mentor' || q.goal.boss ? 2 : 3) });
       }
       if (!rows.length) { const next = ahead(); if (next) rows.push(next); }

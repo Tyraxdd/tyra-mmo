@@ -157,16 +157,15 @@ const DEEPS = [
 ];
 
 {
-  const walls = [...BELFRY_WALLS];       // the Belfry's own, copied across for each
   let door = 0;
   for (const d of DEEPS) {
     const tile = { id: d.id, name: d.name, x: d.x, z: 0, size: 170, levels: null, dungeon: true, halls: true, mood: d.mood, biome: d.biome, ground: d.ground, around: d.around };
     TILES.push(tile);
-    for (const [x1, z1, x2, z2] of walls) BELFRY_WALLS.push([x1 - BELFRY.x + d.x, z1, x2 - BELFRY.x + d.x, z2]);
+    const halls = DUNGEON_HALLS[d.id] = makeHalls(d.x, HALL_PLANS[d.id]);
+    BELFRY_WALLS.push(...halls.walls);
     Object.assign(MONSTERS, d.monsters);
     d.rooms.forEach(([kind, name, boss], n) => {
-      const like = BELL_ROOMS[['keeper', 'warden', 'wraith'][n]];
-      const room = { ...like, x: d.x, name, theme: d.theme, last: n === 2 };
+      const room = Object.assign(halls.rooms[n], { name, theme: d.theme, last: n === 2 });
       BELL_ROOMS[kind] = room;
       BOSS_ROOMS[kind] = room;
       FILLER[kind] = DEEP_ATTACKS[kind];
@@ -176,23 +175,24 @@ const DEEPS = [
       if (wrap) for (let i = 0; i < wrap[1]; i++) SPAWNS.push([wrap[0], d.level, room.x + i * 4 - 4, room.z, { summon: kind, deadT: Infinity }]);
     });
     // swarms on the bridges, on the way to each hall
-    [[116, 0, 0], [101, 0, 1], [22, 1, 0], [-58, 2, 1]].forEach(([z, n, lead], i) => {
-      const pack = { id: 600 + door * 10 + i, x: d.x, z, path: true, before: d.rooms[n][0], from: { x: d.x, z: z + 9 } };
+    [[0, 0.3, 0], [0, 0.72, 1], [1, 0.5, 0], [2, 0.5, 1]].forEach(([n, share, lead], i) => {
+      const road = halls.approaches[n], spot = road.spot(share);
+      const pack = { id: 600 + door * 10 + i, x: spot.x, z: spot.z, path: true, before: d.rooms[n][0], from: road.spot(Math.max(0, share - 9 / road.length)) };
       PACKS.push(pack);
       [[d.trash[lead], -3.5, 0], [d.trash[1 - lead], 3.5, -1], [d.trash[1], 0, -3]].forEach(([type, dx, dz]) =>
-        SPAWNS.push([type, d.level, pack.x + dx, z + dz, { pack: pack.id }]));
+        SPAWNS.push([type, d.level, pack.x + dx, pack.z + dz, { pack: pack.id }]));
     });
-    CHECKPOINTS.push({ id: d.checks, x: d.x, z: 27 }, { id: d.checks + 1, x: d.x, z: -52 });
+    [1, 2].forEach(n => { const road = halls.approaches[n]; CHECKPOINTS.push({ id: d.checks + n - 1, ...road.spot(5 / road.length) }); });
     const zone = TILES.find(t => t.name === d.door), at = { x: -22, z: zone.z + 8 };
     for (let i = FOREST_TREES.length - 1; i >= 0; i--) if (Math.hypot(FOREST_TREES[i].x - at.x, FOREST_TREES[i].z - at.z) < 9) FOREST_TREES.splice(i, 1);
-    const start = { x: d.x, z: BELFRY_START.z };
+    const start = halls.start;
     PORTALS.push(
       { id: d.id + '-in', area: zone.id, role: 'portal', name: d.name, title: 'Dungeon', ...at, to: d.id, at: start },
       { id: d.id + '-out', area: d.id, role: 'portal', name: 'Way out', title: zone.name, x: d.x, z: 138, to: zone.id, at: { x: at.x, z: at.z + 4 } },
     );
     DUNGEONS[d.id] = { id: d.id, name: d.name, level: d.level, start, halls: true, theme: d.theme, quest: d.quest,
       order: d.rooms.map(r => r[0]),
-      gather: Object.fromEntries(d.rooms.map(([kind], n) => [kind, { x: d.x, z: [100, 26, -53][n] }])) };
+      gather: Object.fromEntries(d.rooms.map(([kind], n) => [kind, halls.rooms[n].gather])) };
     door++;
   }
 }
@@ -209,5 +209,18 @@ for (const dungeon of Object.values(DUNGEONS)) {
     { ...shared, id: dungeon.id + '-home', name: 'Back to the entrance', title: out.title, x: x - 5, to: out.to, at: out.at },
     { ...shared, id: dungeon.id + '-town', name: 'To town', title: 'Town', x: x + 5, to: 'town', at: SPAWN_POINT },
   );
+}
+// Each dungeon's quest is given and handed in by someone who waits beside its door.
+for (const [id, kind, name, title] of [['hive', 'hunter', 'Tamsin', 'Beekeeper'], ['belfry', 'priest', 'Orla', 'Bell Sexton'],
+  ['foundry', 'smith', 'Dell', 'Old Foreman'], ['cathedral', 'healer', 'Sister Maud', 'Last of the Choir'],
+  ['vault', 'wizard', 'Quill', 'Star Reader'], ['suntomb', 'rogue', 'Ama', 'Tomb Digger']]) {
+  const door = PORTALS.find(k => k.id === id + '-in');
+  const keeper = { id: 'keeper-' + id, kind, name, title, role: 'quest', area: door.area, x: door.x - Math.sign(door.x) * 6, z: door.z + 2 };
+  NPCS.push(keeper);
+  // nothing ordinary lives close enough to jump on someone who stops to talk
+  for (let i = SPAWNS.length - 1; i >= 0; i--) {
+    const [type, , x, z] = SPAWNS[i];
+    if (!MONSTERS[type].boss && !MONSTERS[type].champion && Math.hypot(x - keeper.x, z - keeper.z) < 11) SPAWNS.splice(i, 1);
+  }
 }
 const portalOpen = (k, monsters) => !k.exit || !monsters.some(m => m.def.boss === k.exit && m.deadT <= 0);

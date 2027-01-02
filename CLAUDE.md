@@ -143,3 +143,16 @@ No build step and no Node. Serve the folder and open http://localhost:8765 (need
 - Teleport stones attune when you run up to them. Spells with a cooldown of 3s or more announce themselves over the bar
   when ready. The minimap always marks the champion your active quest asks for.
 - The FPS counter is top left. Your spells' effects are built on entering an area (`warmSpells`), so none stalls on first use.
+- Dungeon floors (`halls.js` rules, `hallsart.js` drawing): every dungeon but the Hive has its own hall shape and route
+  (`HALL_PLANS`). Walls, gates, bots and boss attacks read the room's shape, so a new dungeon starts with a plan there.
+  A boss with `collapse` drops the outer floor in its own hall.
+- Minimap: square, zoomed with its buttons, wheel or `-`/`=`, dragged to look around; epic and legendary drops are stars.
+- Static creature parts are welded into one mesh per body (`weld` in `art.js`); keep it that way, it is most of the FPS.
+- Other players' spell effects have a budget (the fourth argument of `createSpellFx`): thinned when busy, skipped when full.
+- Bleeds are separate 3s doses (`BLEED_TICKS`) with no stack limit; a new one never renews an old one.
+- Talent points can be taken back one at a time (`unlearn`, right-click) while every later pick stays earned.
+- Each dungeon's quest is given by someone beside its door (end of `deeps.js`), drawn in the zone by `art.js`.
+- Leveling test on the server: `server/trainees.js` runs `dev/leveler.js` bots to level 50 while `data/bots.txt` says how
+  many (`Start-Bots.bat` / `Stop-Bots.bat` on the host); progress in `data/bots-report.txt`. Switched on only when asked.
+- `XP_RATE` (`data.js`) scales all experience earned (0.85 for now). Zone kill quests ask for 50 monsters.
+  `dev/` is not in the repo: after changing `dev/leveler.js`, copy it to `C:\Users\user\TyraServer\game\dev\`.

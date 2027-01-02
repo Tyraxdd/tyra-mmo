@@ -31,7 +31,14 @@
   </div>
 
   <div id="topright">
-    <canvas id="minimap" width="180" height="180"></canvas>
+    <div id="minimapBox">
+      <canvas id="minimap" width="256" height="256"></canvas>
+      <div id="mapZoom">
+        <button id="mapIn" title="Zoom in (=)">+</button>
+        <button id="mapOut" title="Zoom out (-)">&minus;</button>
+        <button id="mapHome" title="Back to you" hidden>&#9678;</button>
+      </div>
+    </div>
     <div id="zone"></div>
     <div id="zoneSub"></div>
     <div id="chasing" hidden></div>
@@ -100,6 +107,7 @@
   <script src="spellicons.js"></script>
 <script src="town.js"></script>
 <script src="hive.js"></script>
+<script src="halls.js"></script>
 <script src="belfry.js"></script>
 <script src="deeps.js"></script>
 <script src="world.js"></script>
@@ -136,6 +144,7 @@
 <script src="clothes.js"></script>
 <script src="people.js"></script>
 <script src="merge.js"></script>
+<script src="hallsart.js"></script>
 <script src="belfryart.js"></script>
 <script src="deepsart.js"></script>
 <script src="landmarkart.js"></script>

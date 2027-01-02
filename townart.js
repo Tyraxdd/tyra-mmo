@@ -354,7 +354,7 @@ function buildTown(kit) {
     glow(scene, 0xffb84a, 2.4, x + 0.62, 2.52, z, 0.5);
   }
   // ---- townsfolk ----
-  const npcs = NPCS.map(n => {
+  const npcs = NPCS.filter(n => !n.area).map(n => {
     const g = makeHero(n.kind);
     g.position.set(n.x, 0, n.z);
     g.rotation.y = 0;            // facing the camera

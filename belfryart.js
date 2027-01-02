@@ -12,7 +12,7 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
   const COURT = { base: '#8fa8c4', stones: ['#a9c0da', '#98b0cc', '#b6cde4'], line: '#5d7492', inlay: '#e0a24a' };
   const GAOL = { base: '#4a5c78', stones: ['#5d7090', '#526584', '#67799a'], line: '#2c3850', inlay: '#7fd4ff' };
   const VAULT = { base: '#6c6a94', stones: ['#7f7cab', '#74719f', '#8a88b8'], line: '#3c3960', inlay: '#e8c878' };
-  function floor(look, motif) {
+  function floor(look, motif, fit = 1) {
     return canvasTexture(1024, (g, s) => {
       const mid = s / 2;
       g.fillStyle = look.base; g.fillRect(0, 0, s, s);
@@ -41,9 +41,10 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
         g.stroke();
       }
       const circle = (r, width, color) => { g.beginPath(); g.arc(mid, mid, r, 0, TAU); g.lineWidth = width; g.strokeStyle = color; g.stroke(); };
-      circle(mid - 14, 14, look.line); circle(mid - 14, 5, look.inlay);
-      circle(mid * 0.55, 10, look.line); circle(mid * 0.55, 4, look.inlay);
-      g.save(); g.translate(mid, mid);
+      if (!motif) return;
+      circle(mid * fit - 14, 14, look.line); circle(mid * fit - 14, 5, look.inlay);
+      circle(mid * fit * 0.55, 10, look.line); circle(mid * fit * 0.55, 4, look.inlay);
+      g.save(); g.translate(mid, mid); g.scale(fit, fit);
       motif(g, mid, look);
       g.restore();
     });
@@ -76,18 +77,7 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
       }
     },
   };
-  // a flat ring of floor that shares one picture across its whole hall
-  function disc(inner, outer, whole, map, x, z, y) {
-    const geo = new THREE.RingGeometry(inner, outer, 96, 8), at = geo.attributes.position, uv = geo.attributes.uv;
-    for (let i = 0; i < at.count; i++) uv.setXY(i, at.getX(i) / whole / 2 + 0.5, at.getY(i) / whole / 2 + 0.5);
-    const mesh = new THREE.Mesh(geo, toonMaterial({ map }));
-    flatOn(mesh, y); mesh.position.x = x; mesh.position.z = z; mesh.receiveShadow = true;
-    return mesh;
-  }
-
-  // the Belfry's own halls and walls: the later dungeons add theirs to the same lists
   const HALLS = ['keeper', 'warden', 'wraith'].map(id => [id, BELL_ROOMS[id]]);
-  const WALLS = BELFRY_WALLS.filter(([x]) => Math.abs(x - X) < 500);
 
   // ---- the chasm ----
   const abyss = add(scene, new THREE.CircleGeometry(520, 48), flat(0x081326), X, -46, 0);
@@ -102,7 +92,7 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
   const cliffs = [], caps = [];
   for (let i = 0; i < 150; i++) {
     const a = i / 150 * TAU + rand(-0.03, 0.03), far = rand(1, 1.45);
-    const x = X + Math.cos(a) * 105 * far, z = -10 + Math.sin(a) * 185 * far;
+    const x = X + Math.cos(a) * 160 * far, z = -10 + Math.sin(a) * 200 * far;
     const h = rand(34, 62) * (z > 120 ? 0.55 : 1) * far, r = rand(8, 18);
     cliffs.push({ x, y: -46 + h / 2, z, sx: r, sy: h, r: rand(0, 6) });
     caps.push({ x, y: -46 + h * 0.86, z, sx: r * 0.3, sy: h * 0.29, r: cliffs[i].r });
@@ -139,104 +129,31 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
   aurora(74, -250, 330, 0x3fe0b0, 0);
   aurora(96, -265, 280, 0x6f8cff, 2);
 
-  // ---- icicles, rim stones and spikes ----
-  const icicles = [], spikes = [], blocks = [], snowcaps = [];
-  const hang = (x, z, y) => { const h = rand(1.5, 6); icicles.push({ x, y: y - h / 2, z, sx: rand(0.3, 0.8), sy: h }); };
-
-  // ---- the halls ----
-  const pillar = (x, z, scale, y = 0, tint = 0xa9c8ea) => {
-    const model = assets.portal.pillar_decorated.clone();
-    model.material = toonMaterial({ map: model.material.map, color: tint });
-    model.position.set(x, y, z); model.scale.setScalar(scale);
-    model.castShadow = model.receiveShadow = true;
-    scene.add(model);
-  };
-  const rubble = [];      // the part of the Bell Vault that can fall
-  for (const [id, room] of HALLS) {
-    const map = floor(id === 'keeper' ? COURT : id === 'warden' ? GAOL : VAULT, motifs[id]);
-    const whole = room.r + 1.6, falls = id === 'wraith', core = falls ? 23 : whole;
-    scene.add(disc(0.01, core, whole, map, room.x, room.z, 0));
-    const rock = add(scene, cyl(core, core * 0.45, 24, 36), 0x2b3d5e, room.x, -12.06, room.z);
-    rock.castShadow = false;
-    add(scene, cyl(core * 0.45, 1, 18, 18), 0x1d2a46, room.x, -33, room.z).castShadow = false;
-    const band = add(scene, cyl(core + 0.15, core + 0.15, 1.1, 72), falls ? 0x46456e : 0x58749a, room.x, -0.62, room.z);
-    band.castShadow = false;
-    for (let i = 0; i < 90; i++) { const a = rand(0, TAU); hang(room.x + Math.cos(a) * core, room.z + Math.sin(a) * core, -1); }
-    if (falls) {
-      // the outer floor, in eighteen wedges that drop one after another
-      for (let i = 0; i < 18; i++) {
-        const piece = new THREE.Group(); piece.position.set(room.x, 0, room.z); scene.add(piece);
-        const from = i * TAU / 18;
-        const geo = new THREE.RingGeometry(core, whole, 6, 2, from, TAU / 18), at = geo.attributes.position, uv = geo.attributes.uv;
-        for (let n = 0; n < at.count; n++) uv.setXY(n, at.getX(n) / whole / 2 + 0.5, at.getY(n) / whole / 2 + 0.5);
-        const top = new THREE.Mesh(geo, toonMaterial({ map })); flatOn(top, 0); top.receiveShadow = true; piece.add(top);
-        add(piece, new THREE.CylinderGeometry(whole, whole * 0.86, 5, 6, 1, true, Math.PI / 2 + from, TAU / 18),
-          toonMaterial({ color: 0x35395c, side: THREE.DoubleSide }), 0, -2.55, 0).castShadow = false;
-        rubble.push({ piece, delay: rand(0, 1.2), tilt: rand(-0.5, 0.5) });
-      }
-      const seam = new THREE.Mesh(new THREE.RingGeometry(core - 0.25, core + 0.1, 96), shine(0x9fb4ff, 0.55));
-      flatOn(seam, 0.05); seam.position.set(room.x, 0.05, room.z); scene.add(seam);
-    }
-  }
-
-  // along every edge you cannot pass: low on the side the camera looks over, tall on the far side
-  for (const [x1, z1, x2, z2] of WALLS) {
-    const length = Math.hypot(x2 - x1, z2 - z1), count = Math.ceil(length / 1.8);
-    const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
-    const room = HALLS.map(h => h[1]).find(r => Math.abs(Math.hypot(mx - r.x, mz - r.z) - r.r) < 1.5);
-    const back = room && mz < room.z - 10;
-    for (let i = 0; i < count; i++) {
-      const t = (i + 0.5) / count, x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
-      // a step outward, so nothing stands on the floor you walk
-      const out = room ? { x: (x - room.x) / room.r, z: (z - room.z) / room.r } : { x: Math.sign(x - X), z: 0 };
-      const px = x + out.x * 0.9, pz = z + out.z * 0.9;
-      if (back && rand(0, 1) < 0.55) {
-        const h = rand(3.5, 9);
-        spikes.push({ x: px + out.x * 0.6, y: h / 2 - 0.4, z: pz + out.z * 0.6, sx: rand(0.8, 1.7), sy: h, r: rand(0, 6) });
-      } else {
-        const h = rand(0.7, 1.3), w = rand(0.75, 1);
-        blocks.push({ x: px, y: h / 2 - 0.1, z: pz, sx: w, sy: h, r: rand(0, 6) });
-        snowcaps.push({ x: px, y: h - 0.08, z: pz, sx: w * 0.92, sy: 0.22, r: blocks[blocks.length - 1].r });
-      }
-    }
-  }
-
-  // ---- the bridges ----
-  const paving = floor(COURT, () => {});
+  // ---- the halls, edges and bridges ----
+  const paving = floor(COURT, null);
   paving.wrapS = paving.wrapT = THREE.RepeatWrapping;
-  paving.repeat.set(1, 1);
-  for (const [a, b] of BRIDGES) {
-    const south = Math.max(a, b), north = Math.min(a, b), length = south - north, mid = (south + north) / 2;
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_HALF * 2 + 1.6, length + 3), toonMaterial({ map: paving, color: 0xc4d6ee }));
-    flatOn(top, -0.04); top.position.set(X, -0.04, mid); top.receiveShadow = true; scene.add(top);
-    const runner = new THREE.Mesh(new THREE.PlaneGeometry(6, length + 3), toonMaterial({ color: 0x2c4a7a, transparent: true, opacity: 0.75 }));
-    flatOn(runner, 0.0); runner.position.set(X, 0.0, mid); scene.add(runner);
-    for (const side of [-1, 1]) add(scene, box(0.25, 0.08, length + 3), 0xc89a4e, X + side * 3.2, 0.02, mid);
-    add(scene, box(DOOR_HALF * 2, 2.4, length), 0x2b3d5e, X, -1.3, mid).castShadow = false;
-    for (let z = north + 5; z < south - 3; z += 12) add(scene, cyl(3.5, 1.2, 20, 8), 0x223252, X, -12, z).castShadow = false;
-    for (let i = 0; i < length * 1.6; i++) hang(X + choose([-1, 1]) * DOOR_HALF, rand(north, south), -1.4);
-    for (let z = north + 3; z < south; z += 11) {
-      for (const side of [-1, 1]) {
-        const x = X + side * (DOOR_HALF + 1);
-        add(scene, cyl(0.22, 0.32, 3.4, 6), 0x24344f, x, 1.7, z);
-        add(scene, box(0.6, 0.75, 0.6), flat(0xffd27a), x, 3.7, z);
-        add(scene, cone(0.62, 0.6, 4), 0x8a5f2a, x, 4.35, z);
-        glow(scene, 0xffb347, 3.6, x, 3.7, z, 0.5);
-      }
-    }
-  }
-
-  // great pillars at every doorway
-  for (const [, room] of HALLS) {
-    for (const side of [1, -1]) {
-      if (room === BELL_ROOMS.wraith && side < 0) continue;
-      for (const x of [-DOOR_HALF - 2.4, DOOR_HALF + 2.4]) {
-        pillar(X + x, doorZ(room, side), 2.1);
-        add(scene, cone(1.6, 2.6, 4), 0x8a5f2a, X + x, 9.6, doorZ(room, side));
-        glow(scene, 0x7fd4ff, 6, X + x, 11.4, doorZ(room, side), 0.6);
-      }
-    }
-  }
+  const g = { merlon: cyl(0.62, 0.74, 1.5, 7), cap: cyl(0.7, 0.66, 0.3, 7), spike: cone(1, 1, 5), icicle: new THREE.ConeGeometry(1, 1, 5).rotateX(Math.PI) };
+  const shell = buildHallShell({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, glow, rand, assets }, {
+    halls: DUNGEON_HALLS.belfry, kinds: ['keeper', 'warden', 'wraith'], paving,
+    maps: HALLS.map(([id, room]) => floor(id === 'keeper' ? COURT : id === 'warden' ? GAOL : VAULT, motifs[id], room.r / room.far)),
+    look: { band: 0x58749a, rock: 0x2b3d5e, root: 0x1d2a46, trim: 0xc89a4e, glow: 0x9ff4ff, runner: 0x2c4a7a, pillar: 0xa9c8ea, paveTint: 0xc4d6ee },
+    edges({ ribbon, along, put, back }) {       // a stone kerb under snow, with ice standing behind it
+      ribbon(0x4a6388, -0.05, 0.95, -0.08, 0.66);
+      ribbon(0xe8f4ff, -0.16, 1.06, 0.64, 0.86);
+      along(4.2, 0.45, (x, z, n, turn) => { put(g.merlon, 0x5b77a0, x, 0.7, z, turn); put(g.cap, 0xf4faff, x, 1.58, z, turn); });
+      along(2.2, 2.1, (x, z) => { if (back(x, z) && rand(0, 1) < 0.7) { const h = rand(3.5, 9), w = rand(0.8, 1.7); put(g.spike, 0x8fc6ee, x, h / 2 - 0.4, z, rand(0, 6), w, h, w); if (rand(0, 1) < 0.14) glow(scene, 0x6fd8ff, 4, x, h * 0.6, z, 0.35); } });
+      along(1.1, 0.3, (x, z) => { const h = rand(1.2, 5), w = rand(0.22, 0.55); put(g.icicle, 0xbfe4ff, x, -1.4 - h / 2, z, 0, w, h, w); });
+    },
+    light: (x, z) => {
+      add(scene, cyl(0.22, 0.32, 3.4, 6), 0x24344f, x, 1.7, z);
+      add(scene, box(0.6, 0.75, 0.6), flat(0xffd27a), x, 3.7, z);
+      add(scene, cone(0.62, 0.6, 4), 0x8a5f2a, x, 4.35, z);
+      add(scene, cyl(0.7, 0.3, 1.6, 6), 0x223252, x, -0.5, z);
+      glow(scene, 0xffb347, 3.6, x, 3.7, z, 0.5);
+    },
+    crown: (x, z) => { add(scene, cone(1.6, 2.6, 4), 0x8a5f2a, x, 9.6, z); glow(scene, 0x7fd4ff, 6, x, 11.4, z, 0.6); },
+  });
+  const { clear, pillar } = shell;
 
   // ---- Lantern Court: three great lamps, one of them burning ----
   const lamps = LAMPS.map(l => {
@@ -258,8 +175,8 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
   const court = BELL_ROOMS.keeper;
   for (let i = 0; i < 7; i++) {       // tall broken pillars at the back of the court
     const a = Math.PI * (1.13 + i * 0.123);
-    if (Math.abs(Math.cos(a)) * court.r < DOOR_HALF + 4) continue;
-    pillar(court.x + Math.cos(a) * (court.r + 5), court.z + Math.sin(a) * (court.r + 5), rand(1.7, 2.8), -1);
+    const px = court.x + Math.cos(a) * (court.far + 5), pz = court.z + Math.sin(a) * (court.far + 5);
+    if (clear(px, pz, 4)) pillar(px, pz, rand(1.7, 2.8), -1);
   }
 
   // ---- Chain Gaol: four gate towers, hung with chains ----
@@ -272,7 +189,12 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
       links.push({ p, turn: i % 2, yaw: Math.atan2(to.x - from.x, to.z - from.z), size });
     }
   };
-  const towers = [0.22, 0.78, 1.22, 1.78].map(k => ({ x: gaol.x + Math.cos(k * Math.PI) * (gaol.r + 7), z: gaol.z + Math.sin(k * Math.PI) * (gaol.r + 7), back: Math.sin(k * Math.PI) < 0 }));
+  const towers = [0.22, 0.78, 1.22, 1.78].map(k => {
+    let r = gaol.far + 6;
+    const at = () => ({ x: gaol.x + Math.cos(k * Math.PI) * r, z: gaol.z + Math.sin(k * Math.PI) * r });
+    while (!clear(at().x, at().z, 6)) r += 3;
+    return { ...at(), back: Math.sin(k * Math.PI) < 0 };
+  });
   for (const t of towers) {
     const h = t.back ? 20 : 9;
     add(scene, cyl(3, 3.8, h + 24, 8), 0x2f4366, t.x, h / 2 - 12, t.z);
@@ -329,21 +251,8 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
     glow(window, 0x6f8cff, 9, 0, h / 2 + 3, 1, 0.3);
   }
 
-  instanced(new THREE.ConeGeometry(1, 1, 5).rotateX(Math.PI), 0xbfe4ff, icicles, { shadow: false });
-  instanced(cone(1, 1, 5), 0x8fc6ee, spikes);
-  instanced(cyl(1, 1.15, 1, 6), 0x4a6388, blocks);
-  instanced(cyl(1, 1, 1, 6), 0xe8f4ff, snowcaps, { shadow: false });
-  // crystals glowing here and there along the edges
-  spikes.filter((_, i) => i % 7 === 0).forEach(s => glow(scene, 0x6fd8ff, 4, s.x, s.sy * 0.6, s.z, 0.35));
-
-  for (const mark of CHECKPOINTS.filter(k => k.x === X)) {
-    const ring = add(scene, new THREE.TorusGeometry(2.4, 0.18, 8, 6), flat(0x9ff4ff), mark.x, 0.15, mark.z);
-    ring.rotation.x = Math.PI / 2;
-    glow(scene, 0x6fd8ff, 5, mark.x, 1.2, mark.z, 0.4);
-  }
-
   // ---- what moves: the burning lamp, the bell and the falling floor ----
-  let fallen = 0, last = 0;
+  let last = 0;
   return function update(time, state = {}, focus) {
     const dt = Math.min(0.1, Math.max(0, time - last)); last = time;
     // the bell turns ghostly once you are under it, so it never hides the fight
@@ -358,12 +267,6 @@ function buildBelfry({ THREE, scene, add, cyl, cone, box, flat, toonMaterial, gl
     });
     const ringing = state.tolling ? 0.22 : 0.035;
     bell.rotation.z = Math.sin(time * (state.tolling ? 2.6 : 0.7)) * ringing;
-    fallen = state.collapsed ? fallen + dt : 0;
-    for (const r of rubble) {
-      const t = Math.max(0, fallen - r.delay);
-      r.piece.position.y = -9 * t * t;
-      r.piece.rotation.x = r.tilt * t * 0.25;
-      r.piece.visible = r.piece.position.y > -60;
-    }
+    shell.update(dt, state.collapsed);
   };
 }
